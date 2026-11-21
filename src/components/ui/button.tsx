@@ -1,0 +1,247 @@
+import type { ReactNode } from 'react'
+import {
+  ActivityIndicator,
+  Pressable,
+  StyleSheet,
+  View,
+  type StyleProp,
+  type ViewStyle,
+} from 'react-native'
+import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated'
+import { useApp } from '@/state/app-provider'
+import { AppText, type FontWeightChoice } from './text'
+
+export type ButtonVariant = 'primary' | 'soft' | 'outline' | 'ghost' | 'danger'
+
+interface ButtonProps {
+  children?: ReactNode
+  title?: string
+  onPress?: () => void
+  variant?: ButtonVariant
+  icon?: ReactNode
+  disabled?: boolean
+  loading?: boolean
+  full?: boolean
+  small?: boolean
+  style?: StyleProp<ViewStyle>
+  accessibilityLabel?: string
+}
+
+const AnimatedPressable = Animated.createAnimatedComponent(Pressable)
+
+/** The one button shell, matching the web's primary/soft/outline/ghost/danger set. */
+export function Button({
+  children,
+  title,
+  onPress,
+  variant = 'outline',
+  icon,
+  disabled = false,
+  loading = false,
+  full = false,
+  small = false,
+  style,
+  accessibilityLabel,
+}: ButtonProps) {
+  const { theme } = useApp()
+  const scale = useSharedValue(1)
+  const reduce = theme.motion === 'reduced'
+  const animated = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }))
+  const palette = {
+    primary: {
+      background: theme.colors.accent,
+      border: theme.colors.accent,
+      color: theme.colors.onAccent,
+    },
+    soft: {
+      background: theme.colors.accentSoft,
+      border: withAlpha(theme.colors.accent, 0.2),
+      color: theme.colors.accentStrong,
+    },
+    outline: {
+      background: theme.colors.surface,
+      border: theme.colors.borderStrong,
+      color: theme.colors.text,
+    },
+    ghost: {
+      background: 'transparent',
+      border: 'transparent',
+      color: theme.colors.textMuted,
+    },
+    danger: {
+      background: theme.colors.dangerStrong,
+      border: theme.colors.dangerStrong,
+      color: theme.mode === 'dark' ? '#1a1115' : '#ffffff',
+    },
+  }[variant]
+  const height = small ? Math.max(32, theme.layout.controlH - 8) : theme.layout.controlH
+  const content = children ?? (
+    <AppText
+      size={small ? 'sm' : 'base'}
+      weight="600"
+      color={palette.color}
+      numberOfLines={1}
+      style={{ marginTop: -1 }}
+    >
+      {title}
+    </AppText>
+  )
+  return (
+    <AnimatedPressable
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel ?? title}
+      accessibilityState={{ disabled: disabled || loading }}
+      disabled={disabled || loading}
+      onPress={onPress}
+      onPressIn={() => {
+        if (!reduce) scale.set(withTiming(0.97, { duration: 90 }))
+      }}
+      onPressOut={() => {
+        if (!reduce) scale.set(withTiming(1, { duration: 120 }))
+      }}
+      style={[
+        styles.base,
+        {
+          height,
+          paddingHorizontal: small ? Math.max(10, theme.layout.controlPx - 4) : theme.layout.controlPx,
+          borderRadius: theme.radius.control,
+          backgroundColor: palette.background,
+          borderColor: palette.border,
+          opacity: disabled ? 0.45 : 1,
+          alignSelf: full ? 'stretch' : 'flex-start',
+        },
+        animated,
+        style,
+      ]}
+    >
+      {loading ? (
+        <ActivityIndicator size="small" color={palette.color} />
+      ) : (
+        <View style={styles.inner}>
+          {icon}
+          {content}
+        </View>
+      )}
+    </AnimatedPressable>
+  )
+}
+
+interface IconButtonProps {
+  icon: ReactNode
+  onPress?: () => void
+  accessibilityLabel: string
+  active?: boolean
+  size?: number
+  style?: StyleProp<ViewStyle>
+}
+
+export function IconButton({ icon, onPress, accessibilityLabel, active, size, style }: IconButtonProps) {
+  const { theme } = useApp()
+  const dimension = size ?? theme.layout.controlH
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
+      onPress={onPress}
+      style={({ pressed }) => [
+        {
+          width: dimension,
+          height: dimension,
+          alignItems: 'center',
+          justifyContent: 'center',
+          borderRadius: theme.radius.control,
+          backgroundColor: active ? theme.colors.accentSoft : 'transparent',
+          opacity: pressed ? 0.7 : 1,
+        },
+        style,
+      ]}
+    >
+      {icon}
+    </Pressable>
+  )
+}
+
+export function Chip({
+  label,
+  active = false,
+  onPress,
+  color,
+  icon,
+}: {
+  label: ReactNode
+  active?: boolean
+  onPress?: () => void
+  color?: string
+  icon?: ReactNode
+}) {
+  const { theme } = useApp()
+  const foreground = active ? color ?? theme.colors.accentStrong : theme.colors.textMuted
+  return (
+    <Pressable
+      accessibilityRole={onPress ? 'button' : undefined}
+      onPress={onPress}
+      style={({ pressed }) => ({
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 4,
+        minHeight: 24,
+        paddingHorizontal: 10,
+        paddingVertical: 2,
+        borderRadius: 999,
+        borderWidth: 1,
+        borderColor: active ? withAlpha(color ?? theme.colors.accent, 0.35) : theme.colors.border,
+        backgroundColor: active
+          ? withAlpha(color ?? theme.colors.accent, theme.mode === 'dark' ? 0.18 : 0.12)
+          : theme.colors.surface2,
+        opacity: pressed ? 0.75 : 1,
+      })}
+    >
+      {icon}
+      <AppText size="xs" weight="600" color={foreground}>
+        {label}
+      </AppText>
+    </Pressable>
+  )
+}
+
+export function Badge({
+  children,
+  color,
+  weight = '600',
+}: {
+  children: ReactNode
+  color?: string
+  weight?: FontWeightChoice
+}) {
+  const { theme } = useApp()
+  return (
+    <View
+      style={{
+        paddingHorizontal: 8,
+        paddingVertical: 2,
+        borderRadius: 999,
+        backgroundColor: withAlpha(color ?? theme.colors.accent, theme.mode === 'dark' ? 0.2 : 0.12),
+      }}
+    >
+      <AppText size="xs" weight={weight} color={color ?? theme.colors.accentStrong}>
+        {children}
+      </AppText>
+    </View>
+  )
+}
+
+function withAlpha(hex: string, alpha: number): string {
+  const m = /^#([0-9a-f]{6})$/i.exec(hex)
+  if (!m) return hex
+  const n = Number.parseInt(m[1]!, 16)
+  return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`
+}
+
+const styles = StyleSheet.create({
+  base: {
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  inner: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
+})
