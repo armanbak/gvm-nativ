@@ -340,10 +340,6 @@ export function AudioRecorder({
         />
       )}
 
-      <AppText size="xs" muted>
-        Up to five minutes. The recording is sent to Gemini once for feedback and is not stored.
-      </AppText>
-
       {!recording && phase !== 'recording' ? (
         <Button
           title="Or upload a recording"

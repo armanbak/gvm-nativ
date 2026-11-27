@@ -187,10 +187,6 @@ export function AdjTab({
           <AppText size="md" weight="700" center>
             Nothing brewing yet
           </AppText>
-          <AppText size="sm" muted center>
-            Type a word above and press Derive. Verbs and nouns become adjectives — adjectives
-            become their verbs and nouns.
-          </AppText>
         </Card>
       ) : null}
 
@@ -214,11 +210,6 @@ export function AdjTab({
         <Card style={{ alignItems: 'center', paddingVertical: 24, gap: 6 }}>
           <AppText size="md" weight="700" center>
             No common derivation found
-          </AppText>
-          <AppText size="sm" muted center>
-            Gemini could not find an everyday{' '}
-            {resolved.direction === 'to-adjective' ? 'adjective' : 'verb or noun'} for “
-            {resolved.source}”. Check the spelling or try another word.
           </AppText>
         </Card>
       ) : null}

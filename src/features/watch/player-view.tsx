@@ -1,25 +1,35 @@
-import { useEffect, useRef, useState } from 'react'
-import { ActivityIndicator, View } from 'react-native'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { useFocusEffect } from 'expo-router'
+import {
+  ActivityIndicator,
+  BackHandler,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+  type ViewInstance,
+} from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import * as ScreenOrientation from 'expo-screen-orientation'
 import * as DocumentPicker from 'expo-document-picker'
 import { File } from 'expo-file-system'
 import {
-  ArrowClockwise,
-  ArrowCounterClockwise,
   ArrowLeft,
+  ArrowsOutCardinal,
   BookmarkSimple,
   CheckCircle,
   ClosedCaptioning,
+  DownloadSimple,
   Link as LinkIcon,
   ListPlus,
-  Pause,
-  Play,
   Plus,
-  SlidersHorizontal,
   Sparkle,
   Subtitles,
   TextT,
   Trash,
   UploadSimple,
+  VideoCamera,
   WarningCircle,
   X,
   YoutubeLogo,
@@ -30,7 +40,6 @@ import {
   PLAYER_SPEEDS,
   aiWordToWord,
   detectSeparableVerb,
-  modelLabel,
   normalizeGermanLemma,
   separableSplitLabel,
   type CaptionCue,
@@ -38,8 +47,9 @@ import {
   type YoutubeVideoSummary,
 } from '@wortschatz/shared'
 import { useApp } from '@/state/app-provider'
+import { useImmersiveChrome } from '@/state/immersive'
 import { AppText } from '@/components/ui/text'
-import { Button, Chip, IconButton } from '@/components/ui/button'
+import { Button, IconButton } from '@/components/ui/button'
 import { Input, Select, SegmentedControl, TextArea, Toggle } from '@/components/ui/field'
 import { Sheet } from '@/components/ui/overlay'
 import { AiWordSheet } from '@/features/ai/ai-word-sheet'
@@ -50,6 +60,12 @@ import {
   upsertWatchHistory,
   type CachedCaptions,
 } from '@/lib/videos'
+import {
+  updateVideoDownloadCues,
+  updateVideoDownloadPosition,
+  type VideoDownload,
+} from '@/lib/downloads'
+import { aboveTabBar } from '@/theme/chrome'
 import { fetchRelated } from './watch-api'
 import {
   beginInteractiveAi,
@@ -82,22 +98,52 @@ import {
   type SubtitleLayout,
 } from './helpers'
 import { readPersianCache, writePersianCache } from '@/features/read/persian-cache'
-import { SaveVideoSheet } from './dialogs'
+import { SaveVideoSheet, SheetRow } from './dialogs'
 import { SubtitleText } from './subtitle-text'
+import {
+  SubtitleBubble,
+  type BubbleAnchor,
+  type BubbleBounds,
+} from './subtitle-bubble'
+import { SubtitleOverlay } from './subtitle-overlay'
+import { PlayerStageChrome, INLINE_DECK_HEIGHT, type ChromeDownloadState } from './player-controls'
+import {
+  cancelDownload,
+  jobPercent,
+  startLocalDownload,
+  useVideoDownload,
+} from './download-manager'
 import { YouTubePlayer } from './youtube-player'
+import { DownloadQualitySheet } from './download-quality-sheet'
 import { UploadPlayer } from './upload-player'
+import { PausedPoster } from './paused-poster'
 import { SectionHeader, VideoRow } from './watch-ui'
 
 export interface PlayerTarget {
   video: YoutubeVideoSummary
   shelf?: { groupId: string; categoryId: string; title: string } | null
   resumeSeconds?: number
+  /** Set when the row tapped in Downloads is played from disk. */
+  download?: VideoDownload | null
 }
 
 type Source =
   | { kind: 'none' }
   | { kind: 'youtube'; videoId: string }
   | { kind: 'upload'; name: string; uri: string | null; cues: CaptionCue[]; videoKey: string }
+  | {
+      kind: 'offline'
+      videoId: string
+      title: string
+      uri: string
+      cues: CaptionCue[]
+      /** YouTube downloads use their online queue and subtitle layout. */
+      provider: 'youtube' | 'local'
+      durationSeconds: number | null
+      thumbnailUrl: string
+      channelId: string | null
+      channelTitle: string
+    }
 
 interface Bubble {
   word: string
@@ -109,6 +155,8 @@ interface Bubble {
   persianNote: string | null
   loading: boolean
   error: string | null
+  /** Page coordinates of the tapped word; null for lookups from the queue. */
+  anchor: BubbleAnchor | null
 }
 
 interface WordSheetState {
@@ -145,6 +193,18 @@ function queuedFor(queue: QueueItem[], sentence: string): Set<string> {
   return words
 }
 
+/** Header above the fixed inline stage: back button, title and channel. */
+const TOP_BAR_HEIGHT = 56
+
+/** Small uppercase heading inside the player options sheet. */
+function SettingsLabel({ children }: { children: string }) {
+  return (
+    <AppText size="xs" weight="700" muted style={{ letterSpacing: 0.9 }}>
+      {children}
+    </AppText>
+  )
+}
+
 /** Learn from a YouTube video, a local video file, or a pasted subtitle track. */
 export function WatchPlayerView({
   target,
@@ -166,9 +226,24 @@ export function WatchPlayerView({
   onHistoryChanged?: () => void
 }) {
   const { theme, profile, settings, updateSettings } = useApp()
-  const [source, setSource] = useState<Source>(
-    target ? { kind: 'youtube', videoId: target.video.videoId } : { kind: 'none' },
-  )
+  const { setImmersive } = useImmersiveChrome()
+  const [source, setSource] = useState<Source>(() => {
+    if (target?.download) {
+      return {
+        kind: 'offline',
+        videoId: target.download.videoId,
+        title: target.download.title,
+        uri: target.download.fileUri,
+        cues: target.download.cues,
+        provider: target.download.kind === 'youtube' ? 'youtube' : 'local',
+        durationSeconds: target.download.durationSeconds,
+        thumbnailUrl: target.download.thumbnailUrl,
+        channelId: target.download.channelId,
+        channelTitle: target.download.channelTitle,
+      }
+    }
+    return target ? { kind: 'youtube', videoId: target.video.videoId } : { kind: 'none' }
+  })
   const [activeVideo, setActiveVideo] = useState<YoutubeVideoSummary | null>(
     target?.video ?? null,
   )
@@ -179,12 +254,16 @@ export function WatchPlayerView({
   const [fallbackCues, setFallbackCues] = useState<CaptionCue[] | null>(null)
   const [loadingCaptions, setLoadingCaptions] = useState(false)
   const [captionProblem, setCaptionProblem] = useState<string | null>(null)
-  const [time, setTime] = useState(0)
-  const [duration, setDuration] = useState(target?.video.durationSeconds ?? 0)
+  const [time, setTime] = useState(target?.download?.positionSeconds ?? 0)
+  const [duration, setDuration] = useState(
+    target?.video.durationSeconds ?? target?.download?.durationSeconds ?? 0,
+  )
   const [playing, setPlaying] = useState(false)
   const [seekSignal, setSeekSignal] = useState<{ time: number; nonce: number } | null>(null)
   const [toggleSignal, setToggleSignal] = useState<{ nonce: number } | null>(null)
-  const [startAt, setStartAt] = useState(target?.resumeSeconds ?? 0)
+  const [startAt, setStartAt] = useState(
+    target?.resumeSeconds ?? target?.download?.positionSeconds ?? 0,
+  )
   const [playbackRate, setPlaybackRate] = useState<number>(settings.playerSpeed)
   const [quality, setQuality] = useState(settings.playerQuality)
   const [qualities, setQualities] = useState<string[]>([])
@@ -203,43 +282,138 @@ export function WatchPlayerView({
   const [subtitleLayout, setSubtitleLayout] = useState<SubtitleLayout>(
     DEFAULT_SUBTITLE_LAYOUT,
   )
+  const [subtitleMoveMode, setSubtitleMoveMode] = useState(false)
   const [layoutOpen, setLayoutOpen] = useState(false)
   const [transcriptOpen, setTranscriptOpen] = useState(false)
   const [queueOpen, setQueueOpen] = useState(false)
   const [optionsOpen, setOptionsOpen] = useState(false)
   const [queue, setQueue] = useState<QueueItem[]>([])
   const [bubble, setBubble] = useState<Bubble | null>(null)
+  const [bubbleBounds, setBubbleBounds] = useState<BubbleBounds | null>(null)
   const [saveOpen, setSaveOpen] = useState(false)
+  const [downloadSheetOpen, setDownloadSheetOpen] = useState(false)
   const [related, setRelated] = useState<YoutubeVideoSummary[]>([])
   const [wordSheet, setWordSheet] = useState<WordSheetState | null>(null)
   const [resolving, setResolving] = useState(false)
   const [fetchingQueue, setFetchingQueue] = useState(false)
+  const [fullscreen, setFullscreen] = useState(false)
+  const [chromeVisible, setChromeVisible] = useState(true)
+  /** Painted height of the fullscreen deck, reported by the chrome itself. */
+  const [fullscreenDeckHeight, setFullscreenDeckHeight] = useState(150)
+  const [playbackFailure, setPlaybackFailure] = useState<string | null>(null)
+  const [youtubeReady, setYoutubeReady] = useState(false)
+  const [youtubePaused, setYoutubePaused] = useState(false)
+  /** A background tab must not keep a video audible behind another screen. */
+  const [focused, setFocused] = useState(true)
 
+  const insets = useSafeAreaInsets()
+  const viewport = useWindowDimensions()
+  const videoCardRef = useRef<ViewInstance>(null)
   const timeRef = useRef(0)
   const durationRef = useRef(duration)
   const videoKeyRef = useRef<string | null>(null)
   const persianRequests = useRef(new Map<string, Promise<{ persian: string | null; persianNote: string | null; error: string | null }>>())
   const bubbleVersion = useRef(0)
   const queueRef = useRef<QueueItem[]>([])
+  /** The "Saving …" notice this screen is waiting to replace when the job ends. */
+  const downloadNoticeRef = useRef<string | null>(null)
 
-  const youtubeId = source.kind === 'youtube' ? source.videoId : null
+  const youtubeId =
+    source.kind === 'youtube'
+      ? source.videoId
+      : source.kind === 'offline' && source.provider === 'youtube'
+        ? source.videoId
+        : null
   const videoKey =
     source.kind === 'youtube'
       ? `yt:${source.videoId}`
       : source.kind === 'upload'
         ? source.videoKey
-        : null
+        : source.kind === 'offline'
+          ? source.provider === 'youtube'
+            ? `yt:${source.videoId}`
+            : source.videoId
+          : null
   const effectiveCues =
-    source.kind === 'upload' ? source.cues : fallbackCues ?? captions ?? []
+    source.kind === 'upload'
+      ? fallbackCues ?? source.cues
+      : source.kind === 'offline'
+        ? // A manually attached file overrides the captions saved with the
+          // download; otherwise replay the saved track.
+          fallbackCues ?? source.cues
+        : fallbackCues ?? captions ?? []
   const studyTitle =
     shelf?.title ??
     (source.kind === 'upload' ? source.name : null) ??
+    (source.kind === 'offline' ? source.title : null) ??
     activeVideo?.title ??
     captionTitle ??
     'Video words'
   const group = shelf?.groupId ? library.find((row) => row.id === shelf.groupId) : null
   const categoryId = shelf?.categoryId ?? group?.categoryId ?? null
   const bubbleModel = settings.bubbleModel
+  /** Meaning, word sheet or another tab open: playback pauses until it closes. */
+  const paused = !focused || bubble !== null || wordSheet !== null
+  const downloadVideoId =
+    source.kind === 'youtube'
+      ? source.videoId
+      : source.kind === 'offline'
+        ? source.videoId
+        : source.kind === 'upload' && source.uri
+          ? source.videoKey
+          : null
+  const {
+    record: downloadRecord,
+    job: downloadJob,
+  } = useVideoDownload(profile?.id ?? null, downloadVideoId)
+  const downloadBusy =
+    downloadJob !== null &&
+    (downloadJob.phase === 'preparing' ||
+      downloadJob.phase === 'captions' ||
+      downloadJob.phase === 'downloading' ||
+      downloadJob.phase === 'merging' ||
+      downloadJob.phase === 'saving')
+  const downloadState: ChromeDownloadState = downloadBusy
+    ? 'busy'
+    : source.kind === 'offline' || downloadRecord
+      ? 'saved'
+      : downloadJob?.phase === 'error'
+        ? 'error'
+        : 'idle'
+  const downloadProgress = jobPercent(downloadJob)
+
+  // "Saving …" is a promise, not a state. Replace it with the real outcome so
+  // it cannot stay on screen after the transfer has already finished or failed.
+  useEffect(() => {
+    const pending = downloadNoticeRef.current
+    if (!pending || downloadBusy) return
+    if (downloadJob?.phase === 'error') {
+      downloadNoticeRef.current = null
+      setNotice((current) =>
+        current === pending
+          ? downloadJob.error ?? 'This video could not be downloaded.'
+          : current,
+      )
+      return
+    }
+    if (downloadRecord || source.kind === 'offline') {
+      downloadNoticeRef.current = null
+      setNotice((current) =>
+        current === pending
+          ? 'Saved to this phone. Play it offline from Downloads.'
+          : current,
+      )
+    }
+  }, [downloadBusy, downloadJob, downloadRecord, source.kind])
+
+  // A track attached while a transfer was still running must win over the
+  // captions that transfer fetched. Once its row lands, replace them.
+  useEffect(() => {
+    if (!profile || !downloadVideoId || !downloadRecord || !fallbackCues) return
+    void updateVideoDownloadCues(profile.id, downloadVideoId, fallbackCues).catch(
+      () => undefined,
+    )
+  }, [profile, downloadVideoId, downloadRecord, fallbackCues])
 
   timeRef.current = time
   durationRef.current = duration
@@ -254,6 +428,104 @@ export function WatchPlayerView({
       if (session.quality) setQuality(session.quality)
     })
   }, [])
+
+  // A phone video belongs in landscape. The inline card is portrait: leaving
+  // fullscreen must not hand a 16:9 card back to a sensor that is still held
+  // sideways, which used to push the stage past the bottom of the screen.
+  // Unmounting gives the rest of the app its own orientation policy back.
+  const mounted = useRef(false)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+      void ScreenOrientation.unlockAsync().catch(() => undefined)
+    }
+  }, [])
+
+  const desiredOrientation = useRef<ScreenOrientation.OrientationLock | null>(null)
+  useEffect(() => {
+    const target = fullscreen
+      ? ScreenOrientation.OrientationLock.LANDSCAPE
+      : ScreenOrientation.OrientationLock.PORTRAIT_UP
+    desiredOrientation.current = target
+    let cancelled = false
+    void (async () => {
+      try {
+        await ScreenOrientation.lockAsync(target)
+      } catch {
+        /* orientation locks can be denied by the device */
+      }
+      // Fast fullscreen toggles can resolve their locks out of order. If this
+      // request is stale, restore the newest requested lock instead of leaving
+      // the app stuck sideways. A lock that lands after unmount unlocks.
+      if (!cancelled) return
+      if (!mounted.current) {
+        void ScreenOrientation.unlockAsync().catch(() => undefined)
+        return
+      }
+      const current = desiredOrientation.current
+      if (current !== null && current !== target) {
+        void ScreenOrientation.lockAsync(current).catch(() => undefined)
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [fullscreen])
+
+  // The same flag hides the tab bar, status bar and Android navigation bar.
+  useEffect(() => {
+    if (!fullscreen) return
+    setImmersive(true)
+    return () => setImmersive(false)
+  }, [fullscreen, setImmersive])
+
+  // Another tab or a pushed route takes focus: pause instead of playing audio
+  // behind it. If fullscreen was active, its hidden chrome must not linger
+  // either, so the bars and orientation are restored as well.
+  useFocusEffect(
+    useCallback(() => {
+      setFocused(true)
+      return () => {
+        setFocused(false)
+        setFullscreen(false)
+      }
+    }, []),
+  )
+
+  // Android back exits fullscreen before it leaves the player. Both handlers
+  // are tied to the Watch tab's focus so another tab's back button is free.
+  useFocusEffect(
+    useCallback(() => {
+      if (!fullscreen) return
+      const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+        setFullscreen(false)
+        return true
+      })
+      return () => subscription.remove()
+    }, [fullscreen]),
+  )
+
+  // Outside fullscreen the player is a sub-view of Watch, so back returns to
+  // the list that opened it instead of closing the app.
+  useFocusEffect(
+    useCallback(() => {
+      if (fullscreen) return
+      const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+        onBack()
+        return true
+      })
+      return () => subscription.remove()
+    }, [fullscreen, onBack]),
+  )
+
+  // The controls are an overlay, so they step out of the picture while the
+  // video runs and come back on a tap. Pausing keeps them in place.
+  useEffect(() => {
+    if (!chromeVisible || !playing || paused) return
+    const timer = setTimeout(() => setChromeVisible(false), 4_500)
+    return () => clearTimeout(timer)
+  }, [chromeVisible, playing, paused])
 
   useEffect(() => {
     if (source.kind !== 'youtube' || !profile) return
@@ -275,9 +547,7 @@ export function WatchPlayerView({
         })
         .catch(() => {
           if (cancelled) return
-          setCaptionProblem(
-            'German captions could not be loaded. You can paste a subtitle file and study the video anyway.',
-          )
+          setCaptionProblem('German captions could not be loaded.')
           setLoadingCaptions(false)
         })
     }, 0)
@@ -329,15 +599,21 @@ export function WatchPlayerView({
   }, [videoKey])
 
   useEffect(() => {
-    if (source.kind !== 'youtube' || !profile) return
+    const historyVideoId =
+      source.kind === 'youtube'
+        ? source.videoId
+        : source.kind === 'offline' && source.provider === 'youtube'
+          ? source.videoId
+          : null
+    if (!historyVideoId || !profile) return
     const flush = () => {
       const position = timeRef.current
       if (position < 1) return
       const meta = captionMeta
       const video = activeVideo
       void upsertWatchHistory(profile.id, {
-        videoId: source.videoId,
-        title: video?.title ?? (captionTitle || source.videoId),
+        videoId: historyVideoId,
+        title: video?.title ?? (captionTitle || historyVideoId),
         channelId: video?.channelId ?? meta?.channelId ?? null,
         channelTitle: video?.channelTitle ?? meta?.channelTitle ?? '',
         thumbnailUrl: video?.thumbnailUrl ?? meta?.thumbnailUrl,
@@ -360,6 +636,25 @@ export function WatchPlayerView({
       flush()
     }
   }, [playing, source, profile, activeVideo, captionMeta, captionTitle, onHistoryChanged])
+
+  // Remember where an offline copy stopped, so Downloads resumes it later.
+  useEffect(() => {
+    if (source.kind !== 'offline' || !profile) return
+    const flush = () => {
+      if (timeRef.current < 1) return
+      void updateVideoDownloadPosition(
+        profile.id,
+        source.videoId,
+        timeRef.current,
+        durationRef.current,
+      ).catch(() => undefined)
+    }
+    const interval = setInterval(flush, 10_000)
+    return () => {
+      clearInterval(interval)
+      flush()
+    }
+  }, [source, profile])
 
   useWatchPrefetch({
     cues: effectiveCues.length > 0 ? effectiveCues : null,
@@ -390,7 +685,14 @@ export function WatchPlayerView({
     setPlaying(false)
     setProblem(null)
     setNotice(null)
+    downloadNoticeRef.current = null
+    setPlaybackFailure(null)
+    setYoutubeReady(false)
+    setYoutubePaused(false)
     setSourceOpen(false)
+    setDownloadSheetOpen(false)
+    setFullscreen(false)
+    setChromeVisible(true)
   }
 
   function openLink(): void {
@@ -440,16 +742,34 @@ export function WatchPlayerView({
       const text = await new File(asset.uri).text()
       const cues = parseSubtitleFile(text)
       if (pendingUpload) startUpload(pendingUpload, cues)
-      else if (source.kind === 'youtube') {
-        setFallbackCues(cues)
-        setCaptionProblem(null)
-        setSourceOpen(false)
-        setNotice('Subtitles attached to this video.')
+      else if (
+        source.kind === 'youtube' ||
+        source.kind === 'offline' ||
+        (source.kind === 'upload' && source.uri !== null)
+      ) {
+        attachFallbackCues(cues)
       } else {
         startPasted(cues)
       }
     } catch (error) {
       setProblem(error instanceof Error ? error.message : 'That subtitle file could not be read.')
+    }
+  }
+
+  /** Keeps a manually attached track, including inside an offline copy. */
+  function attachFallbackCues(cues: CaptionCue[]): void {
+    setFallbackCues(cues)
+    setCaptionProblem(null)
+    setSourceOpen(false)
+    setPasting(false)
+    setPastedText('')
+    setNotice('Subtitles attached to this video.')
+    // If this video (or file) is already saved, replace the captions that
+    // travel with it, so offline replay keeps the new track.
+    if (profile && downloadVideoId) {
+      void updateVideoDownloadCues(profile.id, downloadVideoId, cues).catch(
+        () => undefined,
+      )
     }
   }
 
@@ -472,6 +792,7 @@ export function WatchPlayerView({
     setCaptionProblem(null)
     setPendingUpload(null)
     setSourceOpen(false)
+    setDownloadSheetOpen(false)
     setQueue([])
     setBubble(null)
     setTime(0)
@@ -479,6 +800,9 @@ export function WatchPlayerView({
     setDuration(0)
     setProblem(null)
     setNotice(null)
+    setPlaybackFailure(null)
+    setFullscreen(false)
+    setChromeVisible(true)
   }
 
   function startPasted(cues: CaptionCue[]): void {
@@ -497,6 +821,7 @@ export function WatchPlayerView({
     setCaptionProblem(null)
     setPendingUpload(null)
     setSourceOpen(false)
+    setDownloadSheetOpen(false)
     setPasting(false)
     setPastedText('')
     setQueue([])
@@ -506,19 +831,21 @@ export function WatchPlayerView({
     setDuration(0)
     setProblem(null)
     setNotice(null)
+    setPlaybackFailure(null)
+    setFullscreen(false)
+    setChromeVisible(true)
   }
 
   function usePastedSubtitles(): void {
     try {
       const cues = parseSubtitleFile(pastedText)
       if (pendingUpload) startUpload(pendingUpload, cues)
-      else if (source.kind === 'youtube') {
-        setFallbackCues(cues)
-        setCaptionProblem(null)
-        setPasting(false)
-        setPastedText('')
-        setSourceOpen(false)
-        setNotice('Subtitles attached to this video.')
+      else if (
+        source.kind === 'youtube' ||
+        source.kind === 'offline' ||
+        (source.kind === 'upload' && source.uri !== null)
+      ) {
+        attachFallbackCues(cues)
       } else startPasted(cues)
     } catch (error) {
       setProblem(error instanceof Error ? error.message : 'Those subtitles could not be read.')
@@ -537,8 +864,19 @@ export function WatchPlayerView({
       width: 'width' in layout && typeof layout.width === 'number' ? layout.width : 80,
       ...patch,
     }
+    if (settings.playerUseGlobalLayout) {
+      updateSettings({ playerSubtitleLayout: next })
+      return
+    }
     setSubtitleLayout(next)
-    if (!settings.playerUseGlobalLayout) void writeSubtitleLayout(videoKey, next)
+    void writeSubtitleLayout(videoKey, next)
+  }
+
+  /** A drag on the video commits the new centre and ends move mode. */
+  function moveSubtitle(next: SubtitleLayout, commit = true): void {
+    if (!commit) return
+    updateLayout({ x: next.x, y: next.y })
+    setSubtitleMoveMode(false)
   }
 
   function seekBy(delta: number): void {
@@ -563,6 +901,114 @@ export function WatchPlayerView({
   function changeQuality(next: string): void {
     setQuality(next)
     void writePlayerSession({ quality: next })
+  }
+
+  /**
+   * Opens the quality picker for YouTube links, or keeps a local file. An
+   * active transfer is cancelled by the same button, as before.
+   */
+  function requestDownload(): void {
+    if (!profile || !downloadVideoId) {
+      setNotice('Open a video before saving it for offline viewing.')
+      return
+    }
+    if (downloadBusy) {
+      cancelDownload(profile.id, downloadVideoId)
+      downloadNoticeRef.current = null
+      setNotice('Download cancelled.')
+      return
+    }
+    if (source.kind === 'offline') {
+      setNotice(
+        'This video is already saved on this phone. Delete it in Downloads to download it again in another quality.',
+      )
+      return
+    }
+    if (downloadRecord) {
+      // The row is useful only while its file is still on disk. A cleared file
+      // means this is effectively a missing download, so replace it.
+      let intact = false
+      try {
+        intact = new File(downloadRecord.fileUri).exists
+      } catch {
+        intact = false
+      }
+      if (intact) {
+        setNotice(
+          'This video is already saved on this phone. Delete it in Downloads to download it again in another quality.',
+        )
+        return
+      }
+    }
+    if (downloadJob?.phase === 'error') cancelDownload(profile.id, downloadVideoId)
+    if (source.kind === 'youtube') {
+      setDownloadSheetOpen(true)
+      return
+    }
+    if (source.kind === 'upload' && source.uri) {
+      setNotice('Keeping this video file on the phone…')
+      void startLocalDownload(profile.id, {
+        name: source.name,
+        uri: source.uri,
+        // Carry a manually attached track into the offline copy too.
+        cues: effectiveCues,
+        durationSeconds: durationRef.current > 0 ? durationRef.current : null,
+        sourceKey: source.videoKey,
+      })
+    }
+  }
+
+  function openFullscreen(): void {
+    setChromeVisible(true)
+    setSubtitleMoveMode(false)
+    setFullscreen(true)
+  }
+
+  function closeFullscreen(): void {
+    setSubtitleMoveMode(false)
+    setChromeVisible(true)
+    setFullscreen(false)
+  }
+
+  function handleTime(next: number): void {
+    timeRef.current = next
+    setTime(next)
+  }
+
+  /** A tap on the picture shows or hides the transport overlay. */
+  function toggleChrome(): void {
+    setChromeVisible((value) => !value)
+  }
+
+  function handlePlaying(next: boolean): void {
+    setPlaying(next)
+    // A pause or the end of the video always brings the transport back.
+    if (!next) setChromeVisible(true)
+  }
+
+  function handleEnded(): void {
+    handlePlaying(false)
+    if (source.kind === 'offline' || source.kind === 'upload') {
+      // A finished file starts from the top next time instead of reopening at
+      // its last frame (which would instantly end again).
+      seekTo(0)
+      setStartAt(0)
+      if (source.kind === 'offline' && profile) {
+        void updateVideoDownloadPosition(
+          profile.id,
+          source.videoId,
+          0,
+          durationRef.current,
+        ).catch(() => undefined)
+      }
+      return
+    }
+    if (source.kind !== 'youtube') return
+    const next = related.find((video) => video.videoId !== source.videoId)
+    if (autoplay && next) {
+      playYouTube(next.videoId, next)
+      setNotice(`Playing next: ${next.title}`)
+    }
   }
 
   /* ------------------------------- Persian --------------------------------- */
@@ -660,7 +1106,11 @@ export function WatchPlayerView({
     return effectiveCues.findIndex((cue) => cue.text === sentence)
   }
 
-  async function openBubble(word: string, sentence: string): Promise<void> {
+  async function openBubble(
+    word: string,
+    sentence: string,
+    anchor?: BubbleAnchor,
+  ): Promise<void> {
     const index = cueIndexFor(sentence)
     const cue = effectiveCues[index]?.text ?? sentence
     const next = index >= 0 ? nextCueText(index) : ''
@@ -678,6 +1128,7 @@ export function WatchPlayerView({
       persianNote: null,
       loading: true,
       error: null,
+      anchor: anchor ?? null,
     })
     const result = await fetchPersian(word, selection, sentence, cue)
     if (bubbleVersion.current !== version) return
@@ -740,7 +1191,11 @@ export function WatchPlayerView({
     setNotice(null)
   }
 
-  function tapSubtitleWord(word: string, sentence: string): void {
+  function tapSubtitleWord(
+    word: string,
+    sentence: string,
+    point?: BubbleAnchor,
+  ): void {
     const normalized = word.toLocaleLowerCase('de')
     const queued = queueRef.current.find(
       (item) =>
@@ -750,16 +1205,35 @@ export function WatchPlayerView({
       toggleQueue(word, sentence)
       return
     }
-    if (queued) {
-      toggleQueue(word, sentence)
-      if (settings.subtitleTap === 'persian') {
-        setBubble(null)
-        return
-      }
-    } else {
+    if (settings.subtitleTap === 'persian' && !queued) {
+      // "Persian + queue" adds the word once; the bubble owns removal so a
+      // later tap can still show the meaning of an already saved word.
       toggleQueue(word, sentence)
     }
-    void openBubble(word, sentence)
+    // Only a word tapped inside the picture should keep its bubble over the
+    // picture; transcript taps may float anywhere on the page. In fullscreen
+    // the whole window is the picture.
+    const showBubble = (nextBounds: BubbleBounds | null): void => {
+      setBubbleBounds(nextBounds)
+      // The subtitle layer already moved the tap point up by the exact lift it
+      // applies when the bubble opens, so the card keeps pointing at the word.
+      void openBubble(word, sentence, point)
+    }
+    // Open the popover first. A measure callback can be delayed or skipped on
+    // the new architecture, and gating the bubble on it made word taps look
+    // dead: the queue updated, but no meaning ever appeared. The bounds only
+    // refine the clamp, so a late measurement can safely move the bubble.
+    showBubble(null)
+    const card = videoCardRef.current
+    if (fullscreen || !point || !card) return
+    card.measureInWindow((x, y, width, height) => {
+      const inside =
+        point.x >= x &&
+        point.x <= x + width &&
+        point.y >= y &&
+        point.y <= y + height
+      if (inside) setBubbleBounds({ x, y, width, height })
+    })
   }
 
   /* -------------------------------- queue ---------------------------------- */
@@ -800,6 +1274,7 @@ export function WatchPlayerView({
         cue: bubble.cue,
         sectionIds: dest ? [dest.sectionId] : [],
       })
+      setBubble(null)
     } finally {
       setResolving(false)
     }
@@ -890,51 +1365,174 @@ export function WatchPlayerView({
       : undefined
   const overlayCues = settings.subtitleMode === 'overlay' ? youtubeCueWindow : []
   const lineCues = settings.subtitleMode === 'lines' ? youtubeCueWindow : []
+  const stageCueIndexes =
+    settings.subtitleMode === 'overlay' ? overlayCues : lineCues
   const position = time
   const saveVideoInput =
     source.kind === 'youtube'
       ? activeVideo ?? (captionMeta ? summaryFromMeta(captionMeta) : null)
+      : source.kind === 'offline' && source.provider === 'youtube'
+        ? activeVideo
+        : null
+  // A link opened without server metadata still downloads: the on-device
+  // resolver fills in the title, channel and duration from the stream.
+  const downloadSource: YoutubeVideoSummary | null =
+    source.kind === 'youtube'
+      ? activeVideo ??
+        (captionMeta ? summaryFromMeta(captionMeta) : null) ?? {
+          videoId: source.videoId,
+          title: captionTitle || studyTitle,
+          channelId: null,
+          channelTitle: '',
+          channelAvatarUrl: null,
+          thumbnailUrl: `https://i.ytimg.com/vi/${source.videoId}/hqdefault.jpg`,
+          durationText: null,
+          durationSeconds: duration > 0 ? duration : null,
+          viewCountText: null,
+          publishedText: null,
+          publishedAt: null,
+        }
       : null
-  const canSeek = source.kind === 'youtube' || (source.kind === 'upload' && source.uri !== null)
   const hasVideo =
-    source.kind === 'youtube' || (source.kind === 'upload' && source.uri !== null)
-
-  const paused = bubble !== null || !playing
+    source.kind === 'youtube' ||
+    source.kind === 'offline' ||
+    (source.kind === 'upload' && source.uri !== null)
+  const canSeek = hasVideo
+  const sourceLabel =
+    source.kind === 'youtube'
+      ? 'YouTube'
+      : source.kind === 'offline'
+        ? source.provider === 'youtube'
+          ? 'Offline copy'
+          : 'Your file'
+        : source.kind === 'upload'
+          ? source.uri
+            ? 'Your file'
+            : 'Subtitle study'
+          : 'Choose a source'
+  // Size the inline card from the short edge. Right after leaving fullscreen
+  // the window can still report landscape dimensions for a moment; using the
+  // long edge there painted a stage taller than the portrait screen.
+  const inlineStageWidth = Math.max(220, Math.min(viewport.width, viewport.height) - 24)
+  const inlineStageLeft = Math.max(0, (viewport.width - inlineStageWidth) / 2)
+  const inlineStageHeight = Math.round(inlineStageWidth * (9 / 16))
+  const inlineStageTop = insets.top + TOP_BAR_HEIGHT
+  const youtubeThumbnail =
+    source.kind === 'youtube'
+      ? activeVideo?.thumbnailUrl ||
+        captionMeta?.thumbnailUrl ||
+        `https://i.ytimg.com/vi/${source.videoId}/hqdefault.jpg`
+      : ''
+  // The iframe paints its own title and "More videos" overlay while paused.
+  // Cover it with a poster of our own, but never over an error or before the
+  // player is configured (its slow-loading note has the recovery buttons).
+  const posterVisible =
+    source.kind === 'youtube' &&
+    youtubeReady &&
+    youtubePaused &&
+    playbackFailure === null
+  /** Fullscreen always paints cues over the picture, even in lines mode. */
+  const overlayIndexes = fullscreen ? stageCueIndexes : overlayCues
+  const overlayBottomInset = chromeVisible
+    ? fullscreen
+      ? fullscreenDeckHeight + 8
+      : INLINE_DECK_HEIGHT
+    : fullscreen
+      ? insets.bottom + 10
+      : 12
+  const bubbleQueueWords = bubble ? queuedFor(queue, bubble.sentence) : null
+  const bubbleQueued =
+    bubble !== null &&
+    bubbleQueueWords !== null &&
+    (bubbleQueueWords.has(bubble.word.toLocaleLowerCase('de')) ||
+      bubbleQueueWords.has(bubble.selection.toLocaleLowerCase('de')))
 
   return (
-    <View style={{ gap: 14 }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-        <Button
-          title="Back"
-          small
-          variant="ghost"
-          icon={<ArrowLeft size={16} weight="bold" />}
-          onPress={onBack}
-        />
-        <AppText size="sm" weight="600" numberOfLines={1} style={{ flex: 1 }}>
-          {studyTitle}
-        </AppText>
-        {activeVideo?.channelId ? (
-          <Button
-            title="Channel"
-            small
-            variant="ghost"
-            onPress={() => onOpenChannel(activeVideo.channelId!)}
-          />
-        ) : null}
-      </View>
+    <View style={[styles.root, { backgroundColor: theme.colors.bg }]}>
+      {!fullscreen ? (
+        <View
+          key="topbar"
+          style={[
+            styles.topBar,
+            {
+              paddingTop: insets.top + 8,
+              backgroundColor: theme.colors.bg,
+              borderBottomColor: theme.colors.border,
+            },
+          ]}
+        >
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Back"
+            onPress={onBack}
+            style={({ pressed }) => [
+              styles.backPill,
+              {
+                backgroundColor: theme.colors.surface2,
+                borderColor: theme.colors.border,
+                opacity: pressed ? 0.62 : 1,
+              },
+            ]}
+          >
+            <ArrowLeft size={18} weight="bold" color={theme.colors.text} />
+          </Pressable>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <AppText size="sm" weight="700" numberOfLines={1}>
+              {studyTitle}
+            </AppText>
+            <AppText size="xs" muted numberOfLines={1}>
+              {sourceLabel}
+            </AppText>
+          </View>
+          {activeVideo?.channelId ? (
+            <Pressable
+              accessibilityRole="link"
+              accessibilityLabel={`Open ${activeVideo.channelTitle || 'channel'}`}
+              onPress={() => onOpenChannel(activeVideo.channelId!)}
+              style={({ pressed }) => [
+                styles.channelPill,
+                {
+                  borderColor: theme.colors.border,
+                  backgroundColor: theme.colors.surface2,
+                  opacity: pressed ? 0.6 : 1,
+                },
+              ]}
+            >
+              <AppText size="xs" weight="600" color={theme.colors.accentStrong}>
+                Channel
+              </AppText>
+            </Pressable>
+          ) : null}
+        </View>
+      ) : null}
 
+      {/*
+        One player instance for both modes. Going fullscreen only changes this
+        stage's position and size: the WebView or native video never unmounts,
+        so position, buffers and subtitles carry over without a seek dance.
+      */}
       <View
-        style={{
-          borderRadius: theme.radius.card,
-          overflow: 'hidden',
-          backgroundColor: '#000',
-          borderWidth: 1,
-          borderColor: theme.colors.border,
-        }}
+        key="stage"
+        ref={videoCardRef}
+        collapsable={false}
+        style={[
+          styles.stage,
+          fullscreen
+            ? styles.stageFullscreen
+            : {
+                top: inlineStageTop,
+                left: inlineStageLeft,
+                width: inlineStageWidth,
+                height: inlineStageHeight,
+                borderWidth: 1,
+                borderColor: theme.colors.border,
+                borderRadius: theme.radius.card,
+              },
+        ]}
       >
         {source.kind === 'youtube' ? (
           <YouTubePlayer
+            key={source.videoId}
             videoId={source.videoId}
             seekSignal={seekSignal}
             toggleSignal={toggleSignal}
@@ -942,75 +1540,335 @@ export function WatchPlayerView({
             startSeconds={startAt}
             playbackRate={playbackRate}
             quality={quality}
-            onTime={setTime}
+            fill={fullscreen}
+            onTime={handleTime}
             onDurationChange={setDuration}
-            onPlayingChange={setPlaying}
+            onPlayingChange={handlePlaying}
             onQualitiesChange={setQualities}
-            onEnded={() => {
-              setPlaying(false)
-              const next = related.find((video) => video.videoId !== source.videoId)
-              if (autoplay && next) {
-                playYouTube(next.videoId, next)
-                setNotice(`Playing next: ${next.title}`)
-              }
-            }}
+            onEnded={handleEnded}
+            onPlaybackError={setPlaybackFailure}
+            onReadyChange={setYoutubeReady}
+            onPausedChange={setYoutubePaused}
+            onTap={toggleChrome}
+          />
+        ) : source.kind === 'offline' ? (
+          <UploadPlayer
+            key={source.uri}
+            uri={source.uri}
+            paused={paused}
+            startSeconds={startAt}
+            playbackRate={playbackRate}
+            seekSignal={seekSignal}
+            toggleSignal={toggleSignal}
+            fill={fullscreen}
+            nativeControls={false}
+            onTime={handleTime}
+            onDurationChange={setDuration}
+            onPlayingChange={handlePlaying}
+            onEnded={handleEnded}
+            onTap={toggleChrome}
+            onPlaybackError={setPlaybackFailure}
           />
         ) : source.kind === 'upload' && source.uri ? (
           <UploadPlayer
+            key={source.uri}
             uri={source.uri}
             paused={paused}
+            startSeconds={startAt}
             playbackRate={playbackRate}
             seekSignal={seekSignal}
-            onTime={setTime}
+            toggleSignal={toggleSignal}
+            fill={fullscreen}
+            nativeControls={false}
+            onTime={handleTime}
             onDurationChange={setDuration}
-            onPlayingChange={setPlaying}
-            onEnded={() => setPlaying(false)}
+            onPlayingChange={handlePlaying}
+            onEnded={handleEnded}
+            onTap={toggleChrome}
+            onPlaybackError={setPlaybackFailure}
           />
         ) : (
-          <View
-            style={{
-              aspectRatio: 16 / 9,
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: 6,
-            }}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={
+              chromeVisible ? 'Hide player controls' : 'Show player controls'
+            }
+            onPress={toggleChrome}
+            style={styles.placeholder}
           >
             <Subtitles size={34} color="rgba(255,255,255,0.6)" />
             <AppText size="sm" weight="600" color="rgba(255,255,255,0.8)">
               {source.kind === 'upload' ? 'Subtitle study' : 'No video selected'}
             </AppText>
-            <AppText size="xs" color="rgba(255,255,255,0.55)" center>
-              {source.kind === 'upload'
-                ? 'Tap any word to study it. There is no video timeline.'
-                : 'Open a link, upload a video or paste subtitles.'}
-            </AppText>
-          </View>
+          </Pressable>
         )}
 
-        {settings.subtitleMode === 'overlay' && overlayCues.length > 0 ? (
-          <View
-            pointerEvents="box-none"
-            style={{
-              position: 'absolute',
-              left: 0,
-              right: 0,
-              top: `${layout.y}%`,
-              paddingHorizontal: 10,
-              alignItems:
-                layout.x < 34 ? 'flex-start' : layout.x > 66 ? 'flex-end' : 'center',
+        {posterVisible ? (
+          <PausedPoster
+            thumbnailUrl={youtubeThumbnail}
+            started={time > 0.25}
+            fullscreen={fullscreen}
+            onPlay={() => {
+              setChromeVisible(true)
+              setToggleSignal({ nonce: Date.now() })
             }}
-          >
+          />
+        ) : null}
+
+        {overlayIndexes.length > 0 ? (
+          <SubtitleOverlay
+            key={fullscreen ? 'subtitles-fullscreen' : 'subtitles-inline'}
+            cues={effectiveCues}
+            indexes={overlayIndexes}
+            activeIndex={activeCueIndex}
+            layout={layout}
+            blur={settings.subtitleBlur}
+            bottomInset={overlayBottomInset}
+            bubbleOpen={bubble !== null}
+            moveMode={subtitleMoveMode}
+            onMove={moveSubtitle}
+            queued={(sentence) => queuedFor(queue, sentence)}
+            onTap={tapSubtitleWord}
+          />
+        ) : null}
+
+        <PlayerStageChrome
+          title={studyTitle}
+          subtitle={sourceLabel}
+          playing={playing}
+          position={position}
+          duration={duration}
+          seekSeconds={settings.playerSeekSeconds}
+          visible={chromeVisible}
+          fullscreen={fullscreen}
+          canSeek={canSeek}
+          offline={source.kind === 'offline'}
+          playbackFailed={playbackFailure !== null}
+          downloadState={downloadState}
+          downloadProgress={downloadProgress}
+          queueCount={queue.length}
+          canDownload={downloadVideoId !== null}
+          canMoveSubtitles={overlayIndexes.length > 0}
+          moveSubtitles={subtitleMoveMode}
+          insetTop={insets.top}
+          insetBottom={insets.bottom}
+          insetLeft={insets.left}
+          insetRight={insets.right}
+          onBack={fullscreen ? closeFullscreen : onBack}
+          onTogglePlayback={() => setToggleSignal({ nonce: Date.now() })}
+          onSeekTo={seekTo}
+          onSeekBy={seekBy}
+          onToggleFullscreen={() => {
+            if (fullscreen) closeFullscreen()
+            else openFullscreen()
+          }}
+          onOpenTranscript={() => setTranscriptOpen(true)}
+          onOpenOptions={() => setOptionsOpen(true)}
+          onOpenQueue={() => setQueueOpen(true)}
+          onDownload={requestDownload}
+          onToggleMoveSubtitles={() => setSubtitleMoveMode((active) => !active)}
+          onShowControls={() => setChromeVisible(true)}
+          onHideControls={() => setChromeVisible(false)}
+          onHeightChange={setFullscreenDeckHeight}
+        />
+      </View>
+
+      <ScrollView
+        key="content"
+        style={[styles.content, fullscreen ? { opacity: 0 } : null]}
+        pointerEvents={fullscreen ? 'none' : 'auto'}
+        accessibilityElementsHidden={fullscreen}
+        importantForAccessibility={fullscreen ? 'no-hide-descendants' : 'auto'}
+        contentContainerStyle={{
+          paddingTop: inlineStageTop + inlineStageHeight + 16,
+          paddingHorizontal: 16,
+          paddingBottom: aboveTabBar(insets.bottom),
+          gap: 14,
+        }}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
+          {source.kind === 'none' ? (
             <View
               style={{
-                maxWidth: `${'width' in layout && layout.width ? layout.width : 88}%`,
-                backgroundColor: settings.subtitleBlur ? 'rgba(0,0,0,0.72)' : 'rgba(0,0,0,0.55)',
-                borderRadius: 8,
-                paddingHorizontal: 8,
-                paddingVertical: 5,
-                gap: 2,
+                borderRadius: 18,
+                borderWidth: 1,
+                borderColor: theme.colors.border,
+                backgroundColor: theme.colors.surface,
+                paddingVertical: 22,
+                paddingHorizontal: 18,
+                alignItems: 'center',
+                gap: 10,
               }}
             >
-              {overlayCues.map((index) => {
+              <View
+                style={{
+                  width: 54,
+                  height: 54,
+                  borderRadius: 18,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  backgroundColor: theme.colors.accentSoft,
+                }}
+              >
+                <Subtitles size={27} weight="duotone" color={theme.colors.accentStrong} />
+              </View>
+              <AppText size="md" weight="700">
+                Nothing open yet
+              </AppText>
+              <View style={{ flexDirection: 'row', gap: 8, marginTop: 2, flexWrap: 'wrap', justifyContent: 'center' }}>
+                <Button
+                  title="Open a video"
+                  variant="primary"
+                  small
+                  onPress={() => setSourceOpen(true)}
+                />
+                <Button
+                  title="Paste subtitles"
+                  variant="outline"
+                  small
+                  onPress={() => {
+                    setPasting(true)
+                    setSourceOpen(true)
+                  }}
+                />
+              </View>
+            </View>
+          ) : null}
+
+          {source.kind === 'youtube' && loadingCaptions ? (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <ActivityIndicator size="small" color={theme.colors.accent} />
+              <AppText size="sm" muted>
+                Loading German captions…
+              </AppText>
+            </View>
+          ) : null}
+
+          {captionProblem ? (
+            <View
+              style={{
+                borderRadius: 14,
+                borderWidth: 1,
+                borderColor: theme.colors.warningStrong,
+                padding: 12,
+                gap: 8,
+              }}
+            >
+              <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 7 }}>
+                <WarningCircle
+                  size={17}
+                  color={theme.colors.warningStrong}
+                  style={{ marginTop: 2 }}
+                />
+                <AppText size="sm" muted style={{ flex: 1 }}>
+                  {captionProblem}
+                </AppText>
+              </View>
+              <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
+                <Button
+                  title="Paste subtitles"
+                  small
+                  variant="outline"
+                  onPress={() => {
+                    setPasting(true)
+                    setSourceOpen(true)
+                  }}
+                />
+                <Button
+                  title="Choose file"
+                  small
+                  variant="ghost"
+                  onPress={() => void pickSubtitleFile()}
+                />
+              </View>
+            </View>
+          ) : null}
+
+          {source.kind === 'offline' && effectiveCues.length === 0 ? (
+            <View
+              style={{
+                borderRadius: 14,
+                borderWidth: 1,
+                borderColor: theme.colors.border,
+                backgroundColor: theme.colors.surface,
+                padding: 12,
+                gap: 8,
+              }}
+            >
+              <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 7 }}>
+                <Subtitles
+                  size={17}
+                  color={theme.colors.textMuted}
+                  style={{ marginTop: 2 }}
+                />
+                <AppText size="sm" muted style={{ flex: 1 }}>
+                  No German captions were saved with this download.
+                </AppText>
+              </View>
+              <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
+                <Button
+                  title="Paste subtitles"
+                  small
+                  variant="outline"
+                  onPress={() => {
+                    setPasting(true)
+                    setSourceOpen(true)
+                  }}
+                />
+                <Button
+                  title="Choose file"
+                  small
+                  variant="ghost"
+                  onPress={() => void pickSubtitleFile()}
+                />
+              </View>
+            </View>
+          ) : null}
+
+          {problem ? (
+            <View style={{ flexDirection: 'row', gap: 7, alignItems: 'flex-start' }}>
+              <WarningCircle
+                size={17}
+                color={theme.colors.dangerStrong}
+                style={{ marginTop: 2 }}
+              />
+              <AppText size="sm" color={theme.colors.dangerStrong} style={{ flex: 1 }}>
+                {problem}
+              </AppText>
+            </View>
+          ) : null}
+
+          {notice ? (
+            <View style={{ flexDirection: 'row', gap: 7, alignItems: 'flex-start' }}>
+              <CheckCircle
+                size={17}
+                color={theme.colors.success}
+                style={{ marginTop: 2 }}
+              />
+              <AppText size="sm" muted style={{ flex: 1 }}>
+                {notice}
+              </AppText>
+              <IconButton
+                accessibilityLabel="Dismiss notice"
+                icon={<X size={14} color={theme.colors.textMuted} />}
+                onPress={() => setNotice(null)}
+              />
+            </View>
+          ) : null}
+
+          {settings.subtitleMode === 'lines' && lineCues.length > 0 ? (
+            <View
+              style={{
+                borderRadius: 16,
+                borderWidth: 1,
+                borderColor: theme.colors.border,
+                backgroundColor: theme.colors.surface,
+                padding: 12,
+                gap: 6,
+              }}
+            >
+              {lineCues.map((index) => {
                 const cue = effectiveCues[index]
                 if (!cue) return null
                 const active = index === activeCueIndex
@@ -1019,358 +1877,79 @@ export function WatchPlayerView({
                     key={`${index}-${cue.start}`}
                     text={cue.text}
                     queued={queuedFor(queue, cue.text)}
-                    size={layout.fontSize >= 24 ? 'lg' : layout.fontSize >= 18 ? 'md' : 'sm'}
-                    color={active ? '#fff' : 'rgba(255,255,255,0.78)'}
-                    center
-                    weight={active ? '600' : '500'}
-                    onTap={(word) => tapSubtitleWord(word, cue.text)}
+                    size={active ? 'md' : 'sm'}
+                    color={active ? theme.colors.text : theme.colors.textMuted}
+                    weight={active ? '600' : '400'}
+                    onTap={(word, point) => tapSubtitleWord(word, cue.text, point)}
                   />
                 )
               })}
             </View>
-          </View>
-        ) : null}
-      </View>
+          ) : null}
 
-      {source.kind === 'youtube' && loadingCaptions ? (
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          <ActivityIndicator size="small" color={theme.colors.accent} />
-          <AppText size="sm" muted>
-            Loading German captions…
-          </AppText>
-        </View>
-      ) : null}
-
-      {captionProblem ? (
-        <View
-          style={{
-            borderRadius: 14,
-            borderWidth: 1,
-            borderColor: theme.colors.warningStrong,
-            padding: 12,
-            gap: 8,
-          }}
-        >
-          <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 7 }}>
-            <WarningCircle size={17} color={theme.colors.warningStrong} style={{ marginTop: 2 }} />
-            <AppText size="sm" muted style={{ flex: 1 }}>
-              {captionProblem}
-            </AppText>
-          </View>
-          <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
-            <Button
-              title="Paste subtitles"
-              small
-              variant="outline"
-              onPress={() => {
-                setPasting(true)
-                setSourceOpen(true)
+          {source.kind === 'upload' && !source.uri && effectiveCues.length > 0 ? (
+            <View
+              style={{
+                borderRadius: 14,
+                borderWidth: 1,
+                borderColor: theme.colors.border,
+                backgroundColor: theme.colors.surface,
+                padding: 12,
+                gap: 8,
               }}
-            />
-            <Button
-              title="Choose file"
-              small
-              variant="ghost"
-              onPress={() => void pickSubtitleFile()}
-            />
-          </View>
-        </View>
-      ) : null}
+            >
+              <SectionHeader title="Subtitle transcript" />
+              {effectiveCues.slice(0, 200).map((cue, index) => (
+                <View key={`${cue.start}-${index}`} style={{ flexDirection: 'row', gap: 8 }}>
+                  <Button
+                    title={formatSeconds(cue.start)}
+                    small
+                    variant="ghost"
+                    onPress={() => seekTo(cue.start)}
+                  />
+                  <View style={{ flex: 1 }}>
+                    <SubtitleText
+                      text={cue.text}
+                      queued={queuedFor(queue, cue.text)}
+                      onTap={(word, point) => tapSubtitleWord(word, cue.text, point)}
+                    />
+                  </View>
+                </View>
+              ))}
+            </View>
+          ) : null}
 
-      {problem ? (
-        <View style={{ flexDirection: 'row', gap: 7, alignItems: 'flex-start' }}>
-          <WarningCircle size={17} color={theme.colors.dangerStrong} style={{ marginTop: 2 }} />
-          <AppText size="sm" color={theme.colors.dangerStrong} style={{ flex: 1 }}>
-            {problem}
-          </AppText>
-        </View>
-      ) : null}
-      {notice ? (
-        <View style={{ flexDirection: 'row', gap: 7, alignItems: 'flex-start' }}>
-          <CheckCircle size={17} color={theme.colors.success} style={{ marginTop: 2 }} />
-          <AppText size="sm" muted style={{ flex: 1 }}>
-            {notice}
-          </AppText>
-          <IconButton
-            accessibilityLabel="Dismiss notice"
-            icon={<X size={14} color={theme.colors.textMuted} />}
-            onPress={() => setNotice(null)}
-          />
-        </View>
-      ) : null}
-
-      {settings.subtitleMode === 'lines' && lineCues.length > 0 ? (
-        <View
-          style={{
-            borderRadius: 14,
-            borderWidth: 1,
-            borderColor: theme.colors.border,
-            backgroundColor: theme.colors.surface,
-            padding: 12,
-            gap: 6,
-          }}
-        >
-          {lineCues.map((index) => {
-            const cue = effectiveCues[index]
-            if (!cue) return null
-            const active = index === activeCueIndex
-            return (
-              <SubtitleText
-                key={`${index}-${cue.start}`}
-                text={cue.text}
-                queued={queuedFor(queue, cue.text)}
-                size={active ? 'md' : 'sm'}
-                color={active ? theme.colors.text : theme.colors.textMuted}
-                weight={active ? '600' : '400'}
-                onTap={(word) => tapSubtitleWord(word, cue.text)}
-              />
-            )
-          })}
-        </View>
-      ) : null}
-
-      {hasVideo ? (
-        <View
-          style={{
-            borderRadius: 14,
-            borderWidth: 1,
-            borderColor: theme.colors.border,
-            backgroundColor: theme.colors.surface,
-            padding: 10,
-            gap: 8,
-          }}
-        >
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-            <IconButton
-              accessibilityLabel="Rewind"
-              icon={<ArrowCounterClockwise size={20} weight="bold" />}
-              onPress={() => seekBy(-settings.playerSeekSeconds)}
-            />
-            <IconButton
-              accessibilityLabel={playing ? 'Pause' : 'Play'}
-              icon={
-                playing ? (
-                  <Pause size={22} weight="fill" />
-                ) : (
-                  <Play size={22} weight="fill" />
-                )
-              }
-              onPress={() => setToggleSignal({ nonce: Date.now() })}
-            />
-            <IconButton
-              accessibilityLabel="Forward"
-              icon={<ArrowClockwise size={20} weight="bold" />}
-              onPress={() => seekBy(settings.playerSeekSeconds)}
-            />
-            <AppText size="xs" muted style={{ marginLeft: 4 }}>
-              {formatSeconds(position)}
-              {duration > 0 ? ` / ${formatSeconds(duration)}` : ''}
-            </AppText>
-          </View>
-          <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
-            {PLAYER_SPEEDS.map((speed) => (
-              <Chip
-                key={speed}
-                label={`${speed}×`}
-                active={playbackRate === speed}
-                onPress={() => changeRate(speed)}
-              />
-            ))}
-          </View>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-            <Button
-              title="Source"
-              small
-              variant="ghost"
-              icon={<YoutubeLogo size={15} weight="fill" />}
-              onPress={() => setSourceOpen(true)}
-            />
-            <Button
-              title="Subtitles"
-              small
-              variant="ghost"
-              icon={<ClosedCaptioning size={15} weight="bold" />}
-              onPress={() => setTranscriptOpen(true)}
-            />
-            <Button
-              title={`Queue ${queue.length}`}
-              small
-              variant={queue.length > 0 ? 'soft' : 'ghost'}
-              icon={<ListPlus size={15} weight="bold" />}
-              onPress={() => setQueueOpen(true)}
-            />
-            <Button
-              title="Options"
-              small
-              variant="ghost"
-              icon={<SlidersHorizontal size={15} weight="bold" />}
-              onPress={() => setOptionsOpen(true)}
-            />
-            {saveVideoInput ? (
-              <Button
-                title="Save"
-                small
-                variant="ghost"
-                icon={<BookmarkSimple size={15} weight="bold" />}
-                onPress={() => setSaveOpen(true)}
-              />
-            ) : null}
-          </View>
-        </View>
-      ) : null}
-
-      {source.kind === 'upload' && !source.uri && effectiveCues.length > 0 ? (
-        <View
-          style={{
-            borderRadius: 14,
-            borderWidth: 1,
-            borderColor: theme.colors.border,
-            backgroundColor: theme.colors.surface,
-            padding: 12,
-            gap: 8,
-          }}
-        >
-          <SectionHeader
-            title="Subtitle transcript"
-            description="Tap any word to add it to the queue. Timings are kept from the file."
-          />
-          {effectiveCues.slice(0, 200).map((cue, index) => (
-            <View key={`${cue.start}-${index}`} style={{ flexDirection: 'row', gap: 8 }}>
-              <Button
-                title={formatSeconds(cue.start)}
-                small
-                variant="ghost"
-                onPress={() => seekTo(cue.start)}
-              />
-              <View style={{ flex: 1 }}>
-                <SubtitleText
-                  text={cue.text}
-                  queued={queuedFor(queue, cue.text)}
-                  onTap={(word) => tapSubtitleWord(word, cue.text)}
-                />
+          {settings.showRelatedVideos && related.length > 0 ? (
+            <View>
+              <SectionHeader title="Related videos" />
+              <View style={{ gap: 14 }}>
+                {related.slice(0, 8).map((video) => (
+                  <VideoRow
+                    key={video.videoId}
+                    video={video}
+                    onPlay={() => playYouTube(video.videoId, video)}
+                    onOpenChannel={
+                      video.channelId
+                        ? () => onOpenChannel(video.channelId!)
+                        : undefined
+                    }
+                  />
+                ))}
               </View>
             </View>
-          ))}
-        </View>
-      ) : null}
-
-      {bubble ? (
-        <View
-          style={{
-            borderRadius: 16,
-            borderWidth: 1,
-            borderColor: theme.colors.accent,
-            backgroundColor: theme.colors.surface,
-            padding: 14,
-            gap: 8,
-          }}
-        >
-          <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8 }}>
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <AppText size="md" weight="700">
-                {bubble.word}
-                {bubble.splitLabel ? (
-                  <AppText size="xs" muted>
-                    {'  '}
-                    {bubble.splitLabel}
-                  </AppText>
-                ) : null}
-              </AppText>
-              <AppText size="xs" muted numberOfLines={2}>
-                {bubble.cue}
-              </AppText>
-            </View>
-            <IconButton
-              accessibilityLabel="Close meaning"
-              icon={<X size={16} color={theme.colors.textMuted} />}
-              onPress={() => setBubble(null)}
-            />
-          </View>
-          {bubble.loading ? (
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              <ActivityIndicator size="small" color={theme.colors.accent} />
-              <AppText size="sm" muted>
-                Asking for the meaning in this sentence…
-              </AppText>
-            </View>
-          ) : bubble.error ? (
-            <AppText size="sm" color={theme.colors.dangerStrong}>
-              {bubble.error}
-            </AppText>
-          ) : (
-            <>
-              <AppText
-                size="lg"
-                weight="600"
-                style={{ writingDirection: 'rtl', textAlign: 'right' }}
-              >
-                {bubble.persian}
-              </AppText>
-              {bubble.persianNote ? (
-                <AppText
-                  size="sm"
-                  muted
-                  style={{ writingDirection: 'rtl', textAlign: 'right' }}
-                >
-                  {bubble.persianNote}
-                </AppText>
-              ) : null}
-            </>
-          )}
-          <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
-            <Button
-              title="Save word"
-              small
-              variant="primary"
-              icon={<Sparkle size={14} weight="bold" />}
-              loading={resolving}
-              onPress={() => void openBubbleWordSheet()}
-            />
-            <Button
-              title="Retry"
-              small
-              variant="outline"
-              onPress={() => void openBubble(bubble.word, bubble.sentence)}
-            />
-            <Button
-              title="Queue"
-              small
-              variant="ghost"
-              icon={<ListPlus size={14} weight="bold" />}
-              onPress={() => toggleQueue(bubble.word, bubble.sentence)}
-            />
-          </View>
-        </View>
-      ) : null}
-
-      {settings.showRelatedVideos && related.length > 0 ? (
-        <View>
-          <SectionHeader
-            title="Related videos"
-            description="Ignored channels stay out of this shelf."
-          />
-          <View style={{ gap: 14 }}>
-            {related.slice(0, 8).map((video) => (
-              <VideoRow
-                key={video.videoId}
-                video={video}
-                onPlay={() => playYouTube(video.videoId, video)}
-                onOpenChannel={
-                  video.channelId ? () => onOpenChannel(video.channelId!) : undefined
-                }
-              />
-            ))}
-          </View>
-        </View>
-      ) : null}
+          ) : null}
+      </ScrollView>
 
       {/* ------------------------------- sheets ------------------------------- */}
 
       <Sheet
         visible={sourceOpen}
-        onClose={() => setSourceOpen(false)}
+        onClose={() => {
+          setSourceOpen(false)
+          // Picking a file is not a commitment; closing the sheet forgets it.
+          setPendingUpload(null)
+        }}
         title="Open something to study"
-        description="A YouTube link, a local video with subtitles, or pasted captions."
         height={86}
       >
         <View style={{ gap: 12 }}>
@@ -1386,9 +1965,6 @@ export function WatchPlayerView({
             >
               <AppText size="sm" weight="600">
                 {pendingUpload.name}
-              </AppText>
-              <AppText size="sm" muted>
-                Add a subtitle file, or start without subtitles.
               </AppText>
               <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
                 <Button
@@ -1478,7 +2054,7 @@ export function WatchPlayerView({
 
           {source.kind === 'youtube' && effectiveCues.length === 0 && !loadingCaptions ? (
             <AppText size="sm" muted>
-              This video has no loaded captions yet. Paste subtitles or choose a file to study it.
+              No captions loaded.
             </AppText>
           ) : null}
 
@@ -1494,7 +2070,6 @@ export function WatchPlayerView({
         visible={layoutOpen}
         onClose={() => setLayoutOpen(false)}
         title="Subtitle placement"
-        description="Per-video unless a global layout is selected in Settings."
         height={62}
       >
         <View style={{ gap: 12 }}>
@@ -1580,10 +2155,10 @@ export function WatchPlayerView({
             full
             onPress={() =>
               updateLayout({
-                x: settings.playerSubtitleLayout.x,
-                y: settings.playerSubtitleLayout.y,
-                fontSize: settings.playerSubtitleLayout.fontSize,
-                width: 80,
+                x: DEFAULT_SUBTITLE_LAYOUT.x,
+                y: DEFAULT_SUBTITLE_LAYOUT.y,
+                fontSize: DEFAULT_SUBTITLE_LAYOUT.fontSize,
+                width: DEFAULT_SUBTITLE_LAYOUT.width ?? 80,
               })
             }
           />
@@ -1594,7 +2169,6 @@ export function WatchPlayerView({
         visible={transcriptOpen}
         onClose={() => setTranscriptOpen(false)}
         title="Transcript"
-        description="Tap a timestamp to seek. Tapping words always adds them to the queue."
         height={88}
       >
         <View style={{ gap: 10 }}>
@@ -1630,7 +2204,6 @@ export function WatchPlayerView({
         visible={queueOpen}
         onClose={() => setQueueOpen(false)}
         title={`Lookup queue (${queue.length})`}
-        description="Words tapped in the subtitles. Fetch full entries to file them in the library."
         height={86}
         footer={
           <View style={{ gap: 8 }}>
@@ -1666,7 +2239,7 @@ export function WatchPlayerView({
         <View style={{ gap: 12 }}>
           {queue.length === 0 ? (
             <AppText size="sm" muted>
-              Tap a word in the subtitles to add it here. A second tap removes it.
+              The queue is empty.
             </AppText>
           ) : (
             queue.map((item) => (
@@ -1707,20 +2280,29 @@ export function WatchPlayerView({
                 {item.persianStatus === 'ready' && item.persian ? (
                   <AppText
                     size="sm"
-                    style={{ writingDirection: 'rtl', textAlign: 'right' }}
+                    style={{
+                      writingDirection: 'rtl',
+                      textAlign: 'right',
+                      fontFamily: 'vazirmatn-600',
+                      lineHeight: 26,
+                    }}
                   >
                     {item.persian}
                   </AppText>
                 ) : item.persianStatus === 'failed' ? (
                   <AppText size="xs" color={theme.colors.dangerStrong}>
-                    The quick meaning failed. Fetch the full entry instead.
+                    The quick meaning failed.
                   </AppText>
                 ) : (
                   <Button
                     title="Look up meaning"
                     small
                     variant="ghost"
-                    onPress={() => void openBubble(item.surface, item.sentence)}
+                    onPress={() => {
+                      setQueueOpen(false)
+                      setBubbleBounds(null)
+                      void openBubble(item.surface, item.sentence)
+                    }}
                   />
                 )}
                 <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
@@ -1754,14 +2336,187 @@ export function WatchPlayerView({
         visible={optionsOpen}
         onClose={() => setOptionsOpen(false)}
         title="Player options"
-        description="These settings apply everywhere and are saved on this device."
-        height={86}
+        height={90}
       >
-        <View style={{ gap: 12 }}>
-          <View>
-            <AppText size="sm" weight="600" style={{ marginBottom: 6 }}>
-              Subtitle display
-            </AppText>
+        <View style={{ gap: 18 }}>
+          <View style={{ gap: 7 }}>
+            <SettingsLabel>TOOLS</SettingsLabel>
+            <View
+              style={{
+                borderWidth: 1,
+                borderColor: theme.colors.border,
+                borderRadius: theme.radius.control,
+                paddingHorizontal: 12,
+                paddingVertical: 2,
+              }}
+            >
+              <SheetRow
+                title="Change source"
+                description={sourceLabel}
+                first
+                icon={
+                  source.kind === 'youtube' ? (
+                    <YoutubeLogo size={19} weight="fill" color={theme.colors.textMuted} />
+                  ) : (
+                    <VideoCamera size={19} weight="fill" color={theme.colors.textMuted} />
+                  )
+                }
+                onPress={() => {
+                  setOptionsOpen(false)
+                  setSourceOpen(true)
+                }}
+              />
+              <SheetRow
+                title="Transcript"
+                description={
+                  effectiveCues.length > 0
+                    ? `${effectiveCues.length} subtitle cues`
+                    : 'No subtitle cues loaded'
+                }
+                icon={<ClosedCaptioning size={19} weight="bold" color={theme.colors.textMuted} />}
+                onPress={() => {
+                  setOptionsOpen(false)
+                  setTranscriptOpen(true)
+                }}
+              />
+              <SheetRow
+                title="Lookup queue"
+                description={
+                  queue.length > 0
+                    ? `${queue.length} word${queue.length === 1 ? '' : 's'} waiting`
+                    : undefined
+                }
+                icon={<ListPlus size={19} weight="bold" color={theme.colors.textMuted} />}
+                onPress={() => {
+                  setOptionsOpen(false)
+                  setQueueOpen(true)
+                }}
+              />
+              <SheetRow
+                title="Subtitle placement"
+                icon={<TextT size={19} weight="bold" color={theme.colors.textMuted} />}
+                onPress={() => {
+                  setOptionsOpen(false)
+                  setLayoutOpen(true)
+                }}
+              />
+              {canSeek &&
+              ((settings.subtitleMode === 'overlay' && overlayCues.length > 0) ||
+                (fullscreen && stageCueIndexes.length > 0)) ? (
+                <SheetRow
+                  title={subtitleMoveMode ? 'Finish moving subtitles' : 'Move subtitles'}
+                  icon={
+                    <ArrowsOutCardinal
+                      size={19}
+                      weight="bold"
+                      color={subtitleMoveMode ? theme.colors.accentStrong : theme.colors.textMuted}
+                    />
+                  }
+                  onPress={() => {
+                    setOptionsOpen(false)
+                    setSubtitleMoveMode((active) => !active)
+                  }}
+                />
+              ) : null}
+              {downloadSource ? (
+                <SheetRow
+                  title={
+                    downloadState === 'saved'
+                      ? 'Downloaded for offline'
+                      : downloadState === 'busy'
+                        ? 'Cancel download'
+                        : downloadState === 'error'
+                          ? 'Try the download again'
+                          : 'Download video'
+                  }
+                  description={
+                    downloadState === 'saved'
+                      ? 'Stored on this phone'
+                      : downloadState === 'busy'
+                        ? 'Saving…'
+                        : undefined
+                  }
+                  icon={
+                    <DownloadSimple
+                      size={19}
+                      weight="bold"
+                      color={
+                        downloadState === 'saved' || downloadState === 'busy'
+                          ? theme.colors.accentStrong
+                          : theme.colors.textMuted
+                      }
+                    />
+                  }
+                  onPress={() => {
+                    setOptionsOpen(false)
+                    requestDownload()
+                  }}
+                />
+              ) : null}
+              {saveVideoInput ? (
+                <SheetRow
+                  title="Save video to library"
+                  icon={<BookmarkSimple size={19} weight="bold" color={theme.colors.textMuted} />}
+                  onPress={() => {
+                    setOptionsOpen(false)
+                    setSaveOpen(true)
+                  }}
+                />
+              ) : null}
+            </View>
+          </View>
+
+          <View style={{ gap: 10 }}>
+            <SettingsLabel>PLAYBACK</SettingsLabel>
+            <Select
+              label="Playback speed"
+              value={String(playbackRate)}
+              options={PLAYER_SPEEDS.map((speed) => ({
+                value: String(speed),
+                label: `${speed}×`,
+              }))}
+              onChange={(value) => changeRate(Number(value))}
+            />
+            {canSeek ? (
+              <Select
+                label="Skip seconds"
+                value={String(settings.playerSeekSeconds)}
+                options={PLAYER_SEEK_OPTIONS.map((value) => ({
+                  value: String(value),
+                  label: `${value} seconds`,
+                }))}
+                onChange={(value) =>
+                  updateSettings({
+                    playerSeekSeconds: Number(value) as (typeof PLAYER_SEEK_OPTIONS)[number],
+                  })
+                }
+              />
+            ) : null}
+            {source.kind === 'youtube' && qualities.length > 0 ? (
+              <Select
+                label="Streaming quality"
+                value={quality}
+                options={[
+                  { value: 'auto', label: 'Auto' },
+                  ...qualities.map((value) => ({ value, label: value })),
+                ]}
+                onChange={changeQuality}
+              />
+            ) : null}
+            {source.kind === 'youtube' ? (
+              <Toggle
+                label="Autoplay the next related video"
+                checked={autoplay}
+                onChange={(checked) => {
+                  setAutoplay(checked)
+                  updateSettings({ playerAutoplayNext: checked })
+                }}
+              />
+            ) : null}
+          </View>
+
+          <View style={{ gap: 10 }}>
+            <SettingsLabel>SUBTITLES</SettingsLabel>
             <SegmentedControl
               options={[
                 { value: 'overlay', label: 'On video' },
@@ -1772,11 +2527,6 @@ export function WatchPlayerView({
                 updateSettings({ subtitleMode: value === 'lines' ? 'lines' : 'overlay' })
               }
             />
-          </View>
-          <View>
-            <AppText size="sm" weight="600" style={{ marginBottom: 6 }}>
-              Tapping a word
-            </AppText>
             <SegmentedControl
               options={[
                 { value: 'persian', label: 'Persian + queue' },
@@ -1784,105 +2534,96 @@ export function WatchPlayerView({
                 { value: 'queue', label: 'Queue only' },
               ]}
               value={settings.subtitleTap}
-              onChange={(value) =>
-                updateSettings({ subtitleTap: value as SubtitleTap })
-              }
+              onChange={(value) => updateSettings({ subtitleTap: value as SubtitleTap })}
             />
-          </View>
-          <Select
-            label="Subtitle lines (below video)"
-            value={String(settings.subtitleLines)}
-            options={[1, 2, 3, 4, 5].map((value) => ({
-              value: String(value),
-              label: String(value),
-            }))}
-            onChange={(value) =>
-              updateSettings({ subtitleLines: Number(value) as 1 | 2 | 3 | 4 | 5 })
-            }
-          />
-          <Select
-            label="Subtitle lines (overlay)"
-            value={String(settings.subtitleOverlayLines)}
-            options={[1, 2, 3, 4, 5].map((value) => ({
-              value: String(value),
-              label: String(value),
-            }))}
-            onChange={(value) =>
-              updateSettings({ subtitleOverlayLines: Number(value) as 1 | 2 | 3 | 4 | 5 })
-            }
-          />
-          <Toggle
-            label="Blur behind subtitles"
-            checked={settings.subtitleBlur}
-            onChange={(checked) => updateSettings({ subtitleBlur: checked })}
-          />
-          <Toggle
-            label="Show Persian in the library"
-            checked={settings.showPersian}
-            onChange={(checked) => updateSettings({ showPersian: checked })}
-          />
-          <Toggle
-            label="Autoplay the next related video"
-            checked={autoplay}
-            onChange={(checked) => {
-              setAutoplay(checked)
-              updateSettings({ playerAutoplayNext: checked })
-            }}
-          />
-          <Toggle
-            label="Show related videos"
-            checked={settings.showRelatedVideos}
-            onChange={(checked) => updateSettings({ showRelatedVideos: checked })}
-          />
-          <Select
-            label="Instant Persian model"
-            value={settings.bubbleModel}
-            options={GEMINI_MODELS.map((model) => ({ value: model.id, label: model.label }))}
-            onChange={(value) => updateSettings({ bubbleModel: value })}
-            searchable
-          />
-          <AppText size="xs" muted>
-            Quick meanings use {modelLabel(settings.bubbleModel)}. Full entries use{' '}
-            {modelLabel(settings.defaultModel)}.
-          </AppText>
-          <Button
-            title="Subtitle placement"
-            variant="outline"
-            full
-            icon={<TextT size={16} weight="bold" />}
-            onPress={() => {
-              setOptionsOpen(false)
-              setLayoutOpen(true)
-            }}
-          />
-          {qualities.length > 0 ? (
             <Select
-              label="Video quality"
-              value={quality}
-              options={[
-                { value: 'auto', label: 'Auto' },
-                ...qualities.map((value) => ({ value, label: value })),
-              ]}
-              onChange={changeQuality}
-            />
-          ) : null}
-          {canSeek ? (
-            <Select
-              label="Skip seconds"
-              value={String(settings.playerSeekSeconds)}
-              options={PLAYER_SEEK_OPTIONS.map((value) => ({
+              label="Lines on the video"
+              value={String(settings.subtitleOverlayLines)}
+              options={[1, 2, 3, 4, 5].map((value) => ({
                 value: String(value),
-                label: `${value} seconds`,
+                label: String(value),
               }))}
               onChange={(value) =>
-                updateSettings({
-                  playerSeekSeconds: Number(value) as (typeof PLAYER_SEEK_OPTIONS)[number],
-                })
+                updateSettings({ subtitleOverlayLines: Number(value) as 1 | 2 | 3 | 4 | 5 })
               }
             />
-          ) : null}
+            <Select
+              label="Lines below the video"
+              value={String(settings.subtitleLines)}
+              options={[1, 2, 3, 4, 5].map((value) => ({
+                value: String(value),
+                label: String(value),
+              }))}
+              onChange={(value) =>
+                updateSettings({ subtitleLines: Number(value) as 1 | 2 | 3 | 4 | 5 })
+              }
+            />
+            <Toggle
+              label="Blur behind subtitles"
+              checked={settings.subtitleBlur}
+              onChange={(checked) => updateSettings({ subtitleBlur: checked })}
+            />
+          </View>
+
+          <View style={{ gap: 10 }}>
+            <SettingsLabel>STUDY</SettingsLabel>
+            <Select
+              label="Instant Persian model"
+              value={settings.bubbleModel}
+              options={GEMINI_MODELS.map((model) => ({ value: model.id, label: model.label }))}
+              onChange={(value) => updateSettings({ bubbleModel: value })}
+              searchable
+            />
+            <Toggle
+              label="Show Persian in the library"
+              checked={settings.showPersian}
+              onChange={(checked) => updateSettings({ showPersian: checked })}
+            />
+            {source.kind === 'youtube' ? (
+              <Toggle
+                label="Show related videos"
+                checked={settings.showRelatedVideos}
+                onChange={(checked) => updateSettings({ showRelatedVideos: checked })}
+              />
+            ) : null}
+          </View>
         </View>
       </Sheet>
+
+      <SubtitleBubble
+        visible={bubble !== null}
+        anchor={bubble?.anchor ?? null}
+        bounds={bubbleBounds}
+        word={bubble?.word ?? ''}
+        splitLabel={bubble?.splitLabel ?? null}
+        cue={bubble?.cue ?? ''}
+        persian={bubble?.persian ?? null}
+        persianNote={bubble?.persianNote ?? null}
+        loading={bubble?.loading ?? false}
+        error={bubble?.error ?? null}
+        queued={bubbleQueued}
+        resolving={resolving}
+        onClose={() => setBubble(null)}
+        onRetry={() => {
+          if (bubble) void openBubble(bubble.word, bubble.sentence, bubble.anchor ?? undefined)
+        }}
+        onSave={() => void openBubbleWordSheet()}
+        onToggleQueue={() => {
+          if (bubble) toggleQueue(bubble.word, bubble.sentence)
+        }}
+      />
+
+      <DownloadQualitySheet
+        visible={downloadSheetOpen && downloadSource !== null}
+        video={downloadSheetOpen ? downloadSource : null}
+        cues={effectiveCues}
+        onClose={() => setDownloadSheetOpen(false)}
+        onStarted={(qualityLabel) => {
+          const message = `Saving ${qualityLabel} and its German captions…`
+          downloadNoticeRef.current = message
+          setNotice(message)
+        }}
+      />
 
       <SaveVideoSheet
         visible={saveOpen}
@@ -1924,3 +2665,59 @@ export function WatchPlayerView({
     </View>
   )
 }
+
+const styles = StyleSheet.create({
+  root: { flex: 1 },
+  topBar: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    zIndex: 5,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 16,
+    paddingBottom: 8,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  backPill: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+  },
+  channelPill: {
+    height: 30,
+    paddingHorizontal: 12,
+    borderRadius: 999,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stage: {
+    position: 'absolute',
+    overflow: 'hidden',
+    backgroundColor: '#000',
+    zIndex: 2,
+  },
+  stageFullscreen: {
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    borderWidth: 0,
+    borderRadius: 0,
+    zIndex: 10,
+  },
+  placeholder: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingHorizontal: 24,
+  },
+  content: { flex: 1 },
+})

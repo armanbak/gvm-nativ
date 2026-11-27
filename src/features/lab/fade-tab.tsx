@@ -157,10 +157,6 @@ export function FaDeTab({
           <AppText size="md" weight="700" center>
             Nothing translated yet
           </AppText>
-          <AppText size="sm" muted center>
-            Type a Persian word above — Gemini suggests the best German translations, ordered by
-            usefulness.
-          </AppText>
         </Card>
       ) : null}
 
@@ -173,8 +169,7 @@ export function FaDeTab({
       {status === 'ready' && results.length > 0 ? (
         <View style={{ gap: 10 }}>
           <AppText size="xs" weight="700" muted style={{ letterSpacing: 0.7, textTransform: 'uppercase' }}>
-            {results.length} {results.length === 1 ? 'candidate' : 'candidates'} for “{source}” —
-            pick one, then save it.
+            {results.length} {results.length === 1 ? 'candidate' : 'candidates'} for “{source}”
           </AppText>
           <AiResultPicker
             words={results}
@@ -212,10 +207,6 @@ export function FaDeTab({
         <Card style={{ alignItems: 'center', paddingVertical: 24, gap: 6 }}>
           <AppText size="md" weight="700" center>
             No common translation found
-          </AppText>
-          <AppText size="sm" muted center>
-            Gemini could not find an everyday German translation for “{source}”. Check the spelling
-            or try another word.
           </AppText>
         </Card>
       ) : null}

@@ -312,6 +312,24 @@ export async function writePlayerSession(patch: PlayerSession): Promise<void> {
   await writeJson(PLAYER_SESSION_KEY, { ...current, ...patch })
 }
 
+/* ---------------------------- download quality --------------------------- */
+
+const DOWNLOAD_QUALITY_KEY = 'watchDownloadQuality'
+
+/**
+ * The quality label the reader picked last ("360p", "720p", …). It is only a
+ * preference: a video that does not publish it falls back to the best
+ * single-file MP4 it does offer.
+ */
+export async function readDownloadQuality(): Promise<string | null> {
+  const raw = await readJson<unknown>(DOWNLOAD_QUALITY_KEY)
+  return typeof raw === 'string' && raw.trim() ? raw.trim().slice(0, 24) : null
+}
+
+export async function writeDownloadQuality(qualityLabel: string): Promise<void> {
+  await writeJson(DOWNLOAD_QUALITY_KEY, qualityLabel.trim().slice(0, 24))
+}
+
 /* --------------------------- subtitle layout ----------------------------- */
 
 export interface SubtitleLayout {

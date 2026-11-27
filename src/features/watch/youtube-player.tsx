@@ -1,40 +1,112 @@
-import { useEffect, useRef } from 'react'
-import { StyleSheet, View } from 'react-native'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import {
+  ActivityIndicator,
+  Linking,
+  Platform,
+  Pressable,
+  StyleSheet,
+  View,
+} from 'react-native'
 import { WebView, type WebViewMessageEvent } from 'react-native-webview'
-import { useApp } from '@/state/app-provider'
+import { WarningCircle } from 'phosphor-react-native'
+import { AppText } from '@/components/ui/text'
+import { Button } from '@/components/ui/button'
 
 interface YouTubePlayerProps {
   videoId: string
   seekSignal: { time: number; nonce: number } | null
   toggleSignal?: { nonce: number } | null
   paused?: boolean
+  /** Start playing as soon as the player is ready. */
+  autoPlay?: boolean
   startSeconds?: number
   playbackRate?: number
   quality?: string
+  /** Fill a parent stage instead of keeping the inline 16:9 shape. */
+  fill?: boolean
   onTime?: (time: number) => void
   onDurationChange?: (duration: number) => void
   onPlayingChange?: (playing: boolean) => void
   onQualitiesChange?: (qualities: string[]) => void
   onEnded?: () => void
+  onError?: (code: number) => void
+  /** Lets the player hide its paused poster while YouTube shows an error. */
+  onPlaybackError?: (message: string | null) => void
+  /** The iframe is configured: safe to paint an app poster over a pause. */
+  onReadyChange?: (ready: boolean) => void
+  /** True only for a real pause/end, not for buffering. */
+  onPausedChange?: (paused: boolean) => void
+  /** A tap on the picture; the app owns the controls overlay. */
+  onTap?: () => void
 }
 
-function html(videoId: string, startSeconds: number): string {
+/**
+ * A real origin is required by YouTube before it will configure an embedded
+ * player. Without it the frame shows "Error 153: player configuration error"
+ * (or error 152 / 15 in some WebViews). The value must match the `origin`
+ * query parameter and is also what WebView sends as the Referer.
+ */
+const PLAYER_ORIGIN = 'https://com.wortschatz.app'
+
+/** Android WebView reports a `; wv` token YouTube refuses to play in some cases. */
+const ANDROID_USER_AGENT =
+  'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36'
+
+/** YouTube's numeric player errors, said in words the reader can act on. */
+function errorMessage(code: number): string {
+  if (code === 2) return 'The video id was rejected.'
+  if (code === 5) return 'The embedded player could not play this video.'
+  if (code === 15) return 'The video player could not be set up in this app.'
+  if (code === 100) return 'This video is private or no longer exists.'
+  if (code === 101 || code === 150) return 'The owner does not allow this video in an embed.'
+  if (code === 152 || code === 153)
+    return 'YouTube rejected the app as an embedder (missing origin or referrer).'
+  return 'YouTube stopped playback before it started.'
+}
+
+function html(videoId: string, startSeconds: number, autoPlay: boolean): string {
+  const origin = encodeURIComponent(PLAYER_ORIGIN)
+  const start = Math.max(0, Math.floor(startSeconds))
+  const params = [
+    `autoplay=${autoPlay ? 1 : 0}`,
+    'playsinline=1',
+    'rel=0',
+    'modestbranding=1',
+    // The app owns the controls and fullscreen so the tappable subtitle
+    // overlay stays on top. Native YouTube fullscreen would hide it.
+    'controls=0',
+    'fs=0',
+    'iv_load_policy=3',
+    'cc_load_policy=0',
+    'enablejsapi=1',
+    `origin=${origin}`,
+    `widget_referrer=${origin}`,
+    `start=${start}`,
+  ].join('&')
   return `<!doctype html>
-<html>
+<html lang="en">
 <head>
+  <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
   <style>
     html, body { margin: 0; padding: 0; height: 100%; background: #000; overflow: hidden; }
-    #player { width: 100%; height: 100%; }
+    #player { display: block; width: 100%; height: 100%; border: 0; }
   </style>
 </head>
 <body>
-  <div id="player"></div>
-  <script src="https://www.youtube.com/iframe_api"></script>
+  <iframe
+    id="player"
+    src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(videoId)}?${params}"
+    title="YouTube video"
+    allow="autoplay; encrypted-media; picture-in-picture"
+    referrerpolicy="strict-origin-when-cross-origin"
+  ></iframe>
   <script>
     var player = null;
     var timer = null;
     var lastPlaying = null;
+    var shouldAutoplay = ${autoPlay ? 'true' : 'false'};
     function send(type, payload) {
       window.ReactNativeWebView.postMessage(JSON.stringify(Object.assign({ type: type }, payload || {})));
     }
@@ -44,7 +116,9 @@ function html(videoId: string, startSeconds: number): string {
         var time = player.getCurrentTime() || 0;
         var duration = player.getDuration() || 0;
         var state = player.getPlayerState();
-        send('time', { time: time, duration: duration });
+        // State 3 is buffering, which must not look like a user pause: the
+        // paused poster would otherwise cover the stream on every stall.
+        send('time', { time: time, duration: duration, paused: state === 2 || state === 0 });
         var playing = state === 1;
         if (playing !== lastPlaying) {
           lastPlaying = playing;
@@ -53,21 +127,17 @@ function html(videoId: string, startSeconds: number): string {
       } catch (e) {}
     }
     window.onYouTubeIframeAPIReady = function () {
-      player = new YT.Player('player', {
-        videoId: ${JSON.stringify(videoId)},
-        playerVars: {
-          autoplay: 1,
-          playsinline: 1,
-          rel: 0,
-          modestbranding: 1,
-          controls: 1,
-          start: ${Math.max(0, Math.floor(startSeconds))},
-          origin: 'https://www.youtube.com'
-        },
+      // The iframe already exists with a complete src, referrer policy and
+      // origin; the API only attaches to it instead of creating a new one
+      // without those attributes.
+      player = new YT.Player(document.getElementById('player'), {
+        host: 'https://www.youtube-nocookie.com',
         events: {
           onReady: function (event) {
             send('ready', {});
-            try { event.target.playVideo(); } catch (e) {}
+            if (shouldAutoplay) {
+              try { event.target.playVideo(); } catch (e) {}
+            }
             var qualities = [];
             try { qualities = event.target.getAvailableQualityLevels() || []; } catch (e) {}
             send('qualities', { qualities: qualities });
@@ -101,6 +171,10 @@ function html(videoId: string, startSeconds: number): string {
     }
     document.addEventListener('message', function (event) { try { handle(JSON.parse(event.data)); } catch (e) {} });
     window.addEventListener('message', function (event) { try { handle(JSON.parse(event.data)); } catch (e) {} });
+    // Define the callback before the API script can run it.
+    var api = document.createElement('script');
+    api.src = 'https://www.youtube.com/iframe_api';
+    document.head.appendChild(api);
   </script>
 </body>
 </html>`
@@ -112,20 +186,59 @@ export function YouTubePlayer({
   seekSignal,
   toggleSignal,
   paused = false,
+  autoPlay = true,
   startSeconds = 0,
   playbackRate,
   quality,
+  fill = false,
   onTime,
   onDurationChange,
   onPlayingChange,
   onQualitiesChange,
   onEnded,
+  onError,
+  onPlaybackError,
+  onReadyChange,
+  onPausedChange,
+  onTap,
 }: YouTubePlayerProps) {
-  const { theme } = useApp()
   const ref = useRef<WebView<object>>(null)
-  const lastSeek = useRef(0)
-  const lastToggle = useRef(0)
+  // A newly mounted player must not replay commands meant for the old one.
+  const lastSeek = useRef(seekSignal?.nonce ?? 0)
+  const lastToggle = useRef(toggleSignal?.nonce ?? 0)
   const pausedRef = useRef(paused)
+  const autoPlayRef = useRef(autoPlay)
+  const playingRef = useRef(false)
+  /** Only resume after a bubble closes if playback was running before it. */
+  const resumeAfterPause = useRef(false)
+  const [ready, setReady] = useState(false)
+  const [playerError, setPlayerError] = useState<number | null>(null)
+  const [slow, setSlow] = useState(false)
+  const [retry, setRetry] = useState(0)
+
+  useEffect(() => {
+    autoPlayRef.current = autoPlay
+  }, [autoPlay])
+
+  useEffect(() => {
+    if (ready || playerError !== null) return
+    const timer = setTimeout(() => setSlow(true), 9_000)
+    return () => clearTimeout(timer)
+  }, [ready, playerError, retry])
+
+  function retryPlayer() {
+    setPlayerError(null)
+    setReady(false)
+    setSlow(false)
+    onPlaybackError?.(null)
+    onReadyChange?.(false)
+    onPausedChange?.(false)
+    setRetry((value) => value + 1)
+  }
+
+  function openOnYouTube() {
+    void Linking.openURL(`https://www.youtube.com/watch?v=${videoId}`).catch(() => undefined)
+  }
 
   function inject(command: Record<string, unknown>) {
     ref.current?.injectJavaScript(
@@ -148,12 +261,13 @@ export function YouTubePlayer({
   }, [toggleSignal])
 
   useEffect(() => {
-    if (!paused) {
-      inject({ type: 'play' })
-      pausedRef.current = false
-    } else {
+    pausedRef.current = paused
+    if (paused) {
+      resumeAfterPause.current = playingRef.current
       inject({ type: 'pause' })
-      pausedRef.current = true
+    } else if (resumeAfterPause.current) {
+      resumeAfterPause.current = false
+      inject({ type: 'play' })
     }
   }, [paused])
 
@@ -165,6 +279,18 @@ export function YouTubePlayer({
     if (quality && quality !== 'auto') inject({ type: 'quality', quality })
   }, [quality])
 
+  function handlePlaying(next: boolean): void {
+    playingRef.current = next
+    onPlayingChange?.(next)
+  }
+
+  // Rebuilding this object on every render would make the native WebView load
+  // the page again on each time update or fullscreen toggle.
+  const htmlSource = useMemo(
+    () => ({ html: html(videoId, startSeconds, autoPlay), baseUrl: PLAYER_ORIGIN }),
+    [videoId, startSeconds, autoPlay],
+  )
+
   function onMessage(event: WebViewMessageEvent) {
     try {
       const message = JSON.parse(event.nativeEvent.data) as {
@@ -172,18 +298,44 @@ export function YouTubePlayer({
         time?: number
         duration?: number
         playing?: boolean
+        paused?: boolean
         qualities?: string[]
+        code?: number
       }
       if (message.type === 'time') {
         onTime?.(message.time ?? 0)
         if (typeof message.duration === 'number' && message.duration > 0)
           onDurationChange?.(message.duration)
+        onPausedChange?.(Boolean(message.paused))
       } else if (message.type === 'playing') {
-        onPlayingChange?.(Boolean(message.playing))
+        handlePlaying(Boolean(message.playing))
       } else if (message.type === 'qualities') {
         onQualitiesChange?.(message.qualities ?? [])
       } else if (message.type === 'ended') {
         onEnded?.()
+      } else if (message.type === 'ready') {
+        setReady(true)
+        setPlayerError(null)
+        onPlaybackError?.(null)
+        onReadyChange?.(true)
+        if (pausedRef.current) {
+          // Opened a bubble before the player finished loading: closing it
+          // should still start the video when it was meant to autoplay.
+          resumeAfterPause.current = autoPlayRef.current
+          inject({ type: 'pause' })
+        } else if (autoPlayRef.current) {
+          inject({ type: 'play' })
+        }
+        if (playbackRate) inject({ type: 'rate', rate: playbackRate })
+        if (quality && quality !== 'auto') inject({ type: 'quality', quality })
+      } else if (message.type === 'error') {
+        const code = typeof message.code === 'number' ? message.code : -1
+        setPlayerError(code)
+        playingRef.current = false
+        onPlayingChange?.(false)
+        onPlaybackError?.(errorMessage(code))
+        onReadyChange?.(false)
+        onError?.(code)
       }
     } catch {
       /* ignore malformed bridge messages */
@@ -191,30 +343,107 @@ export function YouTubePlayer({
   }
 
   return (
-    <View style={[styles.stage, { backgroundColor: '#000' }]}>
+    <View style={[fill ? styles.fillStage : styles.stage, { backgroundColor: '#000' }]}>
       <WebView
-        key={videoId}
+        key={`${videoId}-${retry}`}
         ref={ref}
-        source={{ html: html(videoId, startSeconds), baseUrl: 'https://www.youtube.com' }}
+        source={htmlSource}
         originWhitelist={['*']}
         javaScriptEnabled
         domStorageEnabled
+        thirdPartyCookiesEnabled
+        sharedCookiesEnabled
         allowsInlineMediaPlayback
         mediaPlaybackRequiresUserAction={false}
         onMessage={onMessage}
         style={styles.web}
         containerStyle={styles.web}
-        allowsFullscreenVideo
+        allowsFullscreenVideo={false}
         setSupportMultipleWindows={false}
-        onError={() => undefined}
-        onHttpError={() => undefined}
-        renderLoading={() => <View style={{ flex: 1, backgroundColor: theme.colors.bgDeep }} />}
+        androidLayerType="hardware"
+        userAgent={Platform.OS === 'android' ? ANDROID_USER_AGENT : undefined}
+        renderLoading={() => (
+          <View style={[StyleSheet.absoluteFill, styles.loading]}>
+            <ActivityIndicator size="large" color="#fff" />
+          </View>
+        )}
       />
+      {/* The app paints its own controls, so this layer captures picture taps
+          without covering the retry/error buttons that follow it. */}
+      {onTap && ready && playerError === null ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Show or hide player controls"
+          onPress={onTap}
+          style={StyleSheet.absoluteFill}
+        />
+      ) : null}
+      {!ready && playerError === null && !slow ? (
+        <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.loading]}>
+          <ActivityIndicator size="large" color="#fff" />
+        </View>
+      ) : null}
+      {slow && !ready && playerError === null ? (
+        <View style={styles.slowNote}>
+          <AppText size="xs" weight="600" color="#fff" center>
+            YouTube is taking a while.
+          </AppText>
+          <View style={styles.errorActions}>
+            <Button title="Try again" small variant="ghost" onPress={retryPlayer} />
+            <Button
+              title="Open on YouTube"
+              small
+              variant="ghost"
+              onPress={openOnYouTube}
+            />
+          </View>
+        </View>
+      ) : null}
+      {playerError !== null ? (
+        <View style={[StyleSheet.absoluteFill, styles.errorShield]}>
+          <WarningCircle size={28} color="#fff" weight="bold" />
+          <AppText size="sm" weight="600" color="#fff" center>
+            {errorMessage(playerError)} (code {playerError})
+          </AppText>
+          <View style={styles.errorActions}>
+            <Button title="Try again" small variant="outline" onPress={retryPlayer} />
+            <Button
+              title="Open on YouTube"
+              small
+              variant="ghost"
+              onPress={openOnYouTube}
+            />
+          </View>
+        </View>
+      ) : null}
     </View>
   )
 }
 
 const styles = StyleSheet.create({
   stage: { width: '100%', aspectRatio: 16 / 9, overflow: 'hidden' },
+  fillStage: { flex: 1, width: '100%', overflow: 'hidden' },
   web: { flex: 1, backgroundColor: '#000' },
+  loading: { alignItems: 'center', justifyContent: 'center' },
+  errorShield: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingHorizontal: 20,
+    backgroundColor: 'rgba(6, 8, 12, 0.94)',
+  },
+  errorActions: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 4 },
+  slowNote: {
+    position: 'absolute',
+    left: 10,
+    right: 10,
+    bottom: 8,
+    alignItems: 'center',
+    gap: 2,
+    borderRadius: 10,
+    paddingTop: 6,
+    paddingBottom: 4,
+    paddingHorizontal: 8,
+    backgroundColor: 'rgba(6, 8, 12, 0.82)',
+  },
 })

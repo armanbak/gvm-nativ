@@ -200,10 +200,6 @@ export function WatchLibraryView({
   return (
     <View style={{ gap: 18 }}>
       <Section title="Video groups">
-        <AppText size="sm" muted style={{ marginBottom: 10 }}>
-          Groups are real word-library categories. Words learned from a video file into a section
-          named after the video.
-        </AppText>
         <View style={{ flexDirection: 'row', gap: 8, alignItems: 'flex-start' }}>
           <View style={{ flex: 1 }}>
             <Input
@@ -276,9 +272,6 @@ export function WatchLibraryView({
           <AppText size="sm" weight="600">
             Your videos could not be loaded.
           </AppText>
-          <AppText size="sm" muted>
-            Check the connection and try again — you can still create groups above.
-          </AppText>
         </View>
       ) : null}
 
@@ -289,11 +282,7 @@ export function WatchLibraryView({
       ) : null}
 
       {!loading && !error && library.length === 0 ? (
-        <WatchEmpty icon={<VideoCamera size={28} weight="duotone" />} title="No video groups yet">
-          <AppText size="sm" muted center>
-            Create a group above, then save videos from the player or add a YouTube link.
-          </AppText>
-        </WatchEmpty>
+        <WatchEmpty icon={<VideoCamera size={28} weight="duotone" />} title="No video groups yet" />
       ) : null}
 
       {library.map((group) => {
@@ -347,8 +336,7 @@ export function WatchLibraryView({
               <View style={{ paddingHorizontal: 12, paddingBottom: 12, gap: 12 }}>
                 {group.videos.length === 0 ? (
                   <AppText size="sm" muted>
-                    No videos in this group yet. Save the playing video from the Player tab, or add
-                    a link above.
+                    No videos.
                   </AppText>
                 ) : (
                   group.videos.map((video) => (
@@ -447,7 +435,7 @@ export function WatchLibraryView({
         visible={deletingGroup !== null}
         onClose={() => setDeletingGroup(null)}
         title="Delete group?"
-        description="The group and its category are removed. The words saved in that category are deleted too."
+        description="The group and its words are deleted."
         footer={
           <>
             <Button
@@ -468,7 +456,7 @@ export function WatchLibraryView({
         visible={deletingVideo !== null}
         onClose={() => setDeletingVideo(null)}
         title="Remove video?"
-        description="Only the saved row is removed. Words already learned from it stay in your library."
+        description="Words already learned stay in your library."
         footer={
           <>
             <Button

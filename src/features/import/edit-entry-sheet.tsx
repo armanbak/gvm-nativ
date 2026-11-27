@@ -64,9 +64,6 @@ export function EditEntrySheet({
         <AppText size="lg" weight="700">
           Edit {entry.lemma}
         </AppText>
-        <AppText size="sm" muted>
-          Every field the library keeps. Saving returns you to the review list.
-        </AppText>
 
         {attempted && Object.keys(errors).length > 0 ? (
           <AppText

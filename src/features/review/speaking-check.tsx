@@ -321,7 +321,7 @@ export function SpeakingCheck() {
 
           {mode === 'presentation' && !recording ? (
             <AppText size="xs" muted center>
-              Record a take first — the examiner needs audio to grade.
+              Record a take first.
             </AppText>
           ) : null}
         </Card>
@@ -332,10 +332,6 @@ export function SpeakingCheck() {
           <Microphone size={28} color={theme.colors.textMuted} />
           <AppText size="md" weight="700" center>
             Nothing to listen to yet
-          </AppText>
-          <AppText size="sm" muted center>
-            Record a short presentation or read a sentence aloud, then press Check my speaking. You
-            get a faithful transcript, an exam-style grade and concrete fixes.
           </AppText>
         </Card>
       ) : null}

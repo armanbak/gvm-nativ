@@ -4,11 +4,10 @@ import type {
   PromptVersion,
   ThinkingLevel,
 } from '@wortschatz/shared'
-import { GEMINI_MODELS, modelLabel } from '@wortschatz/shared'
+import { GEMINI_MODELS } from '@wortschatz/shared'
 import { useApp } from '@/state/app-provider'
 import { Section } from '@/components/ui/layout'
-import { AppText } from '@/components/ui/text'
-import { OptionRow, ToggleRow, SectionHint } from './controls'
+import { OptionRow, ToggleRow } from './controls'
 
 const MODEL_OPTIONS = GEMINI_MODELS.map((model) => ({
   value: model.id,
@@ -23,7 +22,6 @@ export function AiSection() {
     <Section title="AI" actions={null}>
       <OptionRow
         label="Prompt version"
-        help="Detailed asks for richer entries; classic keeps the older, shorter prompt."
         options={[
           { value: 'detailed', label: 'Detailed' },
           { value: 'classic', label: 'Classic' },
@@ -39,7 +37,6 @@ export function AiSection() {
         onChange={(value) => updateSettings({ defaultModel: value })}
         wrap={false}
       />
-      <SectionHint text={`Currently ${modelLabel(settings.defaultModel)}.`} />
 
       <OptionRow
         label="Words per AI request"
@@ -71,7 +68,6 @@ export function AiSection() {
             value={settings.exampleLength}
             onChange={(value) => updateSettings({ exampleLength: value as ExampleLength })}
           />
-          <SectionHint text="Short is about 8–12 words, medium 10–20, long 15–30." />
           <OptionRow
             label="Explanation length"
             options={[1, 2, 3].map((value) => ({
@@ -135,14 +131,9 @@ export function AiSection() {
 
       <ToggleRow
         label="Accept empty fields from AI"
-        description="Keeps an entry when an optional field (for example an adjective superlative) is missing."
         checked={settings.flexibleFields}
         onChange={(flexibleFields) => updateSettings({ flexibleFields })}
       />
-
-      <AppText size="xs" muted style={{ marginTop: 8 }}>
-        AI traffic goes through your linked Wortschatz server. The device never holds a Gemini key.
-      </AppText>
     </Section>
   )
 }

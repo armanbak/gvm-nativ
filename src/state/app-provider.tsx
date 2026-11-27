@@ -33,6 +33,8 @@ interface AppContextValue {
   ready: boolean
   profile: LocalProfile | null
   profiles: LocalProfile[]
+  /** Why the local profiles could not be read, if they could not. */
+  loadError: string | null
   settings: Settings
   theme: Theme
   themeMode: ThemeMode
@@ -40,6 +42,7 @@ interface AppContextValue {
   signOut: () => Promise<void>
   createProfile: (name: string) => Promise<LocalProfile>
   refreshProfiles: () => Promise<void>
+  retryLoad: () => Promise<void>
   updateSettings: (patch: Partial<Settings>) => void
   replaceSettings: (settings: Settings) => void
   updateProfileName: (name: string) => Promise<void>
@@ -50,6 +53,11 @@ interface AppContextValue {
   bumpDataVersion: () => void
 }
 
+function describeLoadError(cause: unknown): string {
+  if (cause instanceof Error && cause.message) return cause.message
+  return 'The local database could not be opened.'
+}
+
 const AppContext = createContext<AppContextValue | null>(null)
 
 export function AppProvider({ children }: { children: ReactNode }) {
@@ -58,6 +66,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false)
   const [profile, setProfile] = useState<LocalProfile | null>(null)
   const [profiles, setProfiles] = useState<LocalProfile[]>([])
+  const [loadError, setLoadError] = useState<string | null>(null)
   const [settings, setSettings] = useState<Settings>(() => normalizeSettings({}))
   const [dataVersion, setDataVersion] = useState(0)
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -65,16 +74,33 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const bumpDataVersion = useCallback(() => setDataVersion((value) => value + 1), [])
 
   const refreshProfiles = useCallback(async () => {
-    setProfiles(await listProfiles())
+    try {
+      setProfiles(await listProfiles())
+      setLoadError(null)
+    } catch (cause) {
+      setLoadError(describeLoadError(cause))
+      console.error('Could not load the local profiles', cause)
+    }
   }, [])
 
   const load = useCallback(async () => {
-    const active = await getActiveProfile()
-    setProfile(active)
-    if (active) setSettings(active.settings)
-    setProfiles(await listProfiles())
-    return active
-  }, [])
+    try {
+      const active = await getActiveProfile()
+      setProfile(active)
+      if (active) setSettings(active.settings)
+      await refreshProfiles()
+      return active
+    } catch (cause) {
+      setLoadError(describeLoadError(cause))
+      console.error('Could not load the active profile', cause)
+      return null
+    }
+  }, [refreshProfiles])
+
+  const retryLoad = useCallback(async () => {
+    setLoadError(null)
+    await load()
+  }, [load])
 
   useEffect(() => {
     void (async () => {
@@ -189,6 +215,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       ready,
       profile,
       profiles,
+      loadError,
       settings,
       theme,
       themeMode,
@@ -196,6 +223,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       signOut,
       createProfile,
       refreshProfiles,
+      retryLoad,
       updateSettings,
       replaceSettings,
       updateProfileName,
@@ -208,6 +236,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       ready,
       profile,
       profiles,
+      loadError,
       settings,
       theme,
       themeMode,
@@ -215,6 +244,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       signOut,
       createProfile,
       refreshProfiles,
+      retryLoad,
       updateSettings,
       replaceSettings,
       updateProfileName,

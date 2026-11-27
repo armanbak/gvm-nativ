@@ -49,11 +49,7 @@ export function ExportPanel() {
         dialogTitle: format === 'backup' ? 'Save your Wortschatz backup' : 'Save your words',
         UTI: format === 'backup' ? 'public.json' : 'public.comma-separated-values-text',
       })
-      setDone(
-        format === 'backup'
-          ? 'Backup ready. Keep it somewhere safe — it restores every word, folder and meaning.'
-          : 'CSV ready. One row per word, including its sections and notes.',
-      )
+      setDone(format === 'backup' ? 'Backup saved.' : 'CSV saved.')
     } catch (cause) {
       setError(describeApiError(cause, 'The export could not be created.'))
     } finally {
@@ -65,10 +61,6 @@ export function ExportPanel() {
     <Card style={{ gap: 10 }}>
       <AppText size="xs" weight="700" muted style={{ letterSpacing: 0.6, textTransform: 'uppercase' }}>
         Export
-      </AppText>
-      <AppText size="sm" muted>
-        The backup keeps every category, section, meaning and example, ready to restore on another
-        profile. The CSV is one row per word for a spreadsheet.
       </AppText>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
         <Button

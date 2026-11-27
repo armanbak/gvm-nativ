@@ -79,7 +79,6 @@ export function CopyPromptButton() {
         visible={preview}
         onClose={() => setPreview(false)}
         title="AI prompt"
-        description="Paste this into any model, replace the placeholder with your words."
         height={88}
         footer={
           <Button
@@ -172,10 +171,6 @@ export function AiJsonPanel() {
         disabled={text.trim().length === 0}
         onPress={preview}
       />
-      <AppText size="sm" muted>
-        Long lists break most models — about 5 words per paste works best, and words with problems
-        are skipped instead of rejecting everything.
-      </AppText>
 
       <View
         style={{

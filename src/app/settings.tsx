@@ -3,6 +3,7 @@ import { useLocalSearchParams, router } from 'expo-router'
 import { StackPage } from '@/components/ui/stack-page'
 import { SegmentedControl } from '@/components/ui/field'
 import { AppearanceSection } from '@/features/settings/appearance-section'
+import { NavigationSection } from '@/features/settings/navigation-section'
 import { AiSection } from '@/features/settings/ai-section'
 import { PlayerSection } from '@/features/settings/player-section'
 import { ReadingSection } from '@/features/settings/reading-section'
@@ -10,6 +11,7 @@ import { AccountSection } from '@/features/settings/account-section'
 
 const TABS = [
   { value: 'interface', label: 'Interface' },
+  { value: 'navigation', label: 'Navigation' },
   { value: 'ai', label: 'AI' },
   { value: 'player', label: 'Player' },
   { value: 'read', label: 'Read' },
@@ -31,11 +33,7 @@ export default function SettingsScreen() {
   }
 
   return (
-    <StackPage
-      title="Settings"
-      description="Interface, AI, player, reading and your account."
-      scroll={false}
-    >
+    <StackPage title="Settings" scroll={false} showSettings={false}>
       <View style={{ marginBottom: 12 }}>
         <SegmentedControl
           options={TABS.map((item) => ({ value: item.value, label: item.label }))}
@@ -52,6 +50,7 @@ export default function SettingsScreen() {
         keyboardShouldPersistTaps="handled"
       >
         {tab === 'interface' ? <AppearanceSection /> : null}
+        {tab === 'navigation' ? <NavigationSection /> : null}
         {tab === 'ai' ? <AiSection /> : null}
         {tab === 'player' ? <PlayerSection /> : null}
         {tab === 'read' ? <ReadingSection /> : null}

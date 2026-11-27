@@ -207,14 +207,7 @@ export function ReviewScreen() {
 
   return (
     <Page>
-      <PageHeader
-        title="Text Check"
-        description={
-          mode === 'writing'
-            ? 'Write German or photograph it — the examiner marks every mistake and grades it.'
-            : 'Speak German — generate an exam topic with a timer, record a presentation or read a sentence, and get an examiner’s transcript and feedback.'
-        }
-      />
+      <PageHeader title="Text Check" />
 
       <View style={{ marginBottom: 16 }}>
         <SegmentedControl
@@ -239,9 +232,6 @@ export function ReviewScreen() {
                   scroll={false}
                   label="Your target level"
                 />
-                <AppText size="sm" muted>
-                  The grade is calibrated to {level}: the same text scores higher at A1 than at C1.
-                </AppText>
               </View>
 
               <View
@@ -328,8 +318,7 @@ export function ReviewScreen() {
                       </AppText>
                     ))}
                     <AppText size="sm" muted>
-                      Write at least {prompt.minWords} words. The timer runs for {prompt.minutes}{' '}
-                      minutes.
+                      At least {prompt.minWords} words.
                     </AppText>
                     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
                       <Button
@@ -360,11 +349,6 @@ export function ReviewScreen() {
                 placeholder="Gestern ich habe ein schönes Film gesehen …"
                 onChangeText={setText}
               />
-              <AppText size="xs" weight="600" muted style={{ letterSpacing: 0.5, textTransform: 'uppercase' }}>
-                {trimmed.length === 0
-                  ? 'Type your text, add a photo, or both.'
-                  : `${trimmed.length} of ${MAX_REVIEW_TEXT_CHARS} characters`}
-              </AppText>
 
               <View style={{ gap: 8 }}>
                 <AppText size="sm" weight="600" muted>
@@ -389,15 +373,12 @@ export function ReviewScreen() {
                       style={{
                         flexDirection: 'row',
                         alignItems: 'center',
-                        justifyContent: 'space-between',
-                        paddingHorizontal: 10,
-                        paddingVertical: 6,
+                        justifyContent: 'flex-end',
+                        paddingHorizontal: 6,
+                        paddingVertical: 2,
                         backgroundColor: theme.colors.surface2,
                       }}
                     >
-                      <AppText size="xs" muted>
-                        {Math.round(photo.data.length / 1000)} KB, prepared for the examiner
-                      </AppText>
                       <IconButton
                         icon={<X size={15} color={theme.colors.textMuted} />}
                         accessibilityLabel="Remove photo"
@@ -444,11 +425,6 @@ export function ReviewScreen() {
               <ChalkboardTeacher size={28} color={theme.colors.textMuted} />
               <AppText size="md" weight="700" center>
                 Nothing to grade yet
-              </AppText>
-              <AppText size="sm" muted center>
-                Write a few German sentences above — or photograph a page — and press Check my
-                text. Every grammar and vocabulary mistake comes back with a correction, in
-                German.
               </AppText>
             </Card>
           ) : null}

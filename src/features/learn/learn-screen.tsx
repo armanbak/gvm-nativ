@@ -11,6 +11,7 @@ import { loadScope, type BrowsedScope } from '@/lib/scope'
 import { PracticeTab } from './practice-tab'
 import { QuizTab } from './quiz-tab'
 import { VerbsTab } from './verbs-tab'
+import { FocusHeaderChip } from '@/features/focus/focus-header-chip'
 
 const TABS = [
   { value: 'practice', label: 'Practice' },
@@ -64,7 +65,7 @@ export function LearnScreen() {
 
   return (
     <Page>
-      <PageHeader title="Learn" description="Practise your words your way." />
+      <PageHeader title="Learn" actions={<FocusHeaderChip />} />
 
       <View style={{ alignSelf: 'flex-start', marginBottom: 14 }}>
         <SegmentedControl

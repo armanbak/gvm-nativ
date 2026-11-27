@@ -1,15 +1,15 @@
-import { useCallback, useEffect, useState } from 'react'
-import { Pressable, View } from 'react-native'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Pressable, TextInput, View, type StyleProp, type TextStyle } from 'react-native'
 import { useFocusEffect } from 'expo-router'
 import {
-  ArrowDown,
-  ArrowUp,
   CaretRight,
+  DotsSixVertical,
   PencilSimple,
   Plus,
   Trash,
   WarningCircle,
 } from 'phosphor-react-native'
+import { NestedReorderableList, ScrollViewContainer, reorderItems, useReorderableDrag, type ReorderableListReorderEvent } from 'react-native-reorderable-list'
 import {
   CATEGORY_COLOR_KEYS,
   type Category,
@@ -21,7 +21,6 @@ import { useRefreshAfterSync } from '@/state/use-refresh-after-sync'
 import { Page, PageHeader, Section as Card } from '@/components/ui/layout'
 import { AppText } from '@/components/ui/text'
 import { Button, IconButton } from '@/components/ui/button'
-import { Input } from '@/components/ui/field'
 import { Dialog } from '@/components/ui/overlay'
 import {
   createCategory,
@@ -34,6 +33,7 @@ import {
   reorderSections,
   updateCategory,
   updateSection,
+  type CategoryStat,
   type LibraryStats,
 } from '@/lib/words'
 import { categoryDotColor } from '@/features/words/word-content'
@@ -82,16 +82,171 @@ function ColorPicker({
             accessibilityLabel={key}
             onPress={() => onChange(key)}
             style={{
-              width: 30,
-              height: 30,
+              width: 32,
+              height: 32,
               borderRadius: 999,
               backgroundColor: categoryDotColor(key, theme.mode),
               borderWidth: 2,
               borderColor: active ? theme.colors.text : 'transparent',
+              transform: [{ scale: active ? 1.08 : 1 }],
             }}
           />
         )
       })}
+    </View>
+  )
+}
+
+function InlineName({
+  value,
+  onChange,
+  onCommit,
+  autoFocus = false,
+  maxLength,
+  placeholder,
+  accessibilityLabel,
+  style,
+}: {
+  value: string
+  onChange: (value: string) => void
+  onCommit: () => void
+  autoFocus?: boolean
+  maxLength: number
+  placeholder?: string
+  accessibilityLabel: string
+  style?: StyleProp<TextStyle>
+}) {
+  const { theme } = useApp()
+  const [focused, setFocused] = useState(false)
+  return (
+    <TextInput
+      value={value}
+      autoFocus={autoFocus}
+      maxLength={maxLength}
+      placeholder={placeholder}
+      placeholderTextColor={theme.colors.textMuted}
+      accessibilityLabel={accessibilityLabel}
+      onChangeText={onChange}
+      onFocus={() => setFocused(true)}
+      onBlur={() => {
+        setFocused(false)
+        onCommit()
+      }}
+      onSubmitEditing={onCommit}
+      selectTextOnFocus={autoFocus}
+      style={[
+        {
+          flex: 1,
+          minWidth: 0,
+          minHeight: 36,
+          paddingHorizontal: 8,
+          paddingVertical: 4,
+          borderRadius: theme.radius.control,
+          borderWidth: 1,
+          borderColor: focused ? theme.colors.border : 'transparent',
+          backgroundColor: 'transparent',
+          color: theme.colors.text,
+          fontSize: 16,
+          fontWeight: '600',
+        },
+        style,
+      ]}
+    />
+  )
+}
+
+function byPosition(a: Section, b: Section): number {
+  return a.sortOrder - b.sortOrder || a.name.localeCompare(b.name)
+}
+
+function SectionRow({
+  section,
+  stat,
+  editing,
+  draftName,
+  onDraftChange,
+  onEditStart,
+  onRename,
+  onDelete,
+}: {
+  section: Section
+  stat: CategoryStat['sections'][number] | undefined
+  editing: boolean
+  draftName: string
+  onDraftChange: (value: string) => void
+  onEditStart: () => void
+  onRename: () => void
+  onDelete: () => void
+}) {
+  const { theme } = useApp()
+  const drag = useReorderableDrag()
+  return (
+    <View
+      style={{
+        borderRadius: theme.radius.control,
+        backgroundColor: theme.colors.surface2,
+        paddingHorizontal: 6,
+        paddingVertical: 6,
+        gap: 4,
+      }}
+    >
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Drag to reorder ${section.name}`}
+          accessibilityHint="Long press, then move up or down"
+          onLongPress={drag}
+          delayLongPress={150}
+          hitSlop={4}
+          style={({ pressed }) => ({
+            width: 32,
+            height: 36,
+            alignItems: 'center',
+            justifyContent: 'center',
+            opacity: pressed ? 0.6 : 1,
+          })}
+        >
+          <DotsSixVertical size={18} weight="bold" color={theme.colors.textMuted} />
+        </Pressable>
+        {editing ? (
+          <InlineName
+            value={draftName}
+            autoFocus
+            maxLength={80}
+            accessibilityLabel={`Rename ${section.name}`}
+            onChange={onDraftChange}
+            onCommit={onRename}
+            style={{ fontWeight: '400' }}
+          />
+        ) : (
+          <AppText size="md" style={{ flex: 1, minWidth: 0, paddingHorizontal: 8 }} numberOfLines={1}>
+            {section.name}
+          </AppText>
+        )}
+        <IconButton
+          icon={<PencilSimple size={16} color={theme.colors.textMuted} />}
+          accessibilityLabel={`Rename ${section.name}`}
+          size={34}
+          onPress={onEditStart}
+        />
+        <IconButton
+          icon={<Trash size={16} color={theme.colors.textMuted} />}
+          accessibilityLabel={`Delete ${section.name}`}
+          size={34}
+          onPress={onDelete}
+        />
+      </View>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 6 }}>
+        <View style={{ flex: 1 }}>
+          <ProgressBar
+            value={stat && stat.total > 0 ? (stat.known / stat.total) * 100 : 0}
+            label={`${section.name} learning progress`}
+          />
+        </View>
+        <AppText size="xs" muted>
+          {stat && stat.total > 0 ? `${stat.known}/${stat.total} known` : 'No words yet'}
+        </AppText>
+      </View>
     </View>
   )
 }
@@ -106,29 +261,44 @@ function SectionsBlock({
   userId: string
   category: Category
   sections: Section[]
-  progress: LibraryStats['categories'][number] | undefined
+  progress: CategoryStat | undefined
   onChanged: () => void
 }) {
   const { theme } = useApp()
   const [name, setName] = useState('')
   const [busy, setBusy] = useState(false)
+  const adding = useRef(false)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [draftName, setDraftName] = useState('')
   const [pendingDelete, setPendingDelete] = useState<Section | null>(null)
+  const [orderError, setOrderError] = useState(false)
 
-  const ordered = [...sections].sort(
-    (a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name),
+  const [order, setOrder] = useState<Section[]>(() => [...sections].sort(byPosition))
+  const serverKey = sections
+    .map((section) => `${section.id}:${section.sortOrder}:${section.name}`)
+    .join('|')
+  const lastServerKey = useRef(serverKey)
+  useEffect(() => {
+    if (lastServerKey.current === serverKey) return
+    lastServerKey.current = serverKey
+    setOrder([...sections].sort(byPosition))
+  }, [serverKey, sections])
+
+  const progressBySection = new Map(
+    (progress?.sections ?? []).map((entry) => [entry.section.id, entry]),
   )
 
   async function add() {
     const trimmed = name.trim()
-    if (!trimmed || busy) return
+    if (!trimmed || adding.current) return
+    adding.current = true
     setBusy(true)
     try {
       await createSection(userId, category.id, trimmed)
       setName('')
       onChanged()
     } finally {
+      adding.current = false
       setBusy(false)
     }
   }
@@ -141,112 +311,65 @@ function SectionsBlock({
     onChanged()
   }
 
-  async function move(section: Section, delta: number) {
-    const index = ordered.findIndex((entry) => entry.id === section.id)
-    const target = index + delta
-    if (index < 0 || target < 0 || target >= ordered.length) return
-    const next = [...ordered]
-    const [item] = next.splice(index, 1)
-    if (!item) return
-    next.splice(target, 0, item)
-    await reorderSections(userId, category.id, next.map((entry) => entry.id))
-    onChanged()
+  function handleReorder({ from, to }: ReorderableListReorderEvent) {
+    const previous = order
+    const next = reorderItems(order, from, to)
+    setOrder(next)
+    setOrderError(false)
+    void reorderSections(
+      userId,
+      category.id,
+      next.map((section) => section.id),
+    ).catch(() => {
+      setOrder(previous)
+      setOrderError(true)
+    })
   }
 
   return (
-    <View style={{ gap: 8 }}>
-      {ordered.length === 0 ? (
-        <AppText size="sm" muted>
-          No sections yet. Add the first one below.
+    <View style={{ gap: 10 }}>
+      {order.length > 0 ? (
+        <NestedReorderableList
+          data={order}
+          onReorder={handleReorder}
+          keyExtractor={(section) => section.id}
+          scrollEnabled={false}
+          style={{ flexGrow: 0 }}
+          contentContainerStyle={{ gap: 8 }}
+          renderItem={({ item }) => (
+            <SectionRow
+              section={item}
+              stat={progressBySection.get(item.id)}
+              editing={editingId === item.id}
+              draftName={draftName}
+              onDraftChange={setDraftName}
+              onEditStart={() => {
+                setEditingId(item.id)
+                setDraftName(item.name)
+              }}
+              onRename={() => void rename(item)}
+              onDelete={() => setPendingDelete(item)}
+            />
+          )}
+        />
+      ) : null}
+
+      {orderError ? (
+        <AppText size="sm" color={theme.colors.dangerStrong}>
+          The new order could not be saved. Try again.
         </AppText>
       ) : null}
 
-      {ordered.map((section, index) => {
-        const stat = progress?.sections.find((entry) => entry.section.id === section.id)
-        return (
-          <View
-            key={section.id}
-            style={{
-              borderRadius: theme.radius.control,
-              borderWidth: 1,
-              borderColor: theme.colors.border,
-              backgroundColor: theme.colors.surface2,
-              paddingHorizontal: 9,
-              paddingVertical: 7,
-              gap: 5,
-            }}
-          >
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
-              {editingId === section.id ? (
-                <View style={{ flex: 1 }}>
-                  <Input
-                    value={draftName}
-                    autoFocus
-                    maxLength={80}
-                    onChangeText={setDraftName}
-                    onBlur={() => void rename(section)}
-                    onSubmitEditing={() => void rename(section)}
-                  />
-                </View>
-              ) : (
-                <AppText size="md" style={{ flex: 1 }} numberOfLines={1}>
-                  {section.name}
-                </AppText>
-              )}
-              <IconButton
-                icon={<ArrowUp size={15} color={theme.colors.textMuted} />}
-                accessibilityLabel={`Move ${section.name} up`}
-                size={28}
-                onPress={() => void move(section, -1)}
-              />
-              <IconButton
-                icon={<ArrowDown size={15} color={theme.colors.textMuted} />}
-                accessibilityLabel={`Move ${section.name} down`}
-                size={28}
-                onPress={() => void move(section, 1)}
-              />
-              <IconButton
-                icon={<PencilSimple size={15} color={theme.colors.textMuted} />}
-                accessibilityLabel={`Rename ${section.name}`}
-                size={28}
-                onPress={() => {
-                  setEditingId(section.id)
-                  setDraftName(section.name)
-                }}
-              />
-              <IconButton
-                icon={<Trash size={15} color={theme.colors.textMuted} />}
-                accessibilityLabel={`Delete ${section.name}`}
-                size={28}
-                onPress={() => setPendingDelete(section)}
-              />
-            </View>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              <View style={{ flex: 1 }}>
-                <ProgressBar
-                  value={stat && stat.total > 0 ? (stat.known / stat.total) * 100 : 0}
-                  label={`${section.name} learning progress`}
-                />
-              </View>
-              <AppText size="xs" muted>
-                {stat && stat.total > 0 ? `${stat.known}/${stat.total} known` : 'No words yet'}
-              </AppText>
-            </View>
-          </View>
-        )
-      })}
-
-      <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 6 }}>
-        <View style={{ flex: 1 }}>
-          <Input
-            label="New section"
-            value={name}
-            maxLength={80}
-            placeholder="e.g. At the station"
-            onChangeText={setName}
-            onSubmitEditing={() => void add()}
-          />
-        </View>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+        <InlineName
+          value={name}
+          maxLength={80}
+          placeholder="New section"
+          accessibilityLabel="New section name"
+          onChange={setName}
+          onCommit={() => void add()}
+          style={{ fontWeight: '400', backgroundColor: theme.colors.surface2 }}
+        />
         <Button
           title="Add"
           variant="outline"
@@ -254,7 +377,6 @@ function SectionsBlock({
           icon={<Plus size={15} weight="bold" color={theme.colors.text} />}
           disabled={!name.trim() || busy}
           onPress={() => void add()}
-          style={{ marginBottom: 12 }}
         />
       </View>
 
@@ -262,7 +384,7 @@ function SectionsBlock({
         visible={pendingDelete !== null}
         onClose={() => setPendingDelete(null)}
         title={`Delete ${pendingDelete?.name ?? ''}?`}
-        description="The section goes away; the words inside it stay in your library."
+        description="Words inside stay in your library."
         footer={
           <View style={{ flexDirection: 'row', gap: 8 }}>
             <Button title="Cancel" variant="outline" onPress={() => setPendingDelete(null)} style={{ flex: 1 }} />
@@ -292,7 +414,7 @@ function CategoryCard({
   userId: string
   category: Category
   sections: Section[]
-  progress: LibraryStats['categories'][number] | undefined
+  progress: CategoryStat | undefined
   onChanged: () => void
 }) {
   const { theme } = useApp()
@@ -331,33 +453,34 @@ function CategoryCard({
 
   return (
     <Card>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>
         <View
           style={{
-            width: 11,
-            height: 11,
+            width: 12,
+            height: 12,
             borderRadius: 999,
+            marginRight: 4,
             backgroundColor: categoryDotColor(color, theme.mode),
           }}
         />
-        <View style={{ flex: 1 }}>
-          <Input
-            value={name}
-            maxLength={60}
-            onChangeText={setName}
-            onBlur={() => void commitName()}
-            onSubmitEditing={() => void commitName()}
-          />
-        </View>
+        <InlineName
+          value={name}
+          maxLength={60}
+          accessibilityLabel="Category name"
+          onChange={setName}
+          onCommit={() => void commitName()}
+        />
         <IconButton
           icon={<PencilSimple size={16} color={theme.colors.textMuted} />}
           accessibilityLabel={`Edit colour of ${category.name}`}
           active={colorOpen}
+          size={36}
           onPress={() => setColorOpen((open) => !open)}
         />
         <IconButton
           icon={<Trash size={16} color={theme.colors.textMuted} />}
           accessibilityLabel={`Delete ${category.name}`}
+          size={36}
           onPress={() => setPendingDelete(true)}
         />
         <IconButton
@@ -369,6 +492,7 @@ function CategoryCard({
             />
           }
           accessibilityLabel={`${expanded ? 'Hide' : 'Show'} sections of ${category.name}`}
+          size={36}
           onPress={() => setExpanded((value) => !value)}
         />
       </View>
@@ -378,8 +502,6 @@ function CategoryCard({
           style={{
             marginTop: 10,
             borderRadius: theme.radius.control,
-            borderWidth: 1,
-            borderColor: theme.colors.border,
             backgroundColor: theme.colors.surface2,
             padding: 10,
             gap: 8,
@@ -426,7 +548,7 @@ function CategoryCard({
         visible={pendingDelete}
         onClose={() => setPendingDelete(false)}
         title={`Delete ${category.name}?`}
-        description="Its sections go away too; the words themselves stay in your library."
+        description="Words inside stay in your library."
         footer={
           <View style={{ flexDirection: 'row', gap: 8 }}>
             <Button title="Cancel" variant="outline" onPress={() => setPendingDelete(false)} style={{ flex: 1 }} />
@@ -454,6 +576,7 @@ export function CategoriesScreen() {
   const [name, setName] = useState('')
   const [color, setColor] = useState<CategoryColor>('indigo')
   const [busy, setBusy] = useState(false)
+  const adding = useRef(false)
   const [error, setError] = useState<string | null>(null)
   const [loaded, setLoaded] = useState(false)
 
@@ -479,7 +602,8 @@ export function CategoriesScreen() {
 
   async function add() {
     const trimmed = name.trim()
-    if (!trimmed || !profile || busy) return
+    if (!trimmed || !profile || adding.current) return
+    adding.current = true
     setBusy(true)
     setError(null)
     try {
@@ -489,6 +613,7 @@ export function CategoriesScreen() {
     } catch {
       setError('That category could not be saved. Try again.')
     } finally {
+      adding.current = false
       setBusy(false)
     }
   }
@@ -498,56 +623,58 @@ export function CategoriesScreen() {
   )
 
   return (
-    <Page>
-      <PageHeader
-        title="Categories"
-        description="Categories and their sections keep your library browsable."
-      />
-
-      <Card>
-        <AppText size="xs" weight="700" muted style={{ letterSpacing: 0.7, textTransform: 'uppercase' }}>
-          New category
-        </AppText>
-        <View style={{ gap: 10, marginTop: 10 }}>
-          <Input
-            label="Name"
-            value={name}
-            maxLength={60}
-            placeholder="e.g. Travel"
-            onChangeText={setName}
-            onSubmitEditing={() => void add()}
-          />
-          <View style={{ gap: 8 }}>
+    <Page scroll={false}>
+      <PageHeader title="Categories" />
+      <ScrollViewContainer
+        style={{ flex: 1 }}
+        contentContainerStyle={{ gap: 16, paddingBottom: 8 }}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+      >
+        <Card>
+          <AppText size="xs" weight="700" muted style={{ letterSpacing: 0.7, textTransform: 'uppercase' }}>
+            New category
+          </AppText>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 10 }}>
+            <InlineName
+              value={name}
+              maxLength={60}
+              placeholder="Name"
+              accessibilityLabel="New category name"
+              onChange={setName}
+              onCommit={() => void add()}
+              style={{ backgroundColor: theme.colors.surface2 }}
+            />
+            <Button
+              title="Add"
+              variant="outline"
+              small
+              loading={busy}
+              disabled={!name.trim() || busy}
+              icon={<Plus size={15} weight="bold" color={theme.colors.text} />}
+              onPress={() => void add()}
+            />
+          </View>
+          <View style={{ gap: 8, marginTop: 14 }}>
             <AppText size="xs" weight="700" muted style={{ letterSpacing: 0.7, textTransform: 'uppercase' }}>
               Colour
             </AppText>
             <ColorPicker value={color} onChange={setColor} />
           </View>
-          <Button
-            title="Add category"
-            variant="primary"
-            full
-            loading={busy}
-            disabled={!name.trim() || busy}
-            icon={<Plus size={17} weight="bold" color={theme.colors.onAccent} />}
-            onPress={() => void add()}
-          />
           {error ? (
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 10 }}>
               <WarningCircle size={15} color={theme.colors.dangerStrong} />
               <AppText size="sm" color={theme.colors.dangerStrong}>
                 {error}
               </AppText>
             </View>
           ) : null}
-        </View>
-      </Card>
+        </Card>
 
-      <View style={{ gap: 12, marginTop: 16 }}>
         {!loaded ? (
           <AppText muted>Loading categories…</AppText>
         ) : categories.length === 0 ? (
-          <AppText muted>You have no categories yet. Add one above.</AppText>
+          <AppText muted>You have no categories yet.</AppText>
         ) : (
           categories.map((category) => (
             <CategoryCard
@@ -560,7 +687,7 @@ export function CategoriesScreen() {
             />
           ))
         )}
-      </View>
+      </ScrollViewContainer>
     </Page>
   )
 }

@@ -77,13 +77,6 @@ export function SectionPicker({
       }
     >
       <View style={{ gap: 14 }}>
-        {visibleSections.length === 0 ? (
-          <AppText muted>
-            {sections.length === 0
-              ? 'You have no sections yet. Create one from a category first.'
-              : 'There is no other section to pick.'}
-          </AppText>
-        ) : null}
         {categories.map((category) => {
           const owned = visibleSections.filter((section) => section.categoryId === category.id)
           if (!owned.length) return null

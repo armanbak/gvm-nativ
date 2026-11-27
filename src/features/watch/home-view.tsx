@@ -85,9 +85,6 @@ export function WatchHomeView({
           <AppText size="sm" weight="600">
             The home feed could not be loaded.
           </AppText>
-          <AppText size="sm" muted>
-            Search and channel browsing still work.
-          </AppText>
         </View>
       ) : null}
 
@@ -183,7 +180,6 @@ export function WatchHomeView({
         <View>
           <SectionHeader
             title="Latest from your channels"
-            description="One newest upload from each selected channel."
             action={
               <Button
                 title={refreshing ? 'Refreshing…' : 'Refresh'}
@@ -219,7 +215,7 @@ export function WatchHomeView({
             </AppText>
           ) : (
             <AppText size="sm" muted>
-              No uploads from the selected channels yet. Pick more channels above or refresh.
+              No uploads yet.
             </AppText>
           )}
         </View>
@@ -236,10 +232,6 @@ export function WatchHomeView({
 
       {!loading && feed.length === 0 && history.length === 0 && followingCount === 0 && !error ? (
         <WatchEmpty icon={<YoutubeLogo size={28} weight="duotone" />} title="Your home feed is waiting">
-          <AppText size="sm" muted center>
-            Follow a few channels, or use the starter pack. Their newest videos will appear here,
-            and anything you watch will be ready to resume.
-          </AppText>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 12, justifyContent: 'center' }}>
             <Button
               title="Search YouTube"
@@ -266,7 +258,7 @@ export function WatchHomeView({
       {!loading && !error && followed.length > 0 && feed.length === 0 && history.length === 0 ? (
         <Section title="Your channels">
           <AppText size="sm" muted>
-            Follow more channels, or refresh to ask YouTube for the newest uploads again.
+            No uploads yet.
           </AppText>
         </Section>
       ) : null}

@@ -43,21 +43,18 @@ import {
 
 type LinkStep = 'address' | 'profile' | 'mode'
 
-const MODES: { value: SyncMode; title: string; description: string }[] = [
+const MODES: { value: SyncMode; title: string }[] = [
   {
     value: 'merge',
     title: 'Merge both libraries',
-    description: 'Keep everything from this device and the server. When both changed the same item, the newer edit wins.',
   },
   {
     value: 'use-server',
     title: 'Use the server copy',
-    description: 'Replace the words, folders and Watch data on this device with the server copy. Local-only changes are removed.',
   },
   {
     value: 'replace',
     title: 'Replace the server copy',
-    description: 'Make the server match this device. Words, folders and Watch data that exist only on the server are removed.',
   },
 ]
 
@@ -71,13 +68,11 @@ function formatWhen(value: string | null): string {
 function Choice({
   selected,
   title,
-  description,
   onPress,
   disabled,
 }: {
   selected: boolean
   title: string
-  description: string
   onPress: () => void
   disabled?: boolean
 }) {
@@ -125,9 +120,6 @@ function Choice({
       <View style={{ flex: 1, minWidth: 0 }}>
         <AppText size="sm" weight="600">
           {title}
-        </AppText>
-        <AppText size="xs" muted style={{ marginTop: 2 }}>
-          {description}
         </AppText>
       </View>
     </Pressable>
@@ -421,9 +413,6 @@ export function ServerLinkSection() {
                 <AppText size="md" weight="600">
                   Sync across devices
                 </AppText>
-                <AppText size="sm" muted>
-                  Link a server profile to keep your words, folders and Watch data together. The app keeps working offline.
-                </AppText>
               </View>
             </View>
             <Button
@@ -478,7 +467,6 @@ export function ServerLinkSection() {
 
             <ToggleRow
               label="Auto sync"
-              description="Sync when the app opens, after changes, and when you come back to it."
               checked={autoSync}
               onChange={(next) => void toggleAuto(next)}
             />
@@ -502,9 +490,6 @@ export function ServerLinkSection() {
                 onPress={() => setConfirmUnlink(true)}
               />
             </View>
-            <AppText size="xs" muted style={{ marginTop: 4 }}>
-              Disconnecting stops sync but leaves every local and server word untouched.
-            </AppText>
           </>
         )}
 
@@ -530,13 +515,7 @@ export function ServerLinkSection() {
               ? 'Choose a profile'
               : 'First sync'
         }
-        description={
-          step === 'address'
-            ? 'Enter the address of your Wortschatz server.'
-            : step === 'profile'
-              ? baseUrl ?? undefined
-              : `How should ${session?.user.name ?? 'the server profile'} and this device be combined?`
-        }
+        description={step === 'profile' ? baseUrl ?? undefined : undefined}
         height={86}
         footer={
           step === 'address' ? (
@@ -629,9 +608,6 @@ export function ServerLinkSection() {
               onSubmitEditing={() => void loadUsers()}
               style={{ marginBottom: 0 }}
             />
-            <AppText size="xs" muted>
-              HTTPS is added automatically. The server must be running the Wortschatz Worker with native sync.
-            </AppText>
             {linkError ? (
               <AppText size="sm" color={theme.colors.danger}>
                 {linkError}
@@ -653,11 +629,7 @@ export function ServerLinkSection() {
                   }}
                 />
               ))
-            ) : (
-              <AppText size="sm" muted>
-                This server has no profiles yet. Create the first one below.
-              </AppText>
-            )}
+            ) : null}
 
             <View style={{ height: 1, backgroundColor: theme.colors.border, marginVertical: 8 }} />
             <AppText size="sm" weight="600">
@@ -697,7 +669,6 @@ export function ServerLinkSection() {
                 key={option.value}
                 selected={mode === option.value}
                 title={option.title}
-                description={option.description}
                 disabled={busy !== null}
                 onPress={() => {
                   setMode(option.value)
@@ -718,7 +689,7 @@ export function ServerLinkSection() {
         visible={confirmUnlink}
         onClose={() => setConfirmUnlink(false)}
         title="Disconnect this device?"
-        description="Sync stops and this profile becomes local-only. Your server words stay where they are."
+        description="Sync stops and this profile becomes local-only."
         footer={
           <>
             <Button

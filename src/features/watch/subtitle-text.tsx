@@ -11,6 +11,7 @@ export function SubtitleText({
   color,
   center = false,
   weight = '500',
+  tone = 'surface',
   style,
   onTap,
 }: {
@@ -20,29 +21,43 @@ export function SubtitleText({
   color?: string
   center?: boolean
   weight?: '400' | '500' | '600' | '700'
+  /** Video captions sit on black, so queued words need a light accent. */
+  tone?: 'video' | 'surface'
   style?: StyleProp<TextStyle>
-  onTap: (word: string) => void
+  onTap: (word: string, point?: { x: number; y: number }) => void
 }) {
   const { theme } = useApp()
+  const queuedColor = tone === 'video' ? theme.colors.star : theme.colors.accentStrong
+  const lineHeight = Math.round(
+    ({ xs: 14, sm: 16, base: 18, md: 20, lg: 24, xl: 28, '2xl': 34, '3xl': 42 } as const)[size] *
+      1.32,
+  )
   return (
     <AppText
       size={size}
       weight={weight}
       color={color}
       center={center}
-      style={[{ lineHeight: Math.round(22 * 1.28) }, style]}
+      style={[{ lineHeight }, style]}
     >
       {tokenize(text).map((token) => {
         if (!token.word) return <Text key={token.key}>{token.trailing}</Text>
         const isQueued = queued?.has(token.word.toLocaleLowerCase('de')) ?? false
         return (
-          <Text key={token.key} onPress={() => onTap(token.word)} suppressHighlighting>
+          <Text
+            key={token.key}
+            onPress={(event) => {
+              const { pageX, pageY } = event.nativeEvent
+              onTap(token.word, { x: pageX, y: pageY })
+            }}
+            suppressHighlighting
+          >
             {token.leading}
             <Text
               style={
                 isQueued
                   ? {
-                      color: theme.colors.accentStrong,
+                      color: queuedColor,
                       textDecorationLine: 'underline',
                       fontWeight: '700',
                     }

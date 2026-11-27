@@ -316,10 +316,7 @@ export function PracticeReader() {
 
   return (
     <Page>
-      <PageHeader
-        title="Read"
-        description="Frische Lesetexte auf deinem Niveau, mit persischer Übersetzung, Verständnisfragen und einer eigenen Wortliste pro Text."
-      />
+      <PageHeader title="Read" />
 
       <Card style={{ gap: 12 }}>
         <View style={{ flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 8 }}>
@@ -330,10 +327,6 @@ export function PracticeReader() {
             Goethe/telc/ÖSD-Stil · KI-generiert
           </AppText>
         </View>
-        <AppText size="sm" muted>
-          Erzeuge einen neuen Lesetext auf deinem Niveau. Tippe ein Wort für die persische
-          Bedeutung und beantworte danach die Verständnisfragen.
-        </AppText>
 
         <SegmentedControl
           options={LEVEL_OPTIONS}
@@ -469,8 +462,7 @@ export function PracticeReader() {
               </View>
               {queue.length === 0 ? (
                 <AppText size="sm" muted>
-                  Tippe beim Lesen auf ein Wort. Es landet hier, bis du es in die Wortliste
-                  übernimmst. Ein zweiter Tipp entfernt es wieder.
+                  Die Leseliste ist leer.
                 </AppText>
               ) : (
                 <>

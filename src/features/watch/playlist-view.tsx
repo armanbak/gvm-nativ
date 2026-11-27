@@ -339,11 +339,7 @@ export function WatchPlaylistView({
               options={groups.map((group) => ({ value: group.id, label: group.name }))}
               onChange={setTargetGroupId}
             />
-          ) : (
-            <AppText size="sm" muted style={{ marginBottom: 8 }}>
-              A group will be created from the playlist title.
-            </AppText>
-          )}
+          ) : null}
           <Button
             title={busy ? 'Importing…' : `Import ${selectedVideos.length || ''}`}
             variant="primary"
@@ -374,11 +370,7 @@ export function WatchPlaylistView({
           Reading the playlist…
         </AppText>
       ) : videos.length === 0 && !problem ? (
-        <WatchEmpty title="No videos found">
-          <AppText size="sm" muted center>
-            Try a different search inside this playlist.
-          </AppText>
-        </WatchEmpty>
+        <WatchEmpty title="No videos found" />
       ) : (
         <View style={{ gap: 12 }}>
           {videos.map((video) => {

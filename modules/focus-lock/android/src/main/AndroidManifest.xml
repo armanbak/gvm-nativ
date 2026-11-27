@@ -1,0 +1,52 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+  <!-- Needed to list launchable apps for the allowed-app picker. This app is
+       sideloaded, so the Play policy restriction on this permission does not
+       apply. -->
+  <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" tools:ignore="QueryAllPackagesPermission"/>
+  <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+  <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/>
+
+  <application>
+    <service
+      android:name="expo.modules.focuslock.FocusLockService"
+      android:exported="true"
+      android:label="@string/focus_lock_service_label"
+      android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+      <intent-filter>
+        <action android:name="android.accessibilityservice.AccessibilityService"/>
+      </intent-filter>
+      <meta-data
+        android:name="android.accessibilityservice"
+        android:resource="@xml/focus_lock_service"/>
+    </service>
+
+    <activity
+      android:name="expo.modules.focuslock.FocusBlockerActivity"
+      android:enableOnBackInvokedCallback="false"
+      android:excludeFromRecents="true"
+      android:exported="false"
+      android:launchMode="singleTask"
+      android:resizeableActivity="false"
+      android:taskAffinity="expo.modules.focuslock.blocker"
+      android:theme="@style/FocusBlockerTheme"/>
+
+    <receiver
+      android:name="expo.modules.focuslock.FocusLockExpiryReceiver"
+      android:exported="false"/>
+
+    <receiver
+      android:name="expo.modules.focuslock.FocusScheduleReceiver"
+      android:exported="false"/>
+
+    <receiver
+      android:name="expo.modules.focuslock.FocusLockBootReceiver"
+      android:exported="true">
+      <intent-filter>
+        <action android:name="android.intent.action.BOOT_COMPLETED"/>
+        <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
+        <action android:name="android.intent.action.TIME_SET"/>
+        <action android:name="android.intent.action.TIMEZONE_CHANGED"/>
+      </intent-filter>
+    </receiver>
+  </application>
+</manifest>

@@ -75,6 +75,24 @@ export function Button({
     },
   }[variant]
   const height = small ? Math.max(32, theme.layout.controlH - 8) : theme.layout.controlH
+  const shadow =
+    variant === 'primary'
+      ? {
+          shadowColor: theme.colors.accent,
+          shadowOpacity: theme.mode === 'dark' ? 0.38 : 0.22,
+          shadowRadius: 10,
+          shadowOffset: { width: 0, height: 3 },
+          elevation: 2,
+        }
+      : variant === 'danger'
+        ? {
+            shadowColor: theme.colors.dangerStrong,
+            shadowOpacity: theme.mode === 'dark' ? 0.38 : 0.2,
+            shadowRadius: 10,
+            shadowOffset: { width: 0, height: 3 },
+            elevation: 2,
+          }
+        : null
   const content = children ?? (
     <AppText
       size={small ? 'sm' : 'base'}
@@ -110,6 +128,7 @@ export function Button({
           opacity: disabled ? 0.45 : 1,
           alignSelf: full ? 'stretch' : 'flex-start',
         },
+        shadow,
         animated,
         style,
       ]}
@@ -138,12 +157,21 @@ interface IconButtonProps {
 export function IconButton({ icon, onPress, accessibilityLabel, active, size, style }: IconButtonProps) {
   const { theme } = useApp()
   const dimension = size ?? theme.layout.controlH
+  const scale = useSharedValue(1)
+  const reduce = theme.motion === 'reduced'
+  const animated = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }))
   return (
-    <Pressable
+    <AnimatedPressable
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
       onPress={onPress}
-      style={({ pressed }) => [
+      onPressIn={() => {
+        if (!reduce) scale.set(withTiming(0.94, { duration: 90 }))
+      }}
+      onPressOut={() => {
+        if (!reduce) scale.set(withTiming(1, { duration: 120 }))
+      }}
+      style={[
         {
           width: dimension,
           height: dimension,
@@ -151,13 +179,13 @@ export function IconButton({ icon, onPress, accessibilityLabel, active, size, st
           justifyContent: 'center',
           borderRadius: theme.radius.control,
           backgroundColor: active ? theme.colors.accentSoft : 'transparent',
-          opacity: pressed ? 0.7 : 1,
         },
+        animated,
         style,
       ]}
     >
       {icon}
-    </Pressable>
+    </AnimatedPressable>
   )
 }
 
@@ -167,18 +195,21 @@ export function Chip({
   onPress,
   color,
   icon,
+  accessibilityLabel,
 }: {
   label: ReactNode
   active?: boolean
   onPress?: () => void
   color?: string
   icon?: ReactNode
+  accessibilityLabel?: string
 }) {
   const { theme } = useApp()
   const foreground = active ? color ?? theme.colors.accentStrong : theme.colors.textMuted
   return (
     <Pressable
       accessibilityRole={onPress ? 'button' : undefined}
+      accessibilityLabel={accessibilityLabel}
       onPress={onPress}
       style={({ pressed }) => ({
         flexDirection: 'row',

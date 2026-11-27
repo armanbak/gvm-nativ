@@ -1,31 +1,24 @@
+import { useEffect } from 'react'
 import { Tabs } from 'expo-router'
 import { Pressable, StyleSheet, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { BottomTabBarProps } from 'expo-router/js-tabs'
-import {
-  BookOpen,
-  Books,
-  ChalkboardTeacher,
-  Flask,
-  Folders,
-  GraduationCap,
-  MonitorPlay,
-  TrayArrowDown,
-  type Icon,
-} from 'phosphor-react-native'
-import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated'
+import type { Icon } from 'phosphor-react-native'
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated'
 import { useApp } from '@/state/app-provider'
-
-const TABS: { name: string; label: string; icon: Icon }[] = [
-  { name: 'library', label: 'Library', icon: Books },
-  { name: 'read', label: 'Read', icon: BookOpen },
-  { name: 'learn', label: 'Learn', icon: GraduationCap },
-  { name: 'watch', label: 'Watch', icon: MonitorPlay },
-  { name: 'lab', label: 'Lab', icon: Flask },
-  { name: 'review', label: 'Text Check', icon: ChalkboardTeacher },
-  { name: 'categories', label: 'Categories', icon: Folders },
-  { name: 'import', label: 'Import', icon: TrayArrowDown },
-]
+import { rgba } from '@/theme/tokens'
+import { useImmersiveChrome } from '@/state/immersive'
+import { NAV_ITEMS, orderedNavItems } from '@/features/navigation/nav-items'
+import {
+  TAB_BAR_HEIGHT,
+  TAB_BAR_TOP_PAD,
+  tabBarBottomPadding,
+} from '@/theme/chrome'
 
 function TabItem({
   label,
@@ -42,7 +35,20 @@ function TabItem({
 }) {
   const { theme } = useApp()
   const scale = useSharedValue(1)
+  const pillProgress = useSharedValue(active ? 1 : 0)
+  const reduce = theme.motion === 'reduced'
+  useEffect(() => {
+    pillProgress.value = active
+      ? reduce
+        ? 1
+        : withTiming(1, { duration: 200, easing: Easing.bezier(0.22, 1, 0.36, 1) })
+      : 0
+  }, [active, pillProgress, reduce])
   const animated = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }))
+  const pillAnimated = useAnimatedStyle(() => ({
+    opacity: pillProgress.value,
+    transform: [{ scale: 0.92 + pillProgress.value * 0.08 }],
+  }))
   return (
     <Pressable
       accessibilityRole="tab"
@@ -59,13 +65,14 @@ function TabItem({
       style={styles.tab}
     >
       {active ? (
-        <View
+        <Animated.View
           style={[
             styles.pill,
             {
               backgroundColor: theme.colors.accentSoft,
-              borderRadius: theme.radius.control,
+              borderColor: rgba(theme.colors.accent, 0.16),
             },
+            pillAnimated,
           ]}
         />
       ) : null}
@@ -80,15 +87,21 @@ function TabItem({
   )
 }
 
-function BottomBar({ state, descriptors, emitter, navigateToTab }: BottomTabBarProps) {
-  const { theme } = useApp()
+function BottomBar({ state, emitter, navigateToTab }: BottomTabBarProps) {
+  const { theme, settings } = useApp()
+  const { immersive } = useImmersiveChrome()
   const insets = useSafeAreaInsets()
+  if (immersive) return null
+
+  const routes = new Map(
+    state.routes.map((route, index) => [route.name, { route, index }]),
+  )
+  const items = orderedNavItems(settings.navOrder, settings.hiddenNavItems)
+
   return (
     <View
-      style={[
-        styles.barWrap,
-        { paddingBottom: Math.max(insets.bottom, 10), backgroundColor: 'transparent' },
-      ]}
+      pointerEvents="box-none"
+      style={[styles.barWrap, { paddingBottom: tabBarBottomPadding(insets.bottom) }]}
     >
       <View
         style={[
@@ -100,28 +113,26 @@ function BottomBar({ state, descriptors, emitter, navigateToTab }: BottomTabBarP
           },
         ]}
       >
-        {state.routes.map((route, index) => {
-          const item = TABS.find((tab) => tab.name === route.name)
-          if (!item) return null
-          const active = state.index === index
-          const options = descriptors[route.key]?.options
+        {items.map((item) => {
+          const entry = routes.get(item.id)
+          if (!entry) return null
+          const active = state.index === entry.index
           return (
             <TabItem
-              key={route.key}
+              key={item.id}
               label={item.label}
               IconComponent={item.icon}
               active={active}
               onPress={() => {
                 const event = emitter.emit({
                   type: 'tabPress',
-                  target: route.key,
+                  target: entry.route.key,
                   canPreventDefault: true,
                 })
-                if (!active && !event.defaultPrevented) navigateToTab(route.key)
+                if (!active && !event.defaultPrevented) navigateToTab(entry.route.key)
               }}
               onLongPress={() => {
-                emitter.emit({ type: 'tabLongPress', target: route.key })
-                void options
+                emitter.emit({ type: 'tabLongPress', target: entry.route.key })
               }}
             />
           )
@@ -137,11 +148,11 @@ export default function TabsLayout() {
       screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: 'transparent' } }}
       tabBar={(props) => <BottomBar {...props} />}
     >
-      {TABS.map((tab) => (
+      {NAV_ITEMS.map((item) => (
         <Tabs.Screen
-          key={tab.name}
-          name={tab.name}
-          options={{ title: tab.label }}
+          key={item.id}
+          name={item.id}
+          options={{ title: item.label }}
         />
       ))}
     </Tabs>
@@ -150,33 +161,39 @@ export default function TabsLayout() {
 
 const styles = StyleSheet.create({
   barWrap: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: 20,
     paddingHorizontal: 10,
-    paddingTop: 6,
-    backgroundColor: 'transparent',
+    paddingTop: TAB_BAR_TOP_PAD,
   },
   bar: {
     flexDirection: 'row',
     alignItems: 'stretch',
-    height: 58,
+    height: TAB_BAR_HEIGHT,
     borderRadius: 22,
     borderWidth: 1,
-    shadowOpacity: 0.06,
-    shadowRadius: 14,
-    shadowOffset: { width: 0, height: 6 },
-    elevation: 4,
+    shadowOpacity: 0.12,
+    shadowRadius: 22,
+    shadowOffset: { width: 0, height: 8 },
+    elevation: 0,
     paddingHorizontal: 2,
   },
   tab: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    minHeight: 52,
+    minHeight: 56,
   },
   pill: {
     position: 'absolute',
-    left: 2,
-    right: 2,
-    top: 5,
-    bottom: 5,
+    left: 4,
+    right: 4,
+    top: 6,
+    bottom: 6,
+    borderWidth: 1,
+    borderRadius: 16,
   },
 })

@@ -102,21 +102,10 @@ export function WatchChannelsView({
   return (
     <View style={{ gap: 20 }}>
       <View>
-        <SectionHeader
-          title="Your channels"
-          description={
-            loading
-              ? 'Loading your follows…'
-              : `${channels.length} channel${channels.length === 1 ? '' : 's'} · anonymous, no Google sign-in`
-          }
-        />
+        <SectionHeader title="Your channels" />
       </View>
 
       <Section title="Add a channel">
-        <AppText size="sm" muted style={{ marginBottom: 10 }}>
-          Paste a channel URL or @handle. We fetch the avatar, banner and newest videos before you
-          follow.
-        </AppText>
         <View style={{ flexDirection: 'row', gap: 8, alignItems: 'flex-start' }}>
           <View style={{ flex: 1 }}>
             <Input
@@ -211,18 +200,13 @@ export function WatchChannelsView({
           </View>
         </Section>
       ) : !loading ? (
-        <WatchEmpty icon={<Users size={26} weight="duotone" />} title="No channels yet">
-          <AppText size="sm" muted center>
-            Add a channel above, or start with a curated suggestion below.
-          </AppText>
-        </WatchEmpty>
+        <WatchEmpty icon={<Users size={26} weight="duotone" />} title="No channels yet" />
       ) : null}
 
       {showStarterSuggestions ? (
         <View>
           <SectionHeader
             title="Suggested channels"
-            description="Curated German channels across news, science, history, knowledge and learning."
             action={
               <Button
                 title="Hide"

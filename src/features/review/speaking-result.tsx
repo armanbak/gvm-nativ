@@ -124,13 +124,6 @@ export function SpeakingResult({
         </Card>
       )}
 
-      <Card>
-        <AppText size="sm" muted style={{ lineHeight: 20 }}>
-          Dieses Feedback ist KI-Übungsmaterial, keine offizielle Prüfungsbewertung.
-          Aussprachehinweise sind qualitativ und keine phonetischen Messwerte.
-        </AppText>
-      </Card>
-
       {invalid.length > 0 ? (
         <Card style={{ gap: 4 }}>
           <AppText size="sm" weight="600">

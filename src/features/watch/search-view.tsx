@@ -285,10 +285,6 @@ export function WatchSearchView({
           <AppText size="xl" weight="700" center style={{ marginTop: 14 }}>
             Search all of YouTube
           </AppText>
-          <AppText size="sm" muted center style={{ marginTop: 6, maxWidth: 340 }}>
-            German news, science, history and language learning — with captions, transcripts and
-            your saved words in one place.
-          </AppText>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 14, justifyContent: 'center' }}>
             {SUGGESTIONS.map((suggestion) => (
               <Button
@@ -339,10 +335,7 @@ export function WatchSearchView({
         </View>
 
         <View>
-          <SectionHeader
-            title="Explore German YouTube"
-            description="Curated doorways into the channels people actually learn from."
-          />
+          <SectionHeader title="Explore German YouTube" />
           <View style={{ gap: 14 }}>
             {explore.map(({ category, term, channel }) => (
               <Pressable
@@ -375,9 +368,6 @@ export function WatchSearchView({
                   <AppText size="xl" weight="700" color="#fff" style={{ marginTop: 2 }}>
                     {category.label}
                   </AppText>
-                  <AppText size="xs" color="rgba(255,255,255,0.82)" numberOfLines={2} style={{ marginTop: 2 }}>
-                    {category.description}
-                  </AppText>
                 </View>
                 <View style={{ position: 'absolute', right: 12, top: 12, backgroundColor: 'rgba(255,255,255,0.18)', borderRadius: 999, padding: 7 }}>
                   <ArrowUpRight size={15} weight="bold" color="#fff" />
@@ -399,9 +389,6 @@ export function WatchSearchView({
               <Users size={26} color={theme.colors.accentStrong} />
               <AppText size="lg" weight="700" style={{ marginTop: 4 }}>
                 All channels
-              </AppText>
-              <AppText size="sm" muted>
-                {STARTER_CHANNELS.length} curated starting points, plus any channel you add.
               </AppText>
             </Pressable>
           </View>
@@ -491,9 +478,6 @@ export function WatchSearchView({
           <AppText size="sm" weight="600">
             YouTube did not answer.
           </AppText>
-          <AppText size="sm" muted>
-            Wait a moment, then try the search again.
-          </AppText>
         </View>
       ) : null}
 
@@ -507,11 +491,7 @@ export function WatchSearchView({
       ) : null}
 
       {!loading && !error && results.length === 0 ? (
-        <WatchEmpty title="No results">
-          <AppText size="sm" muted center>
-            Try a shorter search, a channel handle, or switch the filter.
-          </AppText>
-        </WatchEmpty>
+        <WatchEmpty title="No results" />
       ) : null}
 
       {videos.length > 0 ? (

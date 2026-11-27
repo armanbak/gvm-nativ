@@ -1,5 +1,5 @@
 import { Pressable, View } from 'react-native'
-import { ArrowsCounterClockwise, Star } from 'phosphor-react-native'
+import { Star } from 'phosphor-react-native'
 import { WORD_TYPE_LABELS, type StoredWord } from '@wortschatz/shared'
 import { useApp } from '@/state/app-provider'
 import { AppText } from '@/components/ui/text'
@@ -42,12 +42,6 @@ export function FlashCard({
             {word.lemma} · {WORD_TYPE_LABELS[word.type]}
           </AppText>
           <MeaningsList meanings={storedMeanings(word)} showPersian={showPersian} />
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 'auto', paddingTop: 12 }}>
-            <ArrowsCounterClockwise size={14} color={theme.colors.textMuted} />
-            <AppText size="xs" weight="600" muted style={{ letterSpacing: 0.6, textTransform: 'uppercase' }}>
-              Tap to hide
-            </AppText>
-          </View>
         </Section>
       </Pressable>
     )
@@ -95,21 +89,6 @@ export function FlashCard({
             {WORD_TYPE_LABELS[word.type]}
             {word.cefrLevel ? ` · ${word.cefrLevel}` : ''}
             {word.type === 'verb' ? ` · ${word.details.isSeparable ? 'separable' : 'inseparable'}` : ''}
-          </AppText>
-        </View>
-
-        <View
-          style={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: 6,
-            justifyContent: 'center',
-            marginTop: 28,
-          }}
-        >
-          <ArrowsCounterClockwise size={14} color={theme.colors.textMuted} />
-          <AppText size="xs" weight="600" muted style={{ letterSpacing: 0.6, textTransform: 'uppercase' }}>
-            Tap to reveal the meaning
           </AppText>
         </View>
       </Section>

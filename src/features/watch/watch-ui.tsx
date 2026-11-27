@@ -23,11 +23,9 @@ import { formatSeconds, relativeDate, watchProgress, durationLabel } from './hel
 
 export function SectionHeader({
   title,
-  description,
   action,
 }: {
   title: string
-  description?: string
   action?: ReactNode
 }) {
   return (
@@ -36,11 +34,6 @@ export function SectionHeader({
         <AppText size="lg" weight="700">
           {title}
         </AppText>
-        {description ? (
-          <AppText size="sm" muted style={{ marginTop: 2 }}>
-            {description}
-          </AppText>
-        ) : null}
       </View>
       {action}
     </View>

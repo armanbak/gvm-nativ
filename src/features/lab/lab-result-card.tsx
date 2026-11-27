@@ -31,8 +31,9 @@ export function AiWordCard({
     <Card
       style={{
         gap: 8,
-        borderColor: selected ? theme.colors.accent : undefined,
-        backgroundColor: selected ? theme.colors.accentSoft : undefined,
+        ...(selected
+          ? { borderColor: theme.colors.accent, backgroundColor: theme.colors.accentSoft }
+          : null),
       }}
     >
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', gap: 6 }}>

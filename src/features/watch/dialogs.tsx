@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { ActivityIndicator, Image, Pressable, View } from 'react-native'
+import { ActivityIndicator, Image, Pressable, StyleSheet, View } from 'react-native'
 import {
   BookmarkSimple,
   Check,
@@ -35,6 +35,7 @@ export function LatestChannelPicker({
   onChange: (ids: string[]) => void
 }) {
   const [open, setOpen] = useState(false)
+  const { theme } = useApp()
   const allSelected = selectedIds.length === 0
   const selected = new Set(selectedIds)
   const chosen = allSelected
@@ -74,15 +75,12 @@ export function LatestChannelPicker({
             marginTop: 8,
             borderRadius: 16,
             borderWidth: 1,
-            borderColor: '#8884',
+            borderColor: theme.colors.border,
             padding: 12,
             gap: 8,
           }}
         >
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            <AppText size="xs" muted style={{ flex: 1 }}>
-              One newest video from each selected channel.
-            </AppText>
             <Button
               title="Select all"
               small
@@ -91,11 +89,7 @@ export function LatestChannelPicker({
               onPress={() => onChange([])}
             />
           </View>
-          {channels.length === 0 ? (
-            <AppText size="xs" muted>
-              Follow channels to choose a feed.
-            </AppText>
-          ) : (
+          {channels.length > 0 ? (
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
               {channels.map((channel) => {
                 const included = allSelected || selected.has(channel.channelId)
@@ -110,7 +104,7 @@ export function LatestChannelPicker({
                 )
               })}
             </View>
-          )}
+          ) : null}
         </View>
       ) : null}
     </View>
@@ -143,7 +137,7 @@ export function SaveVideoSheet({
   onSaved?: () => void
   onOpenLibrary: () => void
 }) {
-  const { profile } = useApp()
+  const { profile, theme } = useApp()
   const [title, setTitle] = useState('')
   const [groupId, setGroupId] = useState('')
   const [newGroup, setNewGroup] = useState('')
@@ -202,7 +196,6 @@ export function SaveVideoSheet({
       visible={visible}
       onClose={onClose}
       title="Save to library"
-      description="The video gets a real library row. Learned words from it file under the title you choose here."
       height={78}
       footer={
         groups.length > 0 || newGroup.trim() ? (
@@ -224,7 +217,7 @@ export function SaveVideoSheet({
             style={{
               borderWidth: 1,
               borderStyle: 'dashed',
-              borderColor: '#8886',
+              borderColor: theme.colors.borderStrong,
               borderRadius: 14,
               padding: 14,
               gap: 8,
@@ -236,9 +229,6 @@ export function SaveVideoSheet({
                 No video groups yet
               </AppText>
             </View>
-            <AppText size="sm" muted>
-              Name a group here, or create one in the Library first.
-            </AppText>
             <Input
               label="New group name"
               value={newGroup}
@@ -273,13 +263,12 @@ export function SaveVideoSheet({
               label="Or create a new group"
               value={newGroup}
               onChangeText={setNewGroup}
-              placeholder="Leave empty to use the group above"
               maxLength={60}
             />
           </>
         )}
         {status ? (
-          <AppText size="sm" color="#c0392b">
+          <AppText size="sm" color={theme.colors.danger}>
             {status}
           </AppText>
         ) : null}
@@ -314,7 +303,7 @@ export function AddPlaylistSheet({
   onSaved?: () => void
   onOpenPlaylist: (playlistId: string) => void
 }) {
-  const { profile } = useApp()
+  const { profile, theme } = useApp()
   const [link, setLink] = useState('')
   const [preview, setPreview] = useState<PlaylistPreview | null>(null)
   const [groupId, setGroupId] = useState('')
@@ -392,7 +381,6 @@ export function AddPlaylistSheet({
       visible={visible}
       onClose={onClose}
       title="Add a playlist"
-      description="Paste a public YouTube playlist. We fetch its photo, title, channel and video count before saving it."
       height={84}
       footer={
         preview ? (
@@ -430,7 +418,7 @@ export function AddPlaylistSheet({
           <View
             style={{
               borderWidth: 1,
-              borderColor: '#8884',
+              borderColor: theme.colors.border,
               borderRadius: 16,
               overflow: 'hidden',
             }}
@@ -497,13 +485,17 @@ export function SheetRow({
   icon,
   onPress,
   disabled,
+  first = false,
 }: {
   title: string
   description?: string
   icon?: ReactNode
   onPress: () => void
   disabled?: boolean
+  /** The first row in a group does not need the top hairline. */
+  first?: boolean
 }) {
+  const { theme } = useApp()
   return (
     <Pressable
       accessibilityRole="button"
@@ -516,6 +508,8 @@ export function SheetRow({
         gap: 10,
         paddingVertical: 10,
         opacity: disabled ? 0.45 : 1,
+        borderTopWidth: first ? 0 : StyleSheet.hairlineWidth,
+        borderTopColor: theme.colors.border,
       }}
     >
       {icon}

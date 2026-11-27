@@ -88,11 +88,6 @@ export function CompareTab({ userId, defaultModel }: { userId: string; defaultMo
           autoCapitalize="none"
           autoCorrect={false}
           error={fieldError ?? undefined}
-          help={
-            words.length === 0
-              ? 'Two to eight words.'
-              : `${words.length} word${words.length === 1 ? '' : 's'} ready.`
-          }
           onChangeText={(value) => {
             setInput(value)
             if (fieldError) setFieldError(null)
@@ -133,10 +128,6 @@ export function CompareTab({ userId, defaultModel }: { userId: string; defaultMo
           <ArrowsLeftRight size={28} color={theme.colors.textMuted} />
           <AppText size="md" weight="700" center>
             Which word fits?
-          </AppText>
-          <AppText size="sm" muted center>
-            Enter two or more words that are easy to confuse. The AI explains the shared meaning,
-            the nuance of each word and the sharpest differences.
           </AppText>
         </Card>
       ) : null}

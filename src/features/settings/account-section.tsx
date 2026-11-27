@@ -162,9 +162,6 @@ export function AccountSection() {
           icon={<SignOut size={18} weight="bold" color={theme.colors.text} />}
           onPress={() => setConfirmSignOut(true)}
         />
-        <AppText size="xs" muted style={{ marginTop: 6 }}>
-          Your words stay on this profile. You can open it again from the start screen.
-        </AppText>
       </Section>
 
       {others.length > 0 ? (
@@ -251,8 +248,7 @@ export function AccountSection() {
             Delete this profile
           </AppText>
           <AppText size="sm" muted style={{ marginTop: 4 }}>
-            Deleting wipes every local word, meaning, example, category and saved text for{' '}
-            {profile.name}. This cannot be undone.
+            This cannot be undone.
           </AppText>
           <View style={{ marginTop: 10 }}>
             <Input
@@ -283,7 +279,6 @@ export function AccountSection() {
         visible={confirmSignOut}
         onClose={() => setConfirmSignOut(false)}
         title="Sign out?"
-        description="Your words stay on this profile. You can open it again from the start screen."
         footer={
           <>
             <Button

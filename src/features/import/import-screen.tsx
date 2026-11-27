@@ -2,7 +2,6 @@ import { useState } from 'react'
 import { View } from 'react-native'
 import { router, useLocalSearchParams } from 'expo-router'
 import { Page, PageHeader } from '@/components/ui/layout'
-import { AppText } from '@/components/ui/text'
 import { SegmentedControl } from '@/components/ui/field'
 import { AiJsonPanel } from './ai-json-panel'
 import { BackupPanel } from './backup-panel'
@@ -18,13 +17,6 @@ const TABS = [
 type ImportTab = (typeof TABS)[number]['value']
 
 const TAB_IDS = new Set<string>(TABS.map((tab) => tab.value))
-
-const INTRO: Record<ImportTab, string> = {
-  ai: 'Paste the JSON a model gave you. Both export files and a bare answer are accepted, code fences and all, and nothing is saved until it passes.',
-  list: 'Paste words, phrases or whole sentences, or read them from a photo of a marked text. Gemini writes the Persian meanings, the explanations and the examples, five at a time.',
-  backup:
-    'Restore a file exported from Wortschatz. Merge shows you what is changing; replace starts from the file alone.',
-}
 
 /** Import and export hub: three ways in, two ways out. */
 export function ImportScreen() {
@@ -48,10 +40,7 @@ export function ImportScreen() {
 
   return (
     <Page>
-      <PageHeader
-        title="Import & export"
-        description="Bring words in, take backups out."
-      />
+      <PageHeader title="Import & export" />
 
       <View style={{ gap: 14 }}>
         <ExportPanel />
@@ -62,10 +51,6 @@ export function ImportScreen() {
           onChange={(value) => selectTab(value as ImportTab)}
           label="Import method"
         />
-
-        <AppText size="sm" muted>
-          {INTRO[tab]}
-        </AppText>
 
         {tab === 'ai' ? <AiJsonPanel /> : null}
         {tab === 'list' ? <WordListPanel /> : null}

@@ -179,11 +179,6 @@ export function PracticeTab({
           <AppText size="md" weight="700" center>
             {activeFilters > 0 ? 'No words match these filters' : 'Nothing to review yet'}
           </AppText>
-          <AppText size="sm" muted center>
-            {activeFilters > 0
-              ? 'Try a different combination, or clear the filters to practise everything here.'
-              : 'Add words to your library first, then come back to practise them.'}
-          </AppText>
           {activeFilters > 0 ? (
             <Button title="Clear filters" variant="outline" onPress={() => setFilters(EMPTY_FILTERS)} />
           ) : null}

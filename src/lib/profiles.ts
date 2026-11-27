@@ -1,5 +1,6 @@
 import { DEFAULT_SETTINGS, normalizeSettings, type Settings } from '@wortschatz/shared/settings'
 import { getDb, kvDelete, kvGet, kvSet, newId, nowIso } from './db'
+import { deleteDownloadedFile, listVideoDownloads } from './downloads'
 import { deleteServerToken, saveServerToken } from './server-token'
 
 /** A local-first profile. `serverUserId` is set once it is linked for sync. */
@@ -180,6 +181,9 @@ export async function unlinkProfile(id: string): Promise<void> {
 
 export async function deleteProfile(id: string): Promise<void> {
   const db = await getDb()
+  // Offline videos are device-local but still belong to this profile; collect
+  // their files before the rows disappear so deleting a profile frees the MP4s.
+  const downloads = await listVideoDownloads(id).catch(() => [])
   await db.withTransactionAsync(async () => {
     for (const table of [
       'profiles',
@@ -195,6 +199,7 @@ export async function deleteProfile(id: string): Promise<void> {
       'saved_playlists',
       'followed_channels',
       'watch_history',
+      'video_downloads',
       'user_books',
       'book_highlights',
       'saved_reading_texts',
@@ -212,6 +217,7 @@ export async function deleteProfile(id: string): Promise<void> {
     }
     await db.runAsync('DELETE FROM words_fts WHERE word_id NOT IN (SELECT id FROM words)')
   })
+  for (const download of downloads) deleteDownloadedFile(download.fileUri)
   if ((await kvGet(ACTIVE_KEY)) === id) await kvDelete(ACTIVE_KEY)
   await deleteServerToken(id)
   await kvDelete(`serverProfileName:${id}`)

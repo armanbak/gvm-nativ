@@ -9,14 +9,12 @@ import { Input, SegmentedControl, Toggle, type Option } from '@/components/ui/fi
 
 export function OptionRow({
   label,
-  help,
   options,
   value,
   onChange,
   wrap = true,
 }: {
   label: string
-  help?: string
   options: Option[]
   value: string
   onChange: (value: string) => void
@@ -34,11 +32,6 @@ export function OptionRow({
         label={label}
         scroll={!wrap}
       />
-      {help ? (
-        <AppText size="xs" muted>
-          {help}
-        </AppText>
-      ) : null}
     </View>
   )
 }
@@ -282,22 +275,12 @@ export function ChoiceChip({
 
 export function ToggleRow({
   label,
-  description,
   checked,
   onChange,
 }: {
   label: string
-  description?: string
   checked: boolean
   onChange: (checked: boolean) => void
 }) {
-  return <Toggle label={label} description={description} checked={checked} onChange={onChange} />
-}
-
-export function SectionHint({ text }: { text: string }) {
-  return (
-    <AppText size="xs" muted style={{ marginTop: 2, marginBottom: 10 }}>
-      {text}
-    </AppText>
-  )
+  return <Toggle label={label} checked={checked} onChange={onChange} />
 }

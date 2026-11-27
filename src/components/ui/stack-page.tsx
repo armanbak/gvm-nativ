@@ -5,20 +5,21 @@ import { ArrowLeft } from 'phosphor-react-native'
 import { useApp } from '@/state/app-provider'
 import { Page } from './layout'
 import { AppText } from './text'
+import { SettingsButton } from './settings-button'
 
 /** Page wrapper for stack screens with a compact back header. */
 export function StackPage({
   title,
-  description,
   children,
   actions,
   scroll = true,
+  showSettings = true,
 }: {
   title: string
-  description?: string
   children: ReactNode
   actions?: ReactNode
   scroll?: boolean
+  showSettings?: boolean
 }) {
   const { theme } = useApp()
   return (
@@ -51,13 +52,9 @@ export function StackPage({
           <AppText size="lg" weight="700" numberOfLines={1}>
             {title}
           </AppText>
-          {description ? (
-            <AppText size="sm" muted numberOfLines={1}>
-              {description}
-            </AppText>
-          ) : null}
         </View>
         {actions}
+        {showSettings ? <SettingsButton size={36} /> : null}
       </View>
       {children}
     </Page>

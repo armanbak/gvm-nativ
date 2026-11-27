@@ -96,4 +96,9 @@ export const FONT_ASSETS: Record<string, unknown> = {
   'source-serif-500': require('@expo-google-fonts/source-serif-4/500Medium/SourceSerif4_500Medium.ttf'),
   'source-serif-600': require('@expo-google-fonts/source-serif-4/600SemiBold/SourceSerif4_600SemiBold.ttf'),
   'source-serif-700': require('@expo-google-fonts/source-serif-4/700Bold/SourceSerif4_700Bold.ttf'),
+  // Vazirmatn — Persian meanings need a typeface with real RTL glyphs.
+  'vazirmatn-400': require('@expo-google-fonts/vazirmatn/400Regular/Vazirmatn_400Regular.ttf'),
+  'vazirmatn-500': require('@expo-google-fonts/vazirmatn/500Medium/Vazirmatn_500Medium.ttf'),
+  'vazirmatn-600': require('@expo-google-fonts/vazirmatn/600SemiBold/Vazirmatn_600SemiBold.ttf'),
+  'vazirmatn-700': require('@expo-google-fonts/vazirmatn/700Bold/Vazirmatn_700Bold.ttf'),
 }

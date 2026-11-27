@@ -1,5 +1,11 @@
 import { useState } from 'react'
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native'
+import {
+  KeyboardAvoidingView,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  View,
+} from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Plus, UserCircle, WarningCircle } from 'phosphor-react-native'
 import { useApp } from '@/state/app-provider'
@@ -11,11 +17,12 @@ import { Input } from '@/components/ui/field'
 
 /** First-run profile picker. Local profiles exist before any server link. */
 export function AccountGate() {
-  const { profiles, signIn, createProfile, theme } = useApp()
+  const { profiles, loadError, signIn, createProfile, retryLoad, theme } = useApp()
   const insets = useSafeAreaInsets()
   const [name, setName] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [retrying, setRetrying] = useState(false)
   const trimmed = name.trim()
   const valid = trimmed.length >= 2 && trimmed.length <= 30
 
@@ -34,35 +41,69 @@ export function AccountGate() {
     }
   }
 
+  async function retry() {
+    if (retrying) return
+    setRetrying(true)
+    try {
+      await retryLoad()
+    } finally {
+      setRetrying(false)
+    }
+  }
+
   return (
     <View style={[styles.root, { backgroundColor: theme.colors.bg }]}>
       <BackgroundLayer />
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        style={styles.flex}
-      >
+      <KeyboardAvoidingView behavior="padding" style={styles.flex}>
         <ScrollView
           contentContainerStyle={[
             styles.content,
-            { paddingTop: insets.top + 36, paddingBottom: insets.bottom + 28 },
+            {
+              paddingTop: insets.top + 36,
+              paddingBottom: insets.bottom + 28,
+            },
           ]}
-          keyboardShouldPersistTaps="handled"
+          keyboardShouldPersistTaps="always"
+          keyboardDismissMode="none"
+          removeClippedSubviews={false}
+          showsVerticalScrollIndicator={false}
         >
           <View style={styles.hero}>
             <Logo size={58} />
             <AppText size="2xl" weight="700" center style={{ letterSpacing: -0.8 }}>
               Wortschatz
             </AppText>
-            <AppText size="base" muted center>
-              Who is learning German today?
-            </AppText>
           </View>
 
           <View style={styles.list}>
-            {profiles.length === 0 ? (
-              <AppText size="base" muted center>
-                No profiles yet — create the first one below.
-              </AppText>
+            {loadError ? (
+              <View
+                style={[
+                  styles.loadError,
+                  {
+                    backgroundColor: theme.colors.dangerSoft,
+                    borderColor: theme.colors.danger,
+                    borderRadius: theme.radius.card,
+                  },
+                ]}
+              >
+                <View style={styles.errorRow}>
+                  <WarningCircle size={18} color={theme.colors.dangerStrong} weight="fill" />
+                  <AppText size="sm" color={theme.colors.dangerStrong} style={{ flex: 1 }}>
+                    Profiles could not be loaded from this device’s database.
+                  </AppText>
+                </View>
+                <AppText size="xs" color={theme.colors.dangerStrong} style={{ opacity: 0.85 }}>
+                  {loadError}
+                </AppText>
+                <Button
+                  title="Try again"
+                  variant="outline"
+                  small
+                  loading={retrying}
+                  onPress={() => void retry()}
+                />
+              </View>
             ) : null}
             {profiles.map((profile) => (
               <Pressable
@@ -70,7 +111,14 @@ export function AccountGate() {
                 disabled={busy}
                 onPress={() => {
                   setBusy(true)
-                  void signIn(profile.id).finally(() => setBusy(false))
+                  setError(null)
+                  void signIn(profile.id)
+                    .catch((cause: unknown) => {
+                      setError(
+                        cause instanceof Error ? cause.message : 'That profile could not be opened.',
+                      )
+                    })
+                    .finally(() => setBusy(false))
                 }}
                 style={({ pressed }) => [
                   styles.profileCard,
@@ -95,7 +143,7 @@ export function AccountGate() {
                     {profile.name}
                   </AppText>
                   <AppText size="sm" muted>
-                    {profile.serverUserId ? 'Synced with your server' : 'Local profile · tap to continue'}
+                    {profile.serverUserId ? 'Synced with your server' : 'Local profile'}
                   </AppText>
                 </View>
               </Pressable>
@@ -114,8 +162,8 @@ export function AccountGate() {
                 maxLength={30}
                 autoCapitalize="words"
                 returnKeyType="done"
+                submitBehavior="submit"
                 onSubmitEditing={() => void create()}
-                error={trimmed.length > 0 && !valid ? 'Use 2 to 30 characters.' : undefined}
                 style={{ flex: 1, marginBottom: 0 }}
               />
               <Button
@@ -127,6 +175,13 @@ export function AccountGate() {
                 loading={busy}
               />
             </View>
+            <View style={{ minHeight: 18 }}>
+              {trimmed.length > 0 && !valid ? (
+                <AppText size="sm" color={theme.colors.danger}>
+                  Use 2 to 30 characters.
+                </AppText>
+              ) : null}
+            </View>
             {error ? (
               <View style={styles.errorRow}>
                 <WarningCircle size={16} color={theme.colors.danger} weight="fill" />
@@ -136,11 +191,6 @@ export function AccountGate() {
               </View>
             ) : null}
           </View>
-
-          <AppText size="xs" muted center style={{ maxWidth: 320, marginTop: 8 }}>
-            Everything is stored on this device first. Link a profile to your Wortschatz server
-            later in Settings to sync.
-          </AppText>
         </ScrollView>
       </KeyboardAvoidingView>
     </View>
@@ -161,6 +211,7 @@ const styles = StyleSheet.create({
   },
   hero: { alignItems: 'center', gap: 8 },
   list: { gap: 8 },
+  loadError: { borderWidth: 1, padding: 12, gap: 8 },
   profileCard: {
     flexDirection: 'row',
     alignItems: 'center',

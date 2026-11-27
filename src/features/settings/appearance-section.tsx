@@ -33,7 +33,7 @@ import { useApp } from '@/state/app-provider'
 import { Section } from '@/components/ui/layout'
 import { AppText } from '@/components/ui/text'
 import { Button } from '@/components/ui/button'
-import { OptionRow, Swatch, ChoiceChip, ColorField, Stepper, ToggleRow, SectionHint } from './controls'
+import { OptionRow, Swatch, ChoiceChip, ColorField, Stepper, ToggleRow } from './controls'
 import { FONT_LABELS, fontFamily } from '@/theme/fonts'
 import { ACCENTS } from '@/theme/palettes'
 
@@ -101,17 +101,12 @@ const PRESETS: {
   { id: 'graphite', name: 'Graphite', pack: 'mono', accent: 'graphite', background: 'plain', cardStyle: 'flat', corners: 'sharp', swatches: ['#f4f4f6', '#4b5563', '#ffffff'] },
 ]
 
-function Heading({ title, hint }: { title: string; hint?: string }) {
+function Heading({ title }: { title: string }) {
   return (
     <View style={{ marginTop: 12, marginBottom: 8 }}>
       <AppText size="sm" weight="700">
         {title}
       </AppText>
-      {hint ? (
-        <AppText size="xs" muted>
-          {hint}
-        </AppText>
-      ) : null}
     </View>
   )
 }
@@ -161,17 +156,13 @@ export function AppearanceSection() {
       <Section title="Appearance" actions={
         <Button title="Reset" variant="ghost" small onPress={reset} />
       }>
-        <AppText size="sm" muted style={{ marginBottom: 10 }}>
-          Shape the look of every screen. Changes apply instantly and are stored on this device.
-        </AppText>
         <ToggleRow
           label="Classic design"
-          description="Turns off the theme studio and restores the original layout and colours. Theme and highlight colour keep working."
           checked={classic}
           onChange={(classicDesign) => updateSettings({ classicDesign })}
         />
 
-        <Heading title="Theme" hint="Light, dark or follow your device." />
+        <Heading title="Theme" />
         <OptionRow
           label="Theme"
           options={[
@@ -185,7 +176,7 @@ export function AppearanceSection() {
 
         {classic ? (
           <>
-            <Heading title="Highlight colour" hint="Used for saved passages." />
+            <Heading title="Highlight colour" />
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 5 }}>
               {(HIGHLIGHT_KEYS as readonly HighlightColor[]).map((color) => (
                 <Swatch
@@ -200,7 +191,7 @@ export function AppearanceSection() {
           </>
         ) : (
           <>
-            <Heading title="Theme presets" hint="A complete look in one tap." />
+            <Heading title="Theme presets" />
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
               {PRESETS.map((preset) => (
                 <ChoiceChip
@@ -221,7 +212,7 @@ export function AppearanceSection() {
               ))}
             </View>
 
-            <Heading title="Neutral palette" hint="The paper, cards and text under every accent." />
+            <Heading title="Neutral palette" />
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
               {PACKS.map((pack) => (
                 <ChoiceChip
@@ -234,7 +225,7 @@ export function AppearanceSection() {
               ))}
             </View>
 
-            <Heading title="Accent" hint="Buttons, links and active navigation." />
+            <Heading title="Accent" />
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4 }}>
               {(ACCENT_COLORS.filter((value) => value !== 'custom') as AccentColor[]).map(
                 (accent) => (
@@ -259,7 +250,7 @@ export function AppearanceSection() {
               />
             </View>
 
-            <Heading title="Background" hint="What sits behind your content." />
+            <Heading title="Background" />
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
               {(BACKGROUND_STYLES as readonly BackgroundStyle[]).map((style) => (
                 <ChoiceChip
@@ -287,7 +278,7 @@ export function AppearanceSection() {
               onChange={(backgroundAnimated) => updateSettings({ backgroundAnimated })}
             />
 
-            <Heading title="Cards and corners" hint="Surface depth and radius." />
+            <Heading title="Cards and corners" />
             <OptionRow
               label="Card style"
               options={CARD_STYLES.map((value) => ({ value, label: value[0]!.toUpperCase() + value.slice(1) }))}
@@ -301,7 +292,7 @@ export function AppearanceSection() {
               onChange={(value) => updateSettings({ corners: value as CornerStyle })}
             />
 
-            <Heading title="Layout" hint="Density, type size and scale." />
+            <Heading title="Layout" />
             <OptionRow
               label="Density"
               options={UI_DENSITIES.map((value) => ({
@@ -330,7 +321,7 @@ export function AppearanceSection() {
               onChange={(value) => updateSettings({ fontScale: value as FontScale })}
             />
 
-            <Heading title="Typography" hint="Give interface and learning content their own voices." />
+            <Heading title="Typography" />
             <AppText size="xs" weight="600" muted style={{ marginBottom: 4 }}>
               Interface font
             </AppText>
@@ -378,7 +369,7 @@ export function AppearanceSection() {
               />
             </View>
 
-            <Heading title="Motion" hint="Animations and transition speed." />
+            <Heading title="Motion" />
             <OptionRow
               label="Motion"
               options={MOTION_CHOICES.map((value) => ({
@@ -389,7 +380,7 @@ export function AppearanceSection() {
               onChange={(value) => updateSettings({ motion: value as MotionChoice })}
             />
 
-            <Heading title="Advanced colours" hint="Override tokens when a preset is not quite right." />
+            <Heading title="Advanced colours" />
             <ColorField
               label="Background"
               value={settings.customBackground}
@@ -415,7 +406,7 @@ export function AppearanceSection() {
               onChange={(customBorder) => updateSettings({ customBorder })}
             />
 
-            <Heading title="Highlight colour" hint="Used for saved passages in the reader." />
+            <Heading title="Highlight colour" />
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 5 }}>
               {(HIGHLIGHT_KEYS as readonly HighlightColor[]).map((color) => (
                 <Swatch
@@ -462,7 +453,6 @@ export function AppearanceSection() {
       </Section>
 
       <Section title="Quick access" actions={null}>
-        <SectionHint text="Choose what the header quick menu offers." />
         <ToggleRow
           label="Theme switch"
           checked={settings.showQuickTheme}

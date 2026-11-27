@@ -52,11 +52,6 @@ export function WatchHistoryView({
     <View style={{ gap: 16 }}>
       <SectionHeader
         title="Watch history"
-        description={
-          loading
-            ? 'Loading your resume points…'
-            : `${items.length} video${items.length === 1 ? '' : 's'} saved on this device.`
-        }
         action={
           items.length > 0 ? (
             <Button
@@ -74,9 +69,6 @@ export function WatchHistoryView({
           <AppText size="sm" weight="600">
             Your watch history could not be loaded.
           </AppText>
-          <AppText size="sm" muted>
-            Check the connection and try again.
-          </AppText>
         </View>
       ) : null}
 
@@ -85,9 +77,6 @@ export function WatchHistoryView({
           icon={<ClockCounterClockwise size={28} weight="duotone" />}
           title="Nothing watched yet"
         >
-          <AppText size="sm" muted center>
-            Videos you play will show up here, ready to resume where you stopped.
-          </AppText>
           <View style={{ marginTop: 12 }}>
             <Button
               title="Find something to watch"
@@ -117,7 +106,7 @@ export function WatchHistoryView({
         visible={confirmOpen}
         onClose={() => setConfirmOpen(false)}
         title="Clear watch history?"
-        description="This removes every resume point. Your saved videos and library groups stay untouched."
+        description="This removes every resume point."
         footer={
           <>
             <Button

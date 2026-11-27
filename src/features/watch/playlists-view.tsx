@@ -64,10 +64,7 @@ export function WatchPlaylistsView({
   return (
     <View style={{ gap: 18 }}>
       <Section title="Saved playlists">
-        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
-          <AppText size="sm" muted style={{ flex: 1 }}>
-            Open any public playlist, then save it here or import selected videos into a group.
-          </AppText>
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 10 }}>
           <Button
             title="Add playlist"
             small
@@ -106,9 +103,6 @@ export function WatchPlaylistsView({
           <AppText size="sm" weight="600">
             Saved playlists could not be loaded.
           </AppText>
-          <AppText size="sm" muted>
-            Check the connection and try again.
-          </AppText>
         </View>
       ) : null}
 
@@ -120,9 +114,6 @@ export function WatchPlaylistsView({
 
       {!loading && !error && playlists.length === 0 ? (
         <WatchEmpty icon={<List size={28} weight="duotone" />} title="No saved playlists">
-          <AppText size="sm" muted center>
-            Add a playlist to fetch its photo and keep it here, or browse one above without saving.
-          </AppText>
           <View style={{ marginTop: 12 }}>
             <Button
               title="Add playlist"
@@ -164,7 +155,7 @@ export function WatchPlaylistsView({
         visible={confirmDelete !== null}
         onClose={() => setConfirmDelete(null)}
         title="Remove playlist?"
-        description="The saved playlist row is removed. Videos already imported into a group stay there."
+        description="Videos already imported into a group stay there."
         footer={
           <>
             <Button

@@ -101,11 +101,6 @@ export function VerbsTab({
           <AppText size="md" weight="700" center>
             {hasVerbs ? 'No verb groups yet' : 'No verbs yet'}
           </AppText>
-          <AppText size="sm" muted center>
-            {hasVerbs
-              ? 'Each base form needs at least two verbs before it gets its own group.'
-              : 'Verbs you add will appear here, grouped by their base form.'}
-          </AppText>
         </Card>
         {actions.node}
       </>

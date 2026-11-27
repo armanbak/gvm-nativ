@@ -552,8 +552,12 @@ export function WordCard({
         style={{
           borderLeftWidth: 4,
           borderLeftColor: ruleColor,
-          backgroundColor: selected ? theme.colors.accentSoft : undefined,
-          borderColor: selected ? theme.colors.accent : undefined,
+          ...(selected
+            ? {
+                backgroundColor: theme.colors.accentSoft,
+                borderColor: theme.colors.accent,
+              }
+            : null),
           gap: 8,
         }}
       >

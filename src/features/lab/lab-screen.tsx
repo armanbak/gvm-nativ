@@ -69,10 +69,7 @@ export function LabScreen() {
 
   return (
     <Page>
-      <PageHeader
-        title="Word Lab"
-        description="Morph German words, derive adjectives, compare words that are easy to confuse, or start from Persian."
-      />
+      <PageHeader title="Word Lab" />
 
       <View style={{ marginBottom: 14 }}>
         <SegmentedControl

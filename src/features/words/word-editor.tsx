@@ -26,7 +26,7 @@ import { changeType, isDirty, newDraft, validate, type FieldErrors, type WordPat
 import { MeaningsSection } from './meanings-editor'
 
 export function WordEditor({ wordId }: { wordId: string | null }) {
-  const { theme, profile, settings } = useApp()
+  const { theme, profile } = useApp()
   const isNew = wordId === null
   const [draft, setDraft] = useState<Word | null>(() => newDraft())
   const [saved, setSaved] = useState<Word | null>(null)
@@ -125,9 +125,6 @@ export function WordEditor({ wordId }: { wordId: string | null }) {
   return (
     <StackPage
       title={isNew ? 'Add word' : draft.lemma || 'Edit word'}
-      description={
-        isNew ? 'Fill in the word, its meanings and at least two examples.' : WORD_TYPE_LABELS[draft.type]
-      }
       actions={
         !isNew ? (
           <IconButton
@@ -249,11 +246,6 @@ export function WordEditor({ wordId }: { wordId: string | null }) {
             style={{ flex: 1 }}
           />
         </View>
-        {settings.flexibleFields ? (
-          <AppText size="xs" muted style={{ textAlign: 'center' }}>
-            Optional forms may stay empty. Every meaning still needs two examples.
-          </AppText>
-        ) : null}
       </View>
 
       <AiWordSheet
@@ -284,7 +276,7 @@ export function WordEditor({ wordId }: { wordId: string | null }) {
         visible={confirmDelete}
         onClose={() => setConfirmDelete(false)}
         title={`Delete ${draft.lemma}?`}
-        description="The word, its meanings and its examples are removed from every section. It cannot be undone."
+        description="This cannot be undone."
         footer={
           <View style={{ flexDirection: 'row', gap: 8 }}>
             <Button

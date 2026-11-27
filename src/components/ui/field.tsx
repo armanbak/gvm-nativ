@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import {
   Pressable,
   ScrollView,
@@ -9,6 +9,12 @@ import {
   type TextInputProps,
   type ViewStyle,
 } from 'react-native'
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated'
 import { CaretDown, Check, MagnifyingGlass } from 'phosphor-react-native'
 import { useApp } from '@/state/app-provider'
 import { AppText, type TextSize } from './text'
@@ -20,13 +26,12 @@ export function labelStyle(size: TextSize = 'sm') {
 
 interface FieldShellProps {
   label?: string
-  help?: string
   error?: string
   children: ReactNode
   style?: StyleProp<ViewStyle>
 }
 
-export function FieldShell({ label, help, error, children, style }: FieldShellProps) {
+export function FieldShell({ label, error, children, style }: FieldShellProps) {
   const { theme } = useApp()
   return (
     <View style={[{ marginBottom: 12 }, style]}>
@@ -40,10 +45,6 @@ export function FieldShell({ label, help, error, children, style }: FieldShellPr
         <AppText size="sm" color={theme.colors.danger} style={{ marginTop: 4 }}>
           {error}
         </AppText>
-      ) : help ? (
-        <AppText size="sm" muted style={{ marginTop: 4 }}>
-          {help}
-        </AppText>
       ) : null}
     </View>
   )
@@ -51,42 +52,59 @@ export function FieldShell({ label, help, error, children, style }: FieldShellPr
 
 interface InputProps extends Omit<TextInputProps, 'style'> {
   label?: string
-  help?: string
   error?: string
   style?: StyleProp<ViewStyle>
   right?: ReactNode
 }
 
-export function Input({ label, help, error, style, right, ...rest }: InputProps) {
+export function Input({ label, error, style, right, onFocus, onBlur, ...rest }: InputProps) {
   const { theme, settings } = useApp()
   const [focused, setFocused] = useState(false)
   return (
-    <FieldShell label={label} help={help} error={error} style={style}>
+    <FieldShell label={label} error={error} style={style}>
       <View
         style={[
           styles.inputWrap,
           {
             backgroundColor: theme.colors.surface,
-            borderColor: error
-              ? theme.colors.danger
-              : focused
-                ? withAlpha(theme.colors.accent, 0.6)
-                : theme.colors.border,
             borderRadius: theme.radius.control,
             minHeight: theme.layout.controlH,
-            shadowColor: focused ? theme.colors.accent : 'transparent',
           },
+          focused
+            ? {
+                shadowColor: theme.colors.accent,
+                shadowOpacity: theme.mode === 'dark' ? 0.3 : 0.18,
+                shadowRadius: 8,
+                shadowOffset: { width: 0, height: 0 },
+                elevation: 1,
+              }
+            : null,
         ]}
       >
+        <View
+          pointerEvents="none"
+          style={[
+            StyleSheet.absoluteFill,
+            {
+              borderWidth: 1,
+              borderRadius: theme.radius.control,
+              borderColor: error
+                ? theme.colors.danger
+                : focused
+                  ? withAlpha(theme.colors.accent, 0.56)
+                  : theme.colors.border,
+            },
+          ]}
+        />
         <TextInput
           {...rest}
           onFocus={(event) => {
             setFocused(true)
-            rest.onFocus?.(event)
+            onFocus?.(event)
           }}
           onBlur={(event) => {
             setFocused(false)
-            rest.onBlur?.(event)
+            onBlur?.(event)
           }}
           placeholderTextColor={withAlpha(theme.colors.textMuted, 0.78)}
           style={{
@@ -122,7 +140,6 @@ export interface Option {
 
 interface SelectProps {
   label?: string
-  help?: string
   value: string
   options: Option[]
   onChange: (value: string) => void
@@ -134,7 +151,6 @@ interface SelectProps {
 
 export function Select({
   label,
-  help,
   value,
   options,
   onChange,
@@ -153,7 +169,7 @@ export function Select({
       )
     : options
   return (
-    <FieldShell label={label} help={help} style={style}>
+    <FieldShell label={label} style={style}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={label}
@@ -239,14 +255,28 @@ export function Select({
 
 interface ToggleProps {
   label?: string
-  description?: string
   checked: boolean
   onChange: (checked: boolean) => void
   disabled?: boolean
 }
 
-export function Toggle({ label, description, checked, onChange, disabled }: ToggleProps) {
+export function Toggle({ label, checked, onChange, disabled }: ToggleProps) {
   const { theme } = useApp()
+  const progress = useSharedValue(checked ? 1 : 0)
+  const reduce = theme.motion === 'reduced'
+  useEffect(() => {
+    progress.value = reduce
+      ? checked
+        ? 1
+        : 0
+      : withTiming(checked ? 1 : 0, {
+          duration: 180,
+          easing: Easing.bezier(0.22, 1, 0.36, 1),
+        })
+  }, [checked, progress, reduce])
+  const knob = useAnimatedStyle(() => ({
+    transform: [{ translateX: progress.value * 18 }],
+  }))
   return (
     <Pressable
       accessibilityRole="switch"
@@ -268,11 +298,6 @@ export function Toggle({ label, description, checked, onChange, disabled }: Togg
             {label}
           </AppText>
         ) : null}
-        {description ? (
-          <AppText size="sm" muted>
-            {description}
-          </AppText>
-        ) : null}
       </View>
       <View
         style={{
@@ -280,17 +305,19 @@ export function Toggle({ label, description, checked, onChange, disabled }: Togg
           height: 26,
           borderRadius: 999,
           padding: 3,
-          alignItems: checked ? 'flex-end' : 'flex-start',
           backgroundColor: checked ? theme.colors.accent : theme.colors.borderStrong,
         }}
       >
-        <View
-          style={{
-            width: 20,
-            height: 20,
-            borderRadius: 999,
-            backgroundColor: checked ? theme.colors.onAccent : theme.colors.surface,
-          }}
+        <Animated.View
+          style={[
+            {
+              width: 20,
+              height: 20,
+              borderRadius: 999,
+              backgroundColor: checked ? theme.colors.onAccent : theme.colors.surface,
+            },
+            knob,
+          ]}
         />
       </View>
     </Pressable>
@@ -306,37 +333,78 @@ interface SegmentedProps {
   label?: string
 }
 
+function SegmentOption({
+  option,
+  active,
+  onPress,
+}: {
+  option: { value: string; label: string }
+  active: boolean
+  onPress: () => void
+}) {
+  const { theme } = useApp()
+  const progress = useSharedValue(active ? 1 : 0)
+  const reduce = theme.motion === 'reduced'
+  useEffect(() => {
+    progress.value = active
+      ? reduce
+        ? 1
+        : withTiming(1, { duration: 200, easing: Easing.bezier(0.22, 1, 0.36, 1) })
+      : 0
+  }, [active, progress, reduce])
+  const pill = useAnimatedStyle(() => ({
+    opacity: progress.value,
+    transform: [{ scale: 0.92 + progress.value * 0.08 }],
+  }))
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ selected: active }}
+      onPress={onPress}
+      style={{
+        paddingHorizontal: 12,
+        paddingVertical: 7,
+        borderRadius: Math.max(6, theme.radius.control - 4),
+      }}
+    >
+      {active ? (
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            StyleSheet.absoluteFill,
+            {
+              borderRadius: Math.max(6, theme.radius.control - 4),
+              backgroundColor: theme.colors.surface,
+              shadowColor: '#000',
+              shadowOpacity: 0.06,
+              shadowRadius: 4,
+              shadowOffset: { width: 0, height: 1 },
+            },
+            pill,
+          ]}
+        />
+      ) : null}
+      <AppText
+        size="sm"
+        weight={active ? '600' : '500'}
+        color={active ? theme.colors.text : theme.colors.textMuted}
+      >
+        {option.label}
+      </AppText>
+    </Pressable>
+  )
+}
+
 export function SegmentedControl({ options, value, onChange, scroll = true, label }: SegmentedProps) {
   const { theme } = useApp()
-  const content = options.map((option) => {
-    const active = option.value === value
-    return (
-      <Pressable
-        key={option.value}
-        accessibilityRole="button"
-        accessibilityState={{ selected: active }}
-        onPress={() => onChange(option.value)}
-        style={{
-          paddingHorizontal: 12,
-          paddingVertical: 7,
-          borderRadius: Math.max(6, theme.radius.control - 4),
-          backgroundColor: active ? theme.colors.surface : 'transparent',
-          shadowColor: '#000',
-          shadowOpacity: active ? 0.06 : 0,
-          shadowRadius: 4,
-          shadowOffset: { width: 0, height: 1 },
-        }}
-      >
-        <AppText
-          size="sm"
-          weight={active ? '600' : '500'}
-          color={active ? theme.colors.text : theme.colors.textMuted}
-        >
-          {option.label}
-        </AppText>
-      </Pressable>
-    )
-  })
+  const content = options.map((option) => (
+    <SegmentOption
+      key={option.value}
+      option={option}
+      active={option.value === value}
+      onPress={() => onChange(option.value)}
+    />
+  ))
   return (
     <View
       accessibilityLabel={label}
@@ -387,7 +455,6 @@ const styles = StyleSheet.create({
   inputWrap: {
     flexDirection: 'row',
     alignItems: 'center',
-    borderWidth: 1,
   },
   select: {
     flexDirection: 'row',

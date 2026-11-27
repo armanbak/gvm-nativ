@@ -1,5 +1,11 @@
-import type { ReactNode } from 'react'
-import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native'
+import { useEffect, type ReactNode } from 'react'
+import { KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native'
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useApp } from '@/state/app-provider'
 import { AppText } from './text'
@@ -21,58 +27,100 @@ interface SheetProps {
 export function Sheet({ visible, onClose, title, description, children, height = 72, footer }: SheetProps) {
   const { theme } = useApp()
   const insets = useSafeAreaInsets()
+  // The scrim fades in place while only the sheet panel slides up. The Modal's
+  // own "slide" animation moved the dim layer with the sheet, which looked
+  // like the background itself was being dragged upwards.
+  const progress = useSharedValue(visible ? 1 : 0)
+  const reduce = theme.motion === 'reduced'
+
+  useEffect(() => {
+    progress.value = visible
+      ? reduce
+        ? 1
+        : withTiming(1, { duration: 220, easing: Easing.out(Easing.cubic) })
+      : reduce
+        ? 0
+        : withTiming(0, { duration: 180, easing: Easing.in(Easing.cubic) })
+  }, [visible, reduce, progress])
+
+  const scrimStyle = useAnimatedStyle(() => ({ opacity: progress.value }))
+  const sheetStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: (1 - progress.value) * 52 }],
+  }))
+
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose} statusBarTranslucent>
-      <View style={styles.fill}>
-        <Pressable style={[styles.scrim, { backgroundColor: theme.colors.scrim }]} onPress={onClose} />
-        <View
-          style={[
-            styles.sheet,
-            {
-              backgroundColor: theme.colors.surface,
-              borderColor: theme.colors.border,
-              maxHeight: `${height}%` as never,
-              paddingBottom: Math.max(insets.bottom, 14),
-              borderTopLeftRadius: theme.radius.card + 6,
-              borderTopRightRadius: theme.radius.card + 6,
-            },
-          ]}
-        >
-          <View style={styles.grabberWrap}>
-            <View style={[styles.grabber, { backgroundColor: theme.colors.borderStrong }]} />
-          </View>
-          {title ? (
-            <View style={styles.head}>
-              <View style={{ flex: 1, minWidth: 0 }}>
-                <AppText size="lg" weight="700">
-                  {title}
-                </AppText>
-                {description ? (
-                  <AppText size="sm" muted style={{ marginTop: 2 }}>
-                    {description}
-                  </AppText>
-                ) : null}
-              </View>
-              <IconButton
-                icon={<X size={20} color={theme.colors.textMuted} />}
-                accessibilityLabel="Close"
-                onPress={onClose}
-              />
-            </View>
-          ) : null}
-          <ScrollView
-            style={{ flexGrow: 0 }}
-            contentContainerStyle={{ paddingHorizontal: 18, paddingTop: title ? 4 : 18, paddingBottom: 12 }}
-            keyboardShouldPersistTaps="handled"
-            showsVerticalScrollIndicator={false}
+    <Modal
+      visible={visible}
+      transparent
+      animationType="fade"
+      onRequestClose={onClose}
+      statusBarTranslucent
+      supportedOrientations={[
+        'portrait',
+        'portrait-upside-down',
+        'landscape',
+        'landscape-left',
+        'landscape-right',
+      ]}
+    >
+      <KeyboardAvoidingView behavior="padding" style={styles.fill}>
+        <View style={styles.fill}>
+          <Animated.View
+            style={[styles.scrim, { backgroundColor: theme.colors.scrim }, scrimStyle]}
           >
-            {children}
-          </ScrollView>
-          {footer ? (
-            <View style={[styles.footer, { borderTopColor: theme.colors.border }]}>{footer}</View>
-          ) : null}
+            <Pressable style={styles.fill} onPress={onClose} accessibilityLabel="Close sheet" />
+          </Animated.View>
+          <Animated.View
+            style={[
+              styles.sheet,
+              {
+                backgroundColor: theme.colors.surface,
+                borderColor: theme.colors.border,
+                maxHeight: `${height}%` as never,
+                paddingBottom: Math.max(insets.bottom, 14),
+                borderTopLeftRadius: theme.radius.card + 6,
+                borderTopRightRadius: theme.radius.card + 6,
+              },
+              sheetStyle,
+            ]}
+          >
+            <View style={styles.grabberWrap}>
+              <View style={[styles.grabber, { backgroundColor: theme.colors.borderStrong }]} />
+            </View>
+            {title ? (
+              <View style={styles.head}>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <AppText size="lg" weight="700">
+                    {title}
+                  </AppText>
+                  {description ? (
+                    <AppText size="sm" muted style={{ marginTop: 2 }}>
+                      {description}
+                    </AppText>
+                  ) : null}
+                </View>
+                <IconButton
+                  icon={<X size={20} color={theme.colors.textMuted} />}
+                  accessibilityLabel="Close"
+                  onPress={onClose}
+                />
+              </View>
+            ) : null}
+            <ScrollView
+              style={{ flexGrow: 0, flexShrink: 1 }}
+              contentContainerStyle={{ paddingHorizontal: 18, paddingTop: title ? 4 : 18, paddingBottom: 12 }}
+              keyboardShouldPersistTaps="always"
+              keyboardDismissMode="none"
+              showsVerticalScrollIndicator={false}
+            >
+              {children}
+            </ScrollView>
+            {footer ? (
+              <View style={[styles.footer, { borderTopColor: theme.colors.border }]}>{footer}</View>
+            ) : null}
+          </Animated.View>
         </View>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   )
 }
@@ -90,7 +138,20 @@ interface DialogProps {
 export function Dialog({ visible, onClose, title, description, children, footer }: DialogProps) {
   const { theme } = useApp()
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
+    <Modal
+      visible={visible}
+      transparent
+      animationType="fade"
+      onRequestClose={onClose}
+      statusBarTranslucent
+      supportedOrientations={[
+        'portrait',
+        'portrait-upside-down',
+        'landscape',
+        'landscape-left',
+        'landscape-right',
+      ]}
+    >
       <View style={[styles.fill, styles.dialogFill]}>
         <Pressable style={[styles.scrim, { backgroundColor: theme.colors.scrim }]} onPress={onClose} />
         <View

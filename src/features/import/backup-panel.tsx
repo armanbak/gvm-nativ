@@ -140,9 +140,6 @@ export function BackupPanel() {
           icon={<FileArrowUp size={18} weight="bold" />}
           onPress={() => void pickFile()}
         />
-        <AppText size="sm" muted center>
-          or paste it below
-        </AppText>
         {fileName ? (
           <AppText size="sm" weight="600" center>
             {fileName}
@@ -172,9 +169,9 @@ export function BackupPanel() {
           label="How to apply the backup"
         />
         <AppText size="sm" muted>
-          {mode === 'merge'
-            ? 'Keeps everything you have. The file is shown next to your library so you can decide word by word.'
-            : 'Deletes every word, section and category first, then restores the file exactly.'}
+          {mode === 'replace'
+            ? 'Deletes every word, section and category first.'
+            : null}
         </AppText>
       </View>
 

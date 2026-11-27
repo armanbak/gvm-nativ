@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="focus_lock_service_label">Wortschatz Focus Lock</string>
+  <string name="focus_lock_service_description">Keeps Wortschatz and the apps you allow reachable until a focus timer ends. It only reads which app is in the foreground; it never reads screen content.</string>
+</resources>

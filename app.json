@@ -9,14 +9,13 @@
     "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.wortschatz.app",
-      "icon": "./assets/expo.icon"
+      "bundleIdentifier": "com.wortschatz.app"
     },
     "android": {
       "package": "com.wortschatz.app",
       "versionCode": 1,
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#5563c1",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
         "backgroundImage": "./assets/images/android-icon-background.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
@@ -38,7 +37,11 @@
         {
           "backgroundColor": "#f5f2ec",
           "image": "./assets/images/splash-icon.png",
-          "imageWidth": 76
+          "imageWidth": 160,
+          "dark": {
+            "backgroundColor": "#121419",
+            "image": "./assets/images/splash-icon.png"
+          }
         }
       ],
       [
@@ -66,6 +69,12 @@
         {
           "photosPermission": "Wortschatz needs access to your photos to attach images.",
           "cameraPermission": "Wortschatz needs camera access to take photos."
+        }
+      ],
+      [
+        "expo-navigation-bar",
+        {
+          "enforceContrast": true
         }
       ],
       "expo-asset"

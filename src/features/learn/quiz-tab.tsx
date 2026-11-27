@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ActivityIndicator, Pressable, View } from 'react-native'
-import { ArrowRight, CheckCircle, List, Play, WarningCircle, XCircle } from 'phosphor-react-native'
+import { ArrowRight, CheckCircle, List, Play, XCircle } from 'phosphor-react-native'
 import {
   buildArticleQuestions,
   buildVerbPrepQuestions,
@@ -241,9 +241,6 @@ export function QuizTab({
         <AppText size="md" weight="700" center>
           Nothing to quiz on yet
         </AppText>
-        <AppText size="sm" muted center>
-          Add words to your library first, then come back to test yourself.
-        </AppText>
       </Card>
     )
   }
@@ -339,15 +336,6 @@ export function QuizTab({
           icon={<ArrowRight size={17} color={theme.colors.onAccent} />}
           onPress={next}
         />
-      ) : null}
-
-      {questions.length < 4 ? (
-        <View style={{ flexDirection: 'row', gap: 7, alignItems: 'flex-start' }}>
-          <WarningCircle size={16} color={theme.colors.textMuted} style={{ marginTop: 2 }} />
-          <AppText size="sm" muted style={{ flex: 1 }}>
-            This round is short because only {questions.length} of your words fit this mode.
-          </AppText>
-        </View>
       ) : null}
     </View>
   )

@@ -18,9 +18,8 @@ import {
 } from '@wortschatz/shared'
 import { useApp } from '@/state/app-provider'
 import { Section } from '@/components/ui/layout'
-import { AppText } from '@/components/ui/text'
 import { Button } from '@/components/ui/button'
-import { OptionRow, Stepper, ToggleRow, SectionHint } from './controls'
+import { OptionRow, Stepper, ToggleRow } from './controls'
 
 const PLAYER_THEME_LABELS: Record<PlayerTheme, string> = {
   app: 'Match app',
@@ -61,7 +60,7 @@ export function PlayerSection() {
           onChange={(value) => updateSettings({ playerSpeed: Number(value) as PlayerSpeed })}
         />
         <OptionRow
-          label="Video quality"
+          label="Streaming quality"
           options={[
             { value: 'auto', label: 'Auto' },
             { value: 'hd1080', label: '1080p' },
@@ -84,7 +83,6 @@ export function PlayerSection() {
             updateSettings({ playerSeekSeconds: Number(value) as PlayerSeekSeconds })
           }
         />
-        <SectionHint text="Speed and quality changes inside the player last for this session; these are the values a new session starts with." />
         <ToggleRow
           label="Autoplay the next video in the queue"
           checked={settings.playerAutoplayNext}
@@ -140,7 +138,6 @@ export function PlayerSection() {
         />
         <OptionRow
           label="Word tap"
-          help="What a tap on a subtitle word does."
           options={[
             { value: 'persian', label: 'Persian + queue' },
             { value: 'persian_only', label: 'Persian only' },
@@ -156,13 +153,6 @@ export function PlayerSection() {
           label="Use one position for every video"
           checked={settings.playerUseGlobalLayout}
           onChange={(playerUseGlobalLayout) => updateSettings({ playerUseGlobalLayout })}
-        />
-        <SectionHint
-          text={
-            settings.playerUseGlobalLayout
-              ? 'All videos use this position. Dragging inside a video still updates it for that session.'
-              : 'Each video remembers its own position. This is the starting point for new videos.'
-          }
         />
         <Stepper
           label="Horizontal"
@@ -201,7 +191,6 @@ export function PlayerSection() {
       <Section title="Word lookup" actions={null}>
         <OptionRow
           label="Bubble translation model"
-          help="The instant Persian bubble and its background prefetch use this model."
           options={MODEL_OPTIONS}
           value={settings.bubbleModel}
           onChange={(bubbleModel) => updateSettings({ bubbleModel })}
@@ -212,13 +201,6 @@ export function PlayerSection() {
           checked={settings.prefetchPersian}
           onChange={(prefetchPersian) => updateSettings({ prefetchPersian })}
         />
-        <SectionHint text="Warms upcoming subtitle words so instant taps open from cache. Only runs for the instant Persian tap modes." />
-        {settings.subtitleTap === 'queue' && settings.prefetchPersian ? (
-          <AppText size="xs" color={undefined} style={{ marginBottom: 8 }}>
-            Queue only never asks for instant Persian, so playback prefetch is inactive until you
-            pick one.
-          </AppText>
-        ) : null}
         {settings.prefetchPersian ? (
           <>
             <OptionRow

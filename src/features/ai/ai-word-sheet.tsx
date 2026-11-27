@@ -1,8 +1,16 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ActivityIndicator, Pressable, ScrollView, View } from 'react-native'
-import { Sparkle, Trash, WarningCircle } from 'phosphor-react-native'
+import { ActivityIndicator, Pressable, View } from 'react-native'
+import {
+  CaretDown,
+  CaretRight,
+  CheckCircle,
+  Sparkle,
+  WarningCircle,
+  X,
+} from 'phosphor-react-native'
 import type { AiWord, Category, Section, Word, WordType } from '@wortschatz/shared'
 import {
+  GEMINI_MODELS,
   WORD_TYPES,
   WORD_TYPE_LABELS,
   aiWordToWord,
@@ -10,11 +18,14 @@ import {
 } from '@wortschatz/shared'
 import { useApp } from '@/state/app-provider'
 import { AppText } from '@/components/ui/text'
-import { Button } from '@/components/ui/button'
-import { Input, Select } from '@/components/ui/field'
+import { IconButton, Button } from '@/components/ui/button'
+import { Input, Select, TextArea } from '@/components/ui/field'
 import { Sheet } from '@/components/ui/overlay'
 import { aiRequest, describeApiError } from '@/lib/api'
 import { createWord, listLemmas } from '@/lib/words'
+import { aiMeanings, displayLemma, MeaningsList } from '@/features/words/word-content'
+import { rgba } from '@/theme/tokens'
+import { contextMeaningFor } from './context-meaning'
 
 export type AiWordTask =
   | 'generate'
@@ -59,42 +70,160 @@ function splitWords(text: string): string[] {
   return out
 }
 
-function AiPreview({ word }: { word: AiWord }) {
+function AiResult({
+  word,
+  sentence,
+  showPersian,
+  onRemove,
+}: {
+  word: AiWord
+  sentence: string
+  showPersian: boolean
+  onRemove?: () => void
+}) {
   const { theme } = useApp()
-  const main = word.meanings.find((meaning) => meaning.isMain) ?? word.meanings[0]
+  const [generalOpen, setGeneralOpen] = useState(true)
+  const contextMeaning = contextMeaningFor(word)
+  const article = word.type === 'noun' ? word.details.article : null
+  const articleColor =
+    article === 'der'
+      ? theme.colors.der
+      : article === 'die'
+        ? theme.colors.die
+        : article === 'das'
+          ? theme.colors.das
+          : theme.colors.text
+
   return (
     <View
       style={{
-        borderRadius: theme.radius.control,
+        borderRadius: theme.radius.card,
         borderWidth: 1,
         borderColor: theme.colors.border,
-        backgroundColor: theme.colors.surface2,
-        padding: 10,
-        gap: 3,
+        backgroundColor: theme.colors.surface,
+        padding: 12,
+        gap: 8,
       }}
     >
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-        <AppText size="md" weight="600" style={{ flex: 1 }}>
-          {word.lemma}
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
+        {article ? (
+          <AppText size="lg" weight="700" color={articleColor}>
+            {article}
+          </AppText>
+        ) : null}
+        <AppText size="lg" weight="700" style={{ flex: 1, minWidth: 0 }}>
+          {displayLemma(word.lemma, word.type)}
         </AppText>
-        <AppText size="xs" weight="600" muted>
-          {WORD_TYPE_LABELS[word.type]}
-          {word.cefrLevel ? ` · ${word.cefrLevel}` : ''}
-        </AppText>
+        {onRemove ? (
+          <IconButton
+            icon={<X size={17} color={theme.colors.textMuted} />}
+            accessibilityLabel={`Remove ${word.lemma}`}
+            size={32}
+            onPress={onRemove}
+          />
+        ) : null}
       </View>
-      <AppText size="sm" muted numberOfLines={2}>
-        {main?.germanExplanation}
-      </AppText>
-      {main?.persian ? (
-        <AppText size="sm" style={{ writingDirection: 'rtl', textAlign: 'right' }}>
-          {main.persian}
-        </AppText>
+
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
+        <View
+          style={{
+            paddingHorizontal: 8,
+            paddingVertical: 2,
+            borderRadius: 999,
+            backgroundColor: theme.colors.surface2,
+          }}
+        >
+          <AppText size="xs" weight="600" muted>
+            {WORD_TYPE_LABELS[word.type]}
+          </AppText>
+        </View>
+        {word.cefrLevel ? (
+          <AppText size="xs" weight="700" muted style={{ letterSpacing: 0.5 }}>
+            {word.cefrLevel}
+          </AppText>
+        ) : null}
+        {word.needsReview ? (
+          <CheckCircle size={15} color={theme.colors.warningStrong} weight="bold" />
+        ) : null}
+      </View>
+
+      {contextMeaning ? (
+        <View
+          style={{
+            borderRadius: theme.radius.control,
+            borderWidth: 1,
+            borderColor: rgba(theme.colors.accent, 0.35),
+            backgroundColor: theme.colors.accentSoft,
+            paddingHorizontal: 10,
+            paddingVertical: 8,
+            gap: 4,
+          }}
+        >
+          <AppText size="xs" weight="700" muted style={{ letterSpacing: 0.7, textTransform: 'uppercase' }}>
+            In this sentence
+          </AppText>
+          {sentence ? (
+            <AppText size="sm" muted style={{ fontStyle: 'italic' }}>
+              “{sentence}”
+            </AppText>
+          ) : null}
+          <AppText
+            size="base"
+            weight="600"
+            style={{ writingDirection: 'rtl', textAlign: 'right' }}
+          >
+            {contextMeaning}
+          </AppText>
+          {word.contextNote ? (
+            <AppText
+              size="sm"
+              muted
+              style={{ writingDirection: 'rtl', textAlign: 'right' }}
+            >
+              {word.contextNote}
+            </AppText>
+          ) : null}
+        </View>
       ) : null}
-      {word.needsReview ? (
-        <View style={{ flexDirection: 'row', gap: 5, alignItems: 'flex-start' }}>
-          <WarningCircle size={14} color={theme.colors.warningStrong} style={{ marginTop: 3 }} />
-          <AppText size="xs" color={theme.colors.warningStrong} style={{ flex: 1 }}>
-            {word.reviewNote ?? 'The model flagged this entry for review.'}
+
+      <View>
+        {contextMeaning ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`${generalOpen ? 'Hide' : 'Show'} general meanings of ${word.lemma}`}
+            onPress={() => setGeneralOpen((open) => !open)}
+            style={{ flexDirection: 'row', alignItems: 'center', gap: 4, paddingVertical: 4 }}
+          >
+            {generalOpen ? (
+              <CaretDown size={14} color={theme.colors.textMuted} />
+            ) : (
+              <CaretRight size={14} color={theme.colors.textMuted} />
+            )}
+            <AppText size="xs" weight="700" muted style={{ letterSpacing: 0.7, textTransform: 'uppercase' }}>
+              General meanings
+            </AppText>
+          </Pressable>
+        ) : null}
+        {!contextMeaning || generalOpen ? (
+          <MeaningsList meanings={aiMeanings(word)} showPersian={showPersian} />
+        ) : null}
+      </View>
+
+      {word.needsReview && word.reviewNote ? (
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'flex-start',
+            gap: 7,
+            borderRadius: theme.radius.control,
+            backgroundColor: theme.colors.warningSoft,
+            paddingHorizontal: 9,
+            paddingVertical: 7,
+          }}
+        >
+          <WarningCircle size={15} color={theme.colors.warningStrong} style={{ marginTop: 2 }} />
+          <AppText size="sm" color={theme.colors.warningStrong} style={{ flex: 1 }}>
+            {word.reviewNote}
           </AppText>
         </View>
       ) : null}
@@ -121,6 +250,7 @@ export function AiWordSheet({
   const { theme, profile, settings } = useApp()
   const [text, setText] = useState(initial)
   const [type, setType] = useState<WordType>(initialType)
+  const [model, setModel] = useState(settings.defaultModel)
   const [busy, setBusy] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -132,12 +262,13 @@ export function AiWordSheet({
     const timer = setTimeout(() => {
       setText(initial)
       setType(initialType)
+      setModel(settings.defaultModel)
       setResults([])
       setError(null)
       setSkipped([])
     }, 0)
     return () => clearTimeout(timer)
-  }, [visible, initial, initialType])
+  }, [visible, initial, initialType, settings.defaultModel])
 
   const words = useMemo(
     () => (task === 'generate' ? splitWords(text) : []),
@@ -153,7 +284,7 @@ export function AiWordSheet({
     try {
       const body: Record<string, unknown> = {
         task,
-        model: settings.defaultModel,
+        model,
       }
       if (task === 'generate') {
         body.words = words
@@ -232,14 +363,7 @@ export function AiWordSheet({
             ? 'Add with AI'
             : 'Generate with AI'
       }
-      description={
-        task === 'meaning_for_selection'
-          ? 'The sentence around the word is sent with it, so the entry matches how it is used here.'
-          : mode === 'save'
-            ? 'Type words separated by commas or new lines. The server fills every entry.'
-            : 'The answer fills the editor; nothing is saved until you press Save.'
-      }
-      height={88}
+      height={92}
       footer={
         results.length ? (
           <View style={{ gap: 8 }}>
@@ -248,28 +372,40 @@ export function AiWordSheet({
                 Skipped: {skipped.join(', ')}
               </AppText>
             ) : null}
-            {mode === 'save' ? (
+            <View style={{ flexDirection: 'row', gap: 8 }}>
               <Button
-                title={saving ? 'Saving…' : `Save ${results.length} ${results.length === 1 ? 'word' : 'words'}`}
-                variant="primary"
-                full
-                loading={saving}
-                onPress={() => void save()}
+                title="Cancel"
+                variant="outline"
+                onPress={onClose}
+                style={{ flex: 1 }}
               />
-            ) : (
-              <Button
-                title="Use the first entry"
-                variant="primary"
-                full
-                onPress={() => {
-                  const first = results[0]
-                  if (first) {
-                    onFill?.(aiWordToWord(first))
-                    onClose()
+              {mode === 'save' ? (
+                <Button
+                  title={
+                    saving
+                      ? 'Saving…'
+                      : `Save ${results.length} ${results.length === 1 ? 'word' : 'words'}`
                   }
-                }}
-              />
-            )}
+                  variant="primary"
+                  loading={saving}
+                  onPress={() => void save()}
+                  style={{ flex: 1 }}
+                />
+              ) : (
+                <Button
+                  title="Use first entry"
+                  variant="primary"
+                  onPress={() => {
+                    const first = results[0]
+                    if (first) {
+                      onFill?.(aiWordToWord(first))
+                      onClose()
+                    }
+                  }}
+                  style={{ flex: 1 }}
+                />
+              )}
+            </View>
           </View>
         ) : undefined
       }
@@ -294,21 +430,20 @@ export function AiWordSheet({
           </View>
         ) : null}
         {task === 'generate' ? (
-          <Input
-            label="Words"
+          <TextArea
+            label="German words or phrases"
             value={text}
             onChangeText={setText}
-            placeholder="Bahnhof, erledigen, aufgeben"
+            placeholder={'Bahnhof\nübermorgen, sich beeilen'}
             autoCapitalize="none"
-            multiline
-            numberOfLines={3}
+            minHeight={96}
           />
         ) : (
           <Input
-            label="Word"
+            label={task === 'meaning_for_selection' ? 'Selected text' : 'Word'}
             value={text}
             onChangeText={setText}
-            placeholder="Word"
+            placeholder={task === 'meaning_for_selection' ? 'Selected text' : 'Word'}
             autoCapitalize="none"
           />
         )}
@@ -320,6 +455,12 @@ export function AiWordSheet({
             onChange={(value) => setType(value as WordType)}
           />
         ) : null}
+        <Select
+          label="Model"
+          value={model}
+          options={GEMINI_MODELS.map((entry) => ({ value: entry.id, label: entry.label }))}
+          onChange={setModel}
+        />
 
         <Button
           title={
@@ -346,27 +487,18 @@ export function AiWordSheet({
         ) : null}
 
         {results.length > 0 ? (
-          <View style={{ gap: 8 }}>
-            <AppText size="xs" weight="700" muted style={{ letterSpacing: 0.7, textTransform: 'uppercase' }}>
-              Results
-            </AppText>
-            <ScrollView style={{ maxHeight: 320 }} contentContainerStyle={{ gap: 8 }}>
-              {results.map((word, index) => (
-                <View key={`${word.lemma}-${index}`} style={{ flexDirection: 'row', gap: 6 }}>
-                  <View style={{ flex: 1 }}>
-                    <AiPreview word={word} />
-                  </View>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`Remove ${word.lemma}`}
-                    onPress={() => removeResult(index)}
-                    style={{ paddingTop: 12 }}
-                  >
-                    <Trash size={17} color={theme.colors.textMuted} />
-                  </Pressable>
-                </View>
-              ))}
-            </ScrollView>
+          <View style={{ gap: 10, marginTop: 2 }}>
+            {results.map((word, index) => (
+              <AiResult
+                key={`${word.lemma}-${index}`}
+                word={word}
+                sentence={
+                  task === 'meaning_for_selection' ? (context ?? '') : (contexts[index] ?? '')
+                }
+                showPersian
+                onRemove={() => removeResult(index)}
+              />
+            ))}
           </View>
         ) : null}
       </View>

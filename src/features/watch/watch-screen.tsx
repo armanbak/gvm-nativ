@@ -13,6 +13,7 @@ import { useRefreshAfterSync } from '@/state/use-refresh-after-sync'
 import { Page, PageHeader } from '@/components/ui/layout'
 import { AppText } from '@/components/ui/text'
 import { SegmentedControl } from '@/components/ui/field'
+import type { VideoDownload } from '@/lib/downloads'
 import {
   clearWatchHistory,
   deleteWatchHistory,
@@ -31,6 +32,7 @@ import {
   readWatchHomeCache,
   thumbnailFor,
   writeWatchHomeCache,
+  formatSeconds,
 } from './helpers'
 import { WatchHomeView } from './home-view'
 import { WatchSearchView } from './search-view'
@@ -40,6 +42,7 @@ import { WatchChannelView } from './channel-view'
 import { WatchPlaylistsView } from './playlists-view'
 import { WatchPlaylistView } from './playlist-view'
 import { WatchLibraryView } from './library-view'
+import { WatchDownloadsView } from './downloads-view'
 import { WatchPlayerView, type PlayerTarget } from './player-view'
 
 type WatchView =
@@ -51,6 +54,7 @@ type WatchView =
   | 'playlists'
   | 'playlist'
   | 'library'
+  | 'downloads'
   | 'player'
 
 const NAV_ITEMS: { value: WatchView; label: string }[] = [
@@ -60,6 +64,7 @@ const NAV_ITEMS: { value: WatchView; label: string }[] = [
   { value: 'channels', label: 'Channels' },
   { value: 'playlists', label: 'Playlists' },
   { value: 'library', label: 'Library' },
+  { value: 'downloads', label: 'Downloads' },
   { value: 'player', label: 'Player' },
 ]
 
@@ -87,13 +92,15 @@ function minimalVideo(videoId: string, title: string): YoutubeVideoSummary {
 
 /** Learn from videos: YouTube captions, local files and pasted subtitle tracks. */
 export function WatchScreen() {
-  const { profile, settings, updateSettings } = useApp()
+  const { profile, settings, theme, updateSettings } = useApp()
   const [view, setView] = useState<WatchView>('home')
   const [searchQuery, setSearchQuery] = useState('')
   const [channelId, setChannelId] = useState<string | null>(null)
   const [playlistId, setPlaylistId] = useState<string | null>(null)
   const [playerTarget, setPlayerTarget] = useState<PlayerTarget | null>(null)
   const [playerNonce, setPlayerNonce] = useState(0)
+  /** The tab view that opened the player, so Back returns there. */
+  const [playerReturn, setPlayerReturn] = useState<WatchView>('home')
 
   const [home, setHome] = useState<YoutubeHome | null>(null)
   const [homeError, setHomeError] = useState(false)
@@ -255,11 +262,15 @@ export function WatchScreen() {
     return () => clearTimeout(timer)
   }, [home, homeError, refreshHome])
 
-  const openPlayer = useCallback((target: PlayerTarget) => {
-    setPlayerTarget(target)
-    setPlayerNonce((value) => value + 1)
-    setView('player')
-  }, [])
+  const openPlayer = useCallback(
+    (target: PlayerTarget) => {
+      setPlayerReturn(view === 'player' ? 'home' : view)
+      setPlayerTarget(target)
+      setPlayerNonce((value) => value + 1)
+      setView('player')
+    },
+    [view],
+  )
 
   const openSearch = useCallback((query?: string) => {
     if (query !== undefined) setSearchQuery(query)
@@ -313,6 +324,35 @@ export function WatchScreen() {
       })
     },
     [library, openPlayer],
+  )
+
+  const handlePlayDownload = useCallback(
+    (download: VideoDownload) => {
+      const youtube =
+        download.kind === 'youtube' && !download.videoId.startsWith('local:')
+      openPlayer({
+        video: {
+          videoId: download.videoId,
+          title: download.title,
+          channelId: download.channelId,
+          channelTitle: download.channelTitle || (youtube ? 'YouTube' : 'Your file'),
+          channelAvatarUrl: null,
+          thumbnailUrl:
+            download.thumbnailUrl ||
+            (youtube ? thumbnailFor(download.videoId) : ''),
+          durationText: download.durationSeconds
+            ? formatSeconds(download.durationSeconds)
+            : null,
+          durationSeconds: download.durationSeconds,
+          viewCountText: null,
+          publishedText: null,
+          publishedAt: null,
+        },
+        resumeSeconds: download.positionSeconds,
+        download,
+      })
+    },
+    [openPlayer],
   )
 
   const handleRemoveHistory = useCallback(
@@ -419,12 +459,27 @@ export function WatchScreen() {
     ? playlists.find((playlist) => playlist.playlistId === playlistId) ?? null
     : null
 
+  // The player owns the window: its fixed stage must not sit inside Page's
+  // scroll view, and fullscreen moves that same stage over the whole screen.
+  if (view === 'player') {
+    return (
+      <WatchPlayerView
+        key={playerNonce}
+        target={playerTarget}
+        library={library}
+        onBack={() => setView(playerReturn)}
+        onOpenChannel={openChannel}
+        onOpenPlaylist={openPlaylist}
+        onOpenLibrary={() => setView('library')}
+        onOpenSearch={() => openSearch()}
+        onHistoryChanged={handleHistoryChanged}
+      />
+    )
+  }
+
   return (
     <Page>
-      <PageHeader
-        title="Watch"
-        description="Learn German with videos and interactive subtitles."
-      />
+      <PageHeader title="Watch" />
 
       <View style={{ marginBottom: 14 }}>
         <SegmentedControl
@@ -441,7 +496,7 @@ export function WatchScreen() {
         <View
           style={{
             borderRadius: 12,
-            backgroundColor: '#8882',
+            backgroundColor: theme.colors.surface2,
             paddingHorizontal: 12,
             paddingVertical: 8,
             marginBottom: 12,
@@ -571,17 +626,16 @@ export function WatchScreen() {
         />
       ) : null}
 
-      {view === 'player' ? (
-        <WatchPlayerView
-          key={playerNonce}
-          target={playerTarget}
-          library={library}
-          onBack={() => setView('home')}
-          onOpenChannel={openChannel}
-          onOpenPlaylist={openPlaylist}
-          onOpenLibrary={() => setView('library')}
-          onOpenSearch={() => openSearch()}
-          onHistoryChanged={handleHistoryChanged}
+      {view === 'downloads' ? (
+        <WatchDownloadsView
+          profileId={profile?.id ?? null}
+          onPlay={handlePlayDownload}
+          onOpenPlayer={() => {
+            setPlayerReturn('downloads')
+            setPlayerTarget(null)
+            setPlayerNonce((value) => value + 1)
+            setView('player')
+          }}
         />
       ) : null}
     </Page>

@@ -7,6 +7,7 @@ import {
   View,
 } from 'react-native'
 import { router, useFocusEffect } from 'expo-router'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import * as Clipboard from 'expo-clipboard'
 import {
   ArrowsLeftRight,
@@ -15,14 +16,11 @@ import {
   ClipboardText,
   Copy,
   Funnel,
-  GearSix,
   ListPlus,
   MagnifyingGlass,
   PencilSimple,
-  Plus,
   PlusCircle,
   Sparkle,
-  SquaresFour,
   Star,
   Trash,
   TrashSimple,
@@ -65,7 +63,9 @@ import {
   type DuplicateGroup,
 } from '@/lib/words'
 import { cachedScope, loadScope, saveScope, type BrowsedScope } from '@/lib/scope'
+import { tabBarHeight } from '@/theme/chrome'
 import { FilterSheet } from './filter-sheet'
+import { LibraryFab } from './library-fab'
 import { useWordPages } from './use-word-pages'
 
 const SORT_OPTIONS = [
@@ -249,6 +249,7 @@ function ScopeRail({
 
 export function LibraryScreen() {
   const { profile, settings, theme, dataVersion } = useApp()
+  const insets = useSafeAreaInsets()
   const [categories, setCategories] = useState<Category[]>([])
   const [sections, setSections] = useState<Section[]>([])
   const [scope, setScope] = useState<BrowsedScope>(() =>
@@ -260,7 +261,6 @@ export function LibraryScreen() {
   const [selectMode, setSelectMode] = useState(false)
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())
   const [status, setStatus] = useState<string | null>(null)
-  const [fabOpen, setFabOpen] = useState(false)
   const [aiOpen, setAiOpen] = useState(false)
   const [aiFill, setAiFill] = useState<{ task: 'regenerate' | 'derive_noun_from_verb' | 'derive_verb_from_noun'; word: StoredWord } | null>(null)
   const [menuWord, setMenuWord] = useState<StoredWord | null>(null)
@@ -493,14 +493,6 @@ export function LibraryScreen() {
     }
   }
 
-  const category = scope.scope === 'category' ? categories.find((entry) => entry.id === scope.id) : undefined
-  const section = scope.scope === 'section' ? sections.find((entry) => entry.id === scope.id) : undefined
-  const parent = section ? categories.find((entry) => entry.id === section.categoryId) : undefined
-  const description = section
-    ? `Every word in ${section.name}${parent ? ` · ${parent.name}` : ''}.`
-    : category
-      ? `All words filed under ${category.name}.`
-      : 'Your German vocabulary, organised your way.'
   const filtered = activeFilterCount(filters) > 0
 
   function handleCardAction(action: WordCardAction, word: StoredWord) {
@@ -561,10 +553,13 @@ export function LibraryScreen() {
 
   return (
     <View style={{ flex: 1 }}>
-      <Page contentStyle={{ paddingBottom: selectMode ? 190 : 110 }}>
+      <Page
+        contentStyle={
+          selectMode ? { paddingBottom: tabBarHeight(insets.bottom) + 104 } : undefined
+        }
+      >
         <PageHeader
           title="Library"
-          description={description}
           actions={
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
               {settings.showDuplicates ? (
@@ -576,11 +571,6 @@ export function LibraryScreen() {
                   onPress={() => void openDuplicates()}
                 />
               ) : null}
-              <IconButton
-                icon={<GearSix size={21} color={theme.colors.text} />}
-                accessibilityLabel="Settings"
-                onPress={() => router.push('/settings')}
-              />
             </View>
           }
         />
@@ -651,11 +641,6 @@ export function LibraryScreen() {
             <AppText size="md" weight="600" center>
               {filtered ? 'No words match these filters' : 'Nothing here yet'}
             </AppText>
-            <AppText size="sm" muted center>
-              {filtered
-                ? 'Clear the filters to see the whole library.'
-                : 'Use the + button to add your first word, with AI or by hand.'}
-            </AppText>
             {filtered ? (
               <Button
                 title="Clear filters"
@@ -705,29 +690,11 @@ export function LibraryScreen() {
       </Page>
 
       {!selectMode ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Add words or select"
-          onPress={() => setFabOpen(true)}
-          style={{
-            position: 'absolute',
-            right: 16,
-            bottom: 96,
-            width: 56,
-            height: 56,
-            borderRadius: 999,
-            backgroundColor: theme.colors.accent,
-            alignItems: 'center',
-            justifyContent: 'center',
-            shadowColor: '#000',
-            shadowOpacity: 0.25,
-            shadowRadius: 10,
-            shadowOffset: { width: 0, height: 4 },
-            elevation: 5,
-          }}
-        >
-          <Plus size={26} color={theme.colors.onAccent} weight="bold" />
-        </Pressable>
+        <LibraryFab
+          hasWords={pages.words.length > 0}
+          onAddAi={() => setAiOpen(true)}
+          onSelect={() => setSelectMode(true)}
+        />
       ) : null}
 
       {selectMode ? (
@@ -736,7 +703,7 @@ export function LibraryScreen() {
             position: 'absolute',
             left: 10,
             right: 10,
-            bottom: 90,
+            bottom: tabBarHeight(insets.bottom) + 8,
             borderRadius: theme.radius.card,
             borderWidth: 1,
             borderColor: theme.colors.border,
@@ -821,37 +788,6 @@ export function LibraryScreen() {
         onChange={setFilters}
         onClear={() => setFilters({ ...EMPTY_FILTERS, q: filters.q })}
       />
-
-      <Sheet visible={fabOpen} onClose={() => setFabOpen(false)} title="Add words" height={42}>
-        <View style={{ gap: 6 }}>
-          <MenuRow
-            icon={<Plus size={20} color={theme.colors.text} />}
-            label="Add manually"
-            onPress={() => {
-              setFabOpen(false)
-              router.push('/words/new')
-            }}
-          />
-          <MenuRow
-            icon={<Sparkle size={20} weight="bold" color={theme.colors.text} />}
-            label="Add with AI"
-            onPress={() => {
-              setFabOpen(false)
-              setAiOpen(true)
-            }}
-          />
-          {pages.words.length > 0 ? (
-            <MenuRow
-              icon={<SquaresFour size={20} color={theme.colors.text} />}
-              label="Select words"
-              onPress={() => {
-                setFabOpen(false)
-                setSelectMode(true)
-              }}
-            />
-          ) : null}
-        </View>
-      </Sheet>
 
       <AiWordSheet
         visible={aiOpen}
@@ -985,11 +921,7 @@ export function LibraryScreen() {
             ? `${confirm.action === 'smartDelete' ? 'Smart delete' : 'Delete'} ${confirm.lemma}?`
             : `${confirm?.action === 'smartDelete' ? 'Smart delete' : 'Delete'} ${confirm?.wordIds.length ?? 0} words?`
         }
-        description={
-          confirm?.action === 'smartDelete' && scope.scope !== 'all'
-            ? 'Words that also live elsewhere are only removed from this place. The rest are deleted everywhere. It cannot be undone.'
-            : 'This removes the words from your library and from every section. It cannot be undone.'
-        }
+        description="This cannot be undone."
         footer={
           <View style={{ flexDirection: 'row', gap: 8 }}>
             <Button title="Cancel" variant="outline" onPress={() => setConfirm(null)} style={{ flex: 1 }} />
@@ -1018,7 +950,6 @@ export function LibraryScreen() {
         visible={duplicatesOpen}
         onClose={() => setDuplicatesOpen(false)}
         title="Duplicate words"
-        description="Words that share a lemma. Keep the copy you want, delete the rest."
         height={85}
         footer={
           <View style={{ flexDirection: 'row', gap: 8 }}>
@@ -1040,7 +971,7 @@ export function LibraryScreen() {
           </View>
         ) : duplicates.length === 0 ? (
           <AppText muted center style={{ paddingVertical: 24 }}>
-            No duplicates found. Every lemma is unique.
+            No duplicates found.
           </AppText>
         ) : (
           <View style={{ gap: 12 }}>

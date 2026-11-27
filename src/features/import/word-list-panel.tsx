@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { ActivityIndicator, Image, View } from 'react-native'
 import * as ImagePicker from 'expo-image-picker'
-import { ArrowsClockwise, Camera, X } from 'phosphor-react-native'
+import { ArrowsClockwise, Camera } from 'phosphor-react-native'
 import {
   EXTRACT_MARKING_LABELS,
   EXTRACT_MARKINGS,
@@ -46,11 +46,19 @@ function clampBatchSize(value: unknown): number {
   return Math.min(5, Math.max(1, size))
 }
 
-function countTyped(text: string): number {
-  return text
-    .split(/[\n,;]+/)
-    .map((word) => word.trim())
-    .filter(Boolean).length
+/** Append photo words to the textarea without repeating anything already typed. */
+function appendWords(text: string, additions: string[]): string {
+  const seen = new Set(parseWordList(text).map((word) => normalizeGermanLemma(word)))
+  const fresh: string[] = []
+  for (const word of additions) {
+    const key = normalizeGermanLemma(word)
+    if (!key || seen.has(key)) continue
+    seen.add(key)
+    fresh.push(word.trim())
+  }
+  if (fresh.length === 0) return text
+  const trimmed = text.replace(/[\s,;]+$/, '')
+  return `${trimmed}${trimmed ? ', ' : ''}${fresh.join(', ')}`
 }
 
 /** A plain list of German words, filled in small batches by Gemini. */
@@ -68,7 +76,6 @@ export function WordListPanel() {
   const [photoUri, setPhotoUri] = useState<string | null>(null)
   const [marking, setMarking] = useState<ExtractMarking>('all')
   const [photoError, setPhotoError] = useState<string | null>(null)
-  const [photoNotice, setPhotoNotice] = useState<string | null>(null)
   const [entries, setEntries] = useState<ExportEntry[] | null>(null)
   const [failed, setFailed] = useState<string[]>([])
   const [failures, setFailures] = useState<BatchFailure[]>([])
@@ -81,18 +88,7 @@ export function WordListPanel() {
   const [runId, setRunId] = useState(0)
 
   const typedWords = useMemo(() => parseWordList(text), [text])
-  const words = useMemo(() => {
-    const seen = new Set(typedWords.map((word) => normalizeGermanLemma(word)))
-    const merged = [...typedWords]
-    for (const item of photoWords) {
-      const key = normalizeGermanLemma(item.word)
-      if (!key || seen.has(key)) continue
-      seen.add(key)
-      merged.push(item.word)
-    }
-    return merged
-  }, [typedWords, photoWords])
-  const duplicates = Math.max(0, countTyped(text) - typedWords.length)
+  const words = typedWords
   const overLimit = words.length > MAX_WORDS
 
   function contextFor(word: string): string {
@@ -104,7 +100,6 @@ export function WordListPanel() {
   async function pickPhoto(): Promise<void> {
     if (!userId) return
     setPhotoError(null)
-    setPhotoNotice(null)
     setPhotoBusy(true)
     try {
       const result = await ImagePicker.launchImageLibraryAsync({
@@ -129,13 +124,11 @@ export function WordListPanel() {
     setPhoto(null)
     setPhotoUri(null)
     setPhotoError(null)
-    setPhotoNotice(null)
   }
 
   async function readPhoto(): Promise<void> {
     if (!photo || !userId || readingPhoto) return
     setPhotoError(null)
-    setPhotoNotice(null)
     setReadingPhoto(true)
     try {
       const answer = await aiRequest<{ extraction: { words: AiExtractItem[] } }>(userId, {
@@ -149,23 +142,27 @@ export function WordListPanel() {
       for (const raw of answer.extraction.words) {
         const item = normalizeExtractedWord(raw)
         const key = normalizeGermanLemma(item.word)
-        if (existing.has(key)) continue
+        if (!key || existing.has(key)) continue
         if (additions.some((entry) => normalizeGermanLemma(entry.word) === key)) continue
         existing.add(key)
         additions.push(item)
       }
       if (additions.length === 0) {
-        setPhotoNotice(
+        setPhotoError(
           answer.extraction.words.length === 0
-            ? 'No marked words were found. Try another marking or a sharper photo.'
+            ? 'No marked words were found.'
             : 'Those words are already in the list.',
         )
         return
       }
-      setPhotoWords((previous) => [...previous, ...additions])
-      setPhotoNotice(
-        `Added ${additions.length} ${additions.length === 1 ? 'word' : 'words'} from the photo.`,
-      )
+      setText((current) => appendWords(current, additions.map((item) => item.word)))
+      setPhotoWords((previous) => {
+        const contexts = new Map(
+          previous.map((item) => [normalizeGermanLemma(item.word), item] as const),
+        )
+        for (const item of additions) contexts.set(normalizeGermanLemma(item.word), item)
+        return [...contexts.values()]
+      })
     } catch (cause) {
       setPhotoError(
         describeApiError(cause, 'The words could not be read. Try again or choose another marking.'),
@@ -277,66 +274,17 @@ export function WordListPanel() {
         placeholder={'Bahnhof\nübermorgen, sich beeilen'}
         onChangeText={setText}
       />
-      {photoWords.length > 0 ? (
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-          {photoWords.map((item) => (
-            <View
-              key={normalizeGermanLemma(item.word)}
-              style={{
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: 2,
-                borderWidth: 1,
-                borderColor: theme.colors.border,
-                borderRadius: 999,
-                backgroundColor: theme.colors.surface2,
-                paddingLeft: 10,
-                paddingRight: 2,
-                paddingVertical: 2,
-                maxWidth: '100%',
-              }}
-            >
-              <AppText size="xs" numberOfLines={1} style={{ maxWidth: 220 }}>
-                {item.word}
-              </AppText>
-              <Button
-                variant="ghost"
-                small
-                accessibilityLabel={`Remove ${item.word} from the word list`}
-                icon={<X size={12} color={theme.colors.textMuted} weight="bold" />}
-                onPress={() =>
-                  setPhotoWords((previous) =>
-                    previous.filter(
-                      (entry) =>
-                        normalizeGermanLemma(entry.word) !== normalizeGermanLemma(item.word),
-                    ),
-                  )
-                }
-              />
-            </View>
-          ))}
-        </View>
+      {overLimit ? (
+        <AppText size="xs" weight="600" color={theme.colors.danger}>
+          {words.length} words — the most in one go is {MAX_WORDS}.
+        </AppText>
       ) : null}
-      <AppText size="xs" weight="600" muted style={{ letterSpacing: 0.4 }}>
-        {words.length === 0
-          ? 'One word per line, or separated by commas.'
-          : overLimit
-            ? `That is ${words.length} words — the most in one go is ${MAX_WORDS}.`
-            : `${words.length} ${words.length === 1 ? 'word' : 'words'} to look up` +
-              (duplicates > 0
-                ? `, ${duplicates} ${duplicates === 1 ? 'duplicate' : 'duplicates'} removed`
-                : '')}
-      </AppText>
 
       <Select label="Model" value={model} options={MODEL_OPTIONS} onChange={setModel} />
 
       <Card style={{ gap: 10 }}>
         <AppText size="base" weight="700">
-          Or read the words from a photo
-        </AppText>
-        <AppText size="sm" muted>
-          Photograph a marked German text. Only the words under your marks are added to the list
-          above, together with their sentence.
+          Photo
         </AppText>
         {photoUri ? (
           <View style={{ gap: 8 }}>
@@ -378,13 +326,13 @@ export function WordListPanel() {
           />
         )}
         <Select
-          label="Which mark?"
+          label="Mark"
           value={marking}
           options={MARKING_OPTIONS}
           onChange={(value) => setMarking(value as ExtractMarking)}
         />
         <Button
-          title={readingPhoto ? 'Reading the photo…' : 'Read words from photo'}
+          title={readingPhoto ? 'Reading the photo…' : 'Read words'}
           variant="outline"
           full
           loading={readingPhoto}
@@ -397,11 +345,6 @@ export function WordListPanel() {
             {photoError}
           </AppText>
         ) : null}
-        {photoNotice ? (
-          <AppText size="sm" muted>
-            {photoNotice}
-          </AppText>
-        ) : null}
       </Card>
 
       <TargetSectionSelect
@@ -411,12 +354,7 @@ export function WordListPanel() {
         sections={sections}
       />
 
-      <Card style={{ gap: 8 }}>
-        <AppText size="xs" weight="700" muted style={{ letterSpacing: 0.6, textTransform: 'uppercase' }}>
-          Prefer another model?
-        </AppText>
-        <CopyPromptButton />
-      </Card>
+      <CopyPromptButton />
 
       <Button
         title={progress ? 'Thinking…' : 'Fill them in with AI'}
@@ -434,11 +372,11 @@ export function WordListPanel() {
             <AppText size="sm" weight="600">
               Batch {Math.min(progress.done + 1, progress.total)} of {progress.total}
             </AppText>
-            <AppText size="xs" muted>
-              {progress.wait !== null
-                ? `Rate limited by the AI — waiting ${progress.wait}s before retrying.`
-                : 'Small batches keep every answer complete.'}
-            </AppText>
+            {progress.wait !== null ? (
+              <AppText size="xs" muted>
+                Rate limited by the AI — waiting {progress.wait}s before retrying.
+              </AppText>
+            ) : null}
           </View>
         </Card>
       ) : null}
@@ -468,9 +406,6 @@ export function WordListPanel() {
         <Card style={{ gap: 8 }}>
           <AppText size="sm">
             {invalid.length} {invalid.length === 1 ? 'entry' : 'entries'} failed validation.
-          </AppText>
-          <AppText size="xs" muted>
-            Tricky words do better alone — each is resent on its own.
           </AppText>
           <Button
             title="Retry invalid one by one"

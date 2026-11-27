@@ -1,0 +1,331 @@
+import { Directory, File, Paths } from 'expo-file-system'
+import type { CaptionCue } from '@wortschatz/shared'
+import { getDb, newId, nowIso } from './db'
+
+/**
+ * Offline video storage. Files live in the documents directory (safe from the
+ * cache sweeper) and a small SQLite row keeps the captions, metadata and the
+ * playback position together. Downloads are deliberately device-local: the
+ * synced library table is untouched, so a big MP4 is never announced to sync.
+ */
+
+export type DownloadKind = 'youtube' | 'local'
+
+export interface VideoDownload {
+  id: string
+  userId: string
+  kind: DownloadKind
+  videoId: string
+  title: string
+  channelId: string | null
+  channelTitle: string
+  thumbnailUrl: string
+  durationSeconds: number | null
+  fileUri: string
+  fileSize: number | null
+  qualityLabel: string | null
+  cues: CaptionCue[]
+  positionSeconds: number
+  createdAt: string
+  updatedAt: string
+}
+
+interface DownloadRow {
+  id: string
+  user_id: string
+  kind: string
+  video_id: string
+  title: string
+  channel_id: string | null
+  channel_title: string
+  thumbnail_url: string
+  duration_seconds: number | null
+  file_uri: string
+  file_size: number | null
+  quality_label: string | null
+  captions_json: string
+  position_seconds: number
+  created_at: string
+  updated_at: string
+}
+
+const DOWNLOAD_DIRECTORY = 'watch-downloads'
+
+/** The app's documents folder for offline media, created on first use. */
+export function downloadsDirectory(): Directory {
+  const directory = new Directory(Paths.document, DOWNLOAD_DIRECTORY)
+  if (!directory.exists) directory.create({ intermediates: true, idempotent: true })
+  return directory
+}
+
+export function downloadDestination(
+  videoId: string,
+  extension: 'mp4' | 'webm' = 'mp4',
+): File {
+  const safe = videoId.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 64) || 'video'
+  return new File(downloadsDirectory(), `${safe}-${Date.now()}.${extension}`)
+}
+
+/** Copies a picked file out of the transient cache and into documents. */
+export async function copyIntoDownloads(sourceUri: string, name: string): Promise<File> {
+  const extension = /\.[A-Za-z0-9]{2,5}$/.exec(name)?.[0]?.toLowerCase() ?? '.mp4'
+  const destination = new File(downloadsDirectory(), `${newId()}${extension}`)
+  try {
+    await new File(sourceUri).copy(destination)
+  } catch (error) {
+    // A failed native copy can leave a partial file behind; never strand it.
+    deleteDownloadedFile(destination.uri)
+    throw error
+  }
+  return destination
+}
+
+export function deleteDownloadedFile(uri: string): void {
+  try {
+    const file = new File(uri)
+    if (file.exists) file.delete()
+  } catch {
+    /* a missing file must not strand the row */
+  }
+}
+
+export function fileSizeOf(file: File): number | null {
+  try {
+    return file.exists ? file.info().size ?? null : null
+  } catch {
+    return null
+  }
+}
+
+function fromRow(row: DownloadRow): VideoDownload {
+  let cues: CaptionCue[] = []
+  try {
+    const parsed = JSON.parse(row.captions_json) as unknown
+    if (Array.isArray(parsed)) {
+      cues = parsed.filter(
+        (cue): cue is CaptionCue =>
+          typeof cue === 'object' &&
+          cue !== null &&
+          typeof (cue as CaptionCue).start === 'number' &&
+          typeof (cue as CaptionCue).end === 'number' &&
+          typeof (cue as CaptionCue).text === 'string',
+      )
+    }
+  } catch {
+    cues = []
+  }
+  return {
+    id: row.id,
+    userId: row.user_id,
+    kind: row.kind === 'local' ? 'local' : 'youtube',
+    videoId: row.video_id,
+    title: row.title,
+    channelId: row.channel_id,
+    channelTitle: row.channel_title,
+    thumbnailUrl: row.thumbnail_url,
+    durationSeconds: row.duration_seconds,
+    fileUri: resolveFileUri(row.file_uri),
+    fileSize: row.file_size,
+    qualityLabel: row.quality_label,
+    cues,
+    positionSeconds: row.position_seconds,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  }
+}
+
+/**
+ * iOS can move the app's documents container between launches. If the stored
+ * absolute path is stale, the same file name inside today's downloads folder
+ * is the real media file.
+ */
+function resolveFileUri(stored: string): string {
+  try {
+    if (new File(stored).exists) return stored
+    const name = stored.split('/').pop()
+    if (!name) return stored
+    const candidate = new File(downloadsDirectory(), name)
+    return candidate.exists ? candidate.uri : stored
+  } catch {
+    return stored
+  }
+}
+
+export async function listVideoDownloads(userId: string): Promise<VideoDownload[]> {
+  const db = await getDb()
+  const rows = await db.getAllAsync<DownloadRow>(
+    'SELECT * FROM video_downloads WHERE user_id = ? ORDER BY created_at DESC',
+    userId,
+  )
+  return rows.map(fromRow)
+}
+
+export async function getVideoDownload(
+  userId: string,
+  videoId: string,
+): Promise<VideoDownload | null> {
+  const db = await getDb()
+  const row = await db.getFirstAsync<DownloadRow>(
+    'SELECT * FROM video_downloads WHERE user_id = ? AND video_id = ?',
+    userId,
+    videoId,
+  )
+  return row ? fromRow(row) : null
+}
+
+export interface SaveVideoDownloadInput {
+  userId: string
+  kind: DownloadKind
+  videoId: string
+  title: string
+  channelId?: string | null
+  channelTitle?: string
+  thumbnailUrl?: string
+  durationSeconds?: number | null
+  fileUri: string
+  fileSize?: number | null
+  qualityLabel?: string | null
+  cues?: CaptionCue[]
+}
+
+export async function saveVideoDownload(
+  input: SaveVideoDownloadInput,
+): Promise<VideoDownload> {
+  const db = await getDb()
+  const existing = await db.getFirstAsync<{ id: string; created_at: string }>(
+    'SELECT id, created_at FROM video_downloads WHERE user_id = ? AND video_id = ?',
+    input.userId,
+    input.videoId,
+  )
+  const now = nowIso()
+  const id = existing?.id ?? newId()
+  const createdAt = existing?.created_at ?? now
+  await db.runAsync(
+    `INSERT INTO video_downloads (
+       id, user_id, kind, video_id, title, channel_id, channel_title, thumbnail_url,
+       duration_seconds, file_uri, file_size, quality_label, captions_json,
+       position_seconds, created_at, updated_at
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
+     ON CONFLICT(user_id, video_id) DO UPDATE SET
+       kind = excluded.kind,
+       title = excluded.title,
+       channel_id = excluded.channel_id,
+       channel_title = excluded.channel_title,
+       thumbnail_url = excluded.thumbnail_url,
+       duration_seconds = excluded.duration_seconds,
+       file_uri = excluded.file_uri,
+       file_size = excluded.file_size,
+       quality_label = excluded.quality_label,
+       captions_json = excluded.captions_json,
+       updated_at = excluded.updated_at`,
+    id,
+    input.userId,
+    input.kind,
+    input.videoId,
+    input.title,
+    input.channelId ?? null,
+    input.channelTitle ?? '',
+    input.thumbnailUrl ?? '',
+    input.durationSeconds ?? null,
+    input.fileUri,
+    input.fileSize ?? null,
+    input.qualityLabel ?? null,
+    JSON.stringify(input.cues ?? []),
+    createdAt,
+    now,
+  )
+  const saved = await getVideoDownload(input.userId, input.videoId)
+  if (!saved) throw new Error('The offline copy could not be saved.')
+  return saved
+}
+
+/** Replaces the saved captions, e.g. when a subtitle file is attached later. */
+export async function updateVideoDownloadCues(
+  userId: string,
+  videoId: string,
+  cues: CaptionCue[],
+): Promise<void> {
+  const db = await getDb()
+  await db.runAsync(
+    `UPDATE video_downloads
+       SET captions_json = ?, updated_at = ?
+     WHERE user_id = ? AND video_id = ?`,
+    JSON.stringify(cues),
+    nowIso(),
+    userId,
+    videoId,
+  )
+}
+
+export async function updateVideoDownloadPosition(
+  userId: string,
+  videoId: string,
+  positionSeconds: number,
+  durationSeconds?: number | null,
+): Promise<void> {
+  const db = await getDb()
+  await db.runAsync(
+    `UPDATE video_downloads
+       SET position_seconds = ?, duration_seconds = COALESCE(?, duration_seconds), updated_at = ?
+     WHERE user_id = ? AND video_id = ?`,
+    Math.max(0, Math.round(positionSeconds)),
+    durationSeconds && durationSeconds > 0 ? Math.round(durationSeconds) : null,
+    nowIso(),
+    userId,
+    videoId,
+  )
+}
+
+/** Removes the row and its media file. Returns the row for callers that care. */
+export async function deleteVideoDownload(
+  userId: string,
+  videoId: string,
+): Promise<VideoDownload | null> {
+  const record = await getVideoDownload(userId, videoId)
+  if (!record) return null
+  deleteDownloadedFile(record.fileUri)
+  const db = await getDb()
+  await db.runAsync(
+    'DELETE FROM video_downloads WHERE user_id = ? AND video_id = ?',
+    userId,
+    videoId,
+  )
+  return record
+}
+
+/**
+ * Removes a row only while it still points at the transfer's own file, so a
+ * newer download saved in the meantime is never deleted by an older cleanup.
+ * The caller owns the file cleanup.
+ */
+export async function removeVideoDownloadIfFile(
+  userId: string,
+  videoId: string,
+  fileUri: string,
+): Promise<boolean> {
+  const db = await getDb()
+  const result = await db.runAsync(
+    'DELETE FROM video_downloads WHERE user_id = ? AND video_id = ? AND file_uri = ?',
+    userId,
+    videoId,
+    fileUri,
+  )
+  return result.changes > 0
+}
+
+export async function totalDownloadBytes(userId: string): Promise<number> {
+  const db = await getDb()
+  const row = await db.getFirstAsync<{ total: number | null }>(
+    'SELECT SUM(file_size) AS total FROM video_downloads WHERE user_id = ?',
+    userId,
+  )
+  return row?.total ?? 0
+}
+
+/** Human-readable size for the downloads list. */
+export function formatBytes(bytes: number | null): string {
+  if (!bytes || bytes <= 0) return '—'
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`
+}

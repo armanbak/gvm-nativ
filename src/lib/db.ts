@@ -255,6 +255,27 @@ CREATE TABLE IF NOT EXISTS video_captions (
   fetched_at    TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS video_downloads (
+  id               TEXT PRIMARY KEY NOT NULL,
+  user_id          TEXT NOT NULL,
+  kind             TEXT NOT NULL DEFAULT 'youtube',
+  video_id         TEXT NOT NULL,
+  title            TEXT NOT NULL,
+  channel_id       TEXT,
+  channel_title    TEXT NOT NULL DEFAULT '',
+  thumbnail_url    TEXT NOT NULL DEFAULT '',
+  duration_seconds INTEGER,
+  file_uri         TEXT NOT NULL,
+  file_size        INTEGER,
+  quality_label    TEXT,
+  captions_json    TEXT NOT NULL DEFAULT '[]',
+  position_seconds INTEGER NOT NULL DEFAULT 0,
+  created_at       TEXT NOT NULL,
+  updated_at       TEXT NOT NULL,
+  UNIQUE (user_id, video_id)
+);
+CREATE INDEX IF NOT EXISTS video_downloads_user_idx ON video_downloads (user_id, created_at);
+
 CREATE TABLE IF NOT EXISTS user_books (
   id             TEXT PRIMARY KEY NOT NULL,
   user_id        TEXT NOT NULL,
@@ -356,13 +377,32 @@ CREATE TABLE IF NOT EXISTS kv (
 );
 `
 
+async function openAndInitialize(): Promise<SQLite.SQLiteDatabase> {
+  const db = await SQLite.openDatabaseAsync('wortschatz.db')
+  try {
+    await db.execAsync(SCHEMA)
+    return db
+  } catch (error) {
+    // Android can hand back a dead native handle after the JS runtime was
+    // torn down (Fast Refresh, activity recreation). A dead handle rejects
+    // every query, which used to leave the profile list empty. Retry once on
+    // a brand-new connection before giving up.
+    console.warn('SQLite schema setup failed, retrying with a new connection', error)
+    await db.closeAsync().catch(() => undefined)
+    const fresh = await SQLite.openDatabaseAsync('wortschatz.db', { useNewConnection: true })
+    await fresh.execAsync(SCHEMA)
+    return fresh
+  }
+}
+
 export function openDb(): Promise<SQLite.SQLiteDatabase> {
   if (!dbPromise) {
-    dbPromise = (async () => {
-      const db = await SQLite.openDatabaseAsync('wortschatz.db')
-      await db.execAsync(SCHEMA)
-      return db
-    })()
+    dbPromise = openAndInitialize().catch((error) => {
+      // Keep a transient failure from poisoning every later attempt.
+      dbPromise = null
+      console.error('SQLite database could not be opened', error)
+      throw error
+    })
   }
   return dbPromise
 }

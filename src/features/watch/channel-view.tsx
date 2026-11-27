@@ -127,9 +127,6 @@ export function WatchChannelView({
   if (error || !channel) {
     return (
       <WatchEmpty icon={<Users size={28} weight="duotone" />} title="This channel could not be loaded">
-        <AppText size="sm" muted center>
-          YouTube may be rate-limiting the request. Go back and try again in a moment.
-        </AppText>
         <View style={{ marginTop: 12 }}>
           <Button
             title="Back"
@@ -263,11 +260,7 @@ export function WatchChannelView({
               <VideoCard key={video.videoId} video={video} onPlay={() => onPlay(video)} />
             ))
           ) : !loading ? (
-            <WatchEmpty title="No public videos">
-              <AppText size="sm" muted center>
-                This channel has no videos on its public tab right now.
-              </AppText>
-            </WatchEmpty>
+            <WatchEmpty title="No public videos" />
           ) : (
             <AppText size="sm" muted>
               Loading videos…
@@ -298,11 +291,7 @@ export function WatchChannelView({
               />
             ))
           ) : !loading ? (
-            <WatchEmpty title="No public playlists">
-              <AppText size="sm" muted center>
-                This channel does not expose playlists on its public page.
-              </AppText>
-            </WatchEmpty>
+            <WatchEmpty title="No public playlists" />
           ) : (
             <AppText size="sm" muted>
               Loading playlists…
