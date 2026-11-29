@@ -1,13 +1,18 @@
 import { Text, type StyleProp, type TextStyle } from 'react-native'
 import { useApp } from '@/state/app-provider'
 import { AppText, type TextSize } from '@/components/ui/text'
+import { fontFamily } from '@/theme/fonts'
+import { rgba } from '@/theme/tokens'
 import { tokenize } from './helpers'
+import type { BubbleAnchor } from './subtitle-bubble'
 
 /** Caption text with every word individually tappable. */
 export function SubtitleText({
   text,
   queued,
   size = 'md',
+  fontSize,
+  lineHeight,
   color,
   center = false,
   weight = '500',
@@ -18,27 +23,67 @@ export function SubtitleText({
   text: string
   queued?: Set<string>
   size?: TextSize
+  /** Exact pixel size, used by the video overlay to mirror the web player. */
+  fontSize?: number
+  /** Exact line height; defaults to the web player's snug caption leading. */
+  lineHeight?: number
   color?: string
   center?: boolean
   weight?: '400' | '500' | '600' | '700'
   /** Video captions sit on black, so queued words need a light accent. */
   tone?: 'video' | 'surface'
   style?: StyleProp<TextStyle>
-  onTap: (word: string, point?: { x: number; y: number }) => void
+  onTap: (word: string, point?: BubbleAnchor) => void
 }) {
-  const { theme } = useApp()
-  const queuedColor = tone === 'video' ? theme.colors.star : theme.colors.accentStrong
-  const lineHeight = Math.round(
-    ({ xs: 14, sm: 16, base: 18, md: 20, lg: 24, xl: 28, '2xl': 34, '3xl': 42 } as const)[size] *
-      1.32,
-  )
+  const { theme, settings } = useApp()
+  const wordFamily = fontFamily(settings.fontFamily, 500)
+  const resolvedLineHeight =
+    lineHeight ??
+    (fontSize
+      ? Math.round(fontSize * 1.375)
+      : Math.round(
+          ({ xs: 14, sm: 16, base: 18, md: 20, lg: 24, xl: 28, '2xl': 34, '3xl': 42 } as const)[
+            size
+          ] * 1.32,
+        ))
+
+  function wordStyle(isQueued: boolean): TextStyle {
+    return {
+      // The web underlines every caption word with a dotted rule; queued words
+      // switch to a solid accent rule and a translucent accent background.
+      // The video overlay pins the 500 face like the web; elsewhere the
+      // surrounding text keeps its weight so a transcript can emphasise its
+      // active line.
+      ...(fontSize !== undefined ? { fontFamily: wordFamily } : null),
+      textDecorationLine: 'underline',
+      textDecorationStyle: isQueued ? 'solid' : 'dotted',
+      textDecorationColor: isQueued
+        ? theme.colors.accent
+        : tone === 'video'
+          ? 'rgba(255,255,255,0.6)'
+          : theme.colors.textMuted,
+      ...(isQueued
+        ? {
+            backgroundColor: rgba(
+              theme.colors.accent,
+              tone === 'video' ? 0.3 : 0.2,
+            ),
+          }
+        : null),
+    }
+  }
+
   return (
     <AppText
       size={size}
       weight={weight}
       color={color}
       center={center}
-      style={[{ lineHeight }, style]}
+      style={[
+        fontSize !== undefined ? { fontSize } : null,
+        { lineHeight: resolvedLineHeight },
+        style,
+      ]}
     >
       {tokenize(text).map((token) => {
         if (!token.word) return <Text key={token.key}>{token.trailing}</Text>
@@ -56,19 +101,7 @@ export function SubtitleText({
             suppressHighlighting
           >
             {token.leading}
-            <Text
-              style={
-                isQueued
-                  ? {
-                      color: queuedColor,
-                      textDecorationLine: 'underline',
-                      fontWeight: '700',
-                    }
-                  : undefined
-              }
-            >
-              {token.word}
-            </Text>
+            <Text style={wordStyle(isQueued)}>{token.word}</Text>
             {token.trailing}
           </Text>
         )

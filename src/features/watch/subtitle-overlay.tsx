@@ -4,6 +4,7 @@ import {
   StyleSheet,
   View,
   type LayoutChangeEvent,
+  type ViewInstance,
 } from 'react-native'
 import Animated, {
   Easing,
@@ -16,6 +17,7 @@ import type { CaptionCue } from '@wortschatz/shared'
 import { ArrowsHorizontal, ArrowsOutCardinal } from 'phosphor-react-native'
 import { useApp } from '@/state/app-provider'
 import { SubtitleText } from './subtitle-text'
+import type { BubbleAnchor } from './subtitle-bubble'
 import {
   SUBTITLE_WIDTH_MAX,
   SUBTITLE_WIDTH_MIN,
@@ -31,8 +33,6 @@ interface SubtitleOverlayProps {
   blur: boolean
   /** Keep low subtitles above an overlaid control bar. */
   bottomInset?: number
-  /** Lift the cue a little while the word bubble is on screen. */
-  bubbleOpen?: boolean
   /** Reveals the drag and resize grips and lets the bubble be moved directly. */
   moveMode?: boolean
   /** Called while dragging (`commit` false) and once on release (`commit` true). */
@@ -40,16 +40,8 @@ interface SubtitleOverlayProps {
   /** Ends the temporary edit session after a drag, a resize or a timeout. */
   onMoveModeChange?: (active: boolean) => void
   queued: (sentence: string) => Set<string>
-  onTap: (word: string, sentence: string, point?: { x: number; y: number }) => void
+  onTap: (word: string, sentence: string, point?: BubbleAnchor) => void
 }
-
-/**
- * How far the cue lifts while the meaning bubble is open. The bubble is
- * anchored to the tapped word, so the player applies the same offset to the
- * anchor; the cue and its bubble travel together instead of the bubble
- * pointing at empty picture.
- */
-export const SUBTITLE_BUBBLE_LIFT = 24
 
 /**
  * The drag grip floats above the cue. Its wrapper reserves this much space so
@@ -80,7 +72,6 @@ export function SubtitleOverlay({
   layout,
   blur,
   bottomInset,
-  bubbleOpen = false,
   moveMode = false,
   onMove,
   onMoveModeChange,
@@ -98,7 +89,9 @@ export function SubtitleOverlay({
   const onMoveRef = useRef(onMove)
   const onMoveModeChangeRef = useRef(onMoveModeChange)
   const bottomInsetRef = useRef(bottomInset)
-  const bubbleOpenRef = useRef(bubbleOpen)
+  const boxViewRef = useRef<ViewInstance>(null)
+  /** Ignores a late measurement after a newer word was tapped. */
+  const tapMeasure = useRef(0)
   /** Centre of the bubble as it is painted, in stage pixels. */
   const dragStart = useRef({ x: 0, y: 0 })
   const resizeStart = useRef({ width: 80 })
@@ -112,7 +105,6 @@ export function SubtitleOverlay({
     onMoveRef.current = onMove
     onMoveModeChangeRef.current = onMoveModeChange
     bottomInsetRef.current = bottomInset
-    bubbleOpenRef.current = bubbleOpen
   })
 
   // A Move session is temporary: hide the grips after ten seconds if the
@@ -158,9 +150,7 @@ export function SubtitleOverlay({
               : 0
           const bottomLimit = Math.max(
             8,
-            stage.height -
-              (bottomInsetRef.current ?? 0) -
-              (bubbleOpenRef.current ? SUBTITLE_BUBBLE_LIFT : 0),
+            stage.height - (bottomInsetRef.current ?? 0),
           )
           const top =
             stage.height > 0 && renderedHeight > 0
@@ -281,13 +271,10 @@ export function SubtitleOverlay({
       : 0
   const desiredTop = stage.height * (layout.y / 100) - height / 2 + (drag?.dy ?? 0)
   const normalLimit = Math.max(8, stage.height - (bottomInset ?? 0))
-  const bubbleLimit = Math.max(8, normalLimit - SUBTITLE_BUBBLE_LIFT)
-  const normalTop = clamp(desiredTop, 8, Math.max(8, normalLimit - height - 8))
-  const bubbleTop = clamp(desiredTop, 8, Math.max(8, bubbleLimit - height - 8))
-  /** How far the cue actually moves when the bubble opens (often zero). */
-  const bubbleLift = Math.max(0, normalTop - bubbleTop)
   const top =
-    stage.height > 0 && height > 0 ? (bubbleOpen ? bubbleTop : normalTop) : 0
+    stage.height > 0 && height > 0
+      ? clamp(desiredTop, 8, Math.max(8, normalLimit - height - 8))
+      : 0
 
   // Cue height, control visibility and the fullscreen deck all move the
   // subtitle slot. Ease between them so the change reads as motion instead of
@@ -340,6 +327,7 @@ export function SubtitleOverlay({
       >
         <View pointerEvents="none" style={{ height: GRIP_GAP }} />
         <View
+          ref={boxViewRef}
           onLayout={(event) => {
             const next = event.nativeEvent.layout
             if (Math.round(next.width) !== Math.round(box.width) || Math.round(next.height) !== Math.round(box.height)) {
@@ -364,34 +352,41 @@ export function SubtitleOverlay({
             const cue = cues[index]
             if (!cue) return null
             const active = index === activeIndex
+            const tapWord = (word: string, point?: BubbleAnchor): void => {
+              if (gripVisible) return
+              const boxView = boxViewRef.current
+              if (!boxView || !point) {
+                onTap(word, cue.text, point)
+                return
+              }
+              // Measure the painted cue so the bubble can clear the whole
+              // caption block. A late answer from an older tap is discarded.
+              const token = ++tapMeasure.current
+              boxView.measureInWindow((x, y, measuredWidth, measuredHeight) => {
+                if (token !== tapMeasure.current) return
+                if (measuredWidth <= 0 || measuredHeight <= 0) {
+                  onTap(word, cue.text, point)
+                  return
+                }
+                onTap(word, cue.text, {
+                  ...point,
+                  top: y,
+                  bottom: y + measuredHeight,
+                })
+              })
+            }
             return (
               <SubtitleText
                 key={`${index}-${cue.start}`}
                 text={cue.text}
                 queued={queued(cue.text)}
-                size={
-                  layout.fontSize >= 28
-                    ? 'xl'
-                    : layout.fontSize >= 22
-                      ? 'lg'
-                      : layout.fontSize >= 17
-                        ? 'md'
-                        : 'sm'
-                }
+                fontSize={layout.fontSize}
+                lineHeight={Math.round(layout.fontSize * 1.375)}
                 color={active ? '#fff' : 'rgba(255,255,255,0.55)'}
                 center
                 weight="500"
                 tone="video"
-                onTap={
-                  gripVisible
-                    ? () => {}
-                    : (word, point) =>
-                        onTap(
-                          word,
-                          cue.text,
-                          point ? { x: point.x, y: point.y - bubbleLift } : undefined,
-                        )
-                }
+                onTap={tapWord}
               />
             )
           })}

@@ -544,7 +544,8 @@ function ControlDeck({
 /**
  * Controls for the picture. The inline card paints the same surface deck the
  * web player puts under the video; fullscreen floats it over the bottom edge,
- * fades it out during playback and leaves a small "Controls" pill behind.
+ * hides it only when the Hide button is pressed and leaves a small "Controls"
+ * pill behind.
  */
 export function PlayerStageChrome(props: StageChromeProps) {
   const { theme } = useApp()

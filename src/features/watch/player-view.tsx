@@ -8,7 +8,6 @@ import {
   StyleSheet,
   useWindowDimensions,
   View,
-  type ViewInstance,
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import * as ScreenOrientation from 'expo-screen-orientation'
@@ -147,6 +146,8 @@ type Source =
     }
 
 interface Bubble {
+  /** Monotonic lookup id; lets the popover re-measure on every open. */
+  id: number
   word: string
   selection: string
   sentence: string
@@ -313,7 +314,6 @@ export function WatchPlayerView({
 
   const insets = useSafeAreaInsets()
   const viewport = useWindowDimensions()
-  const videoCardRef = useRef<ViewInstance>(null)
   const timeRef = useRef(0)
   const durationRef = useRef(duration)
   const videoKeyRef = useRef<string | null>(null)
@@ -536,13 +536,9 @@ export function WatchPlayerView({
     }, [fullscreen, onBack]),
   )
 
-  // The controls are an overlay, so they step out of the picture while the
-  // video runs and come back on a tap. Pausing keeps them in place.
-  useEffect(() => {
-    if (!chromeVisible || !playing || paused) return
-    const timer = setTimeout(() => setChromeVisible(false), 4_500)
-    return () => clearTimeout(timer)
-  }, [chromeVisible, playing, paused])
+  // The controls stay on screen until the Hide button dismisses them. Playback
+  // and taps on the picture never show or fade the bar; only the floating
+  // Controls pill brings it back.
 
   useEffect(() => {
     if (source.kind !== 'youtube' || !profile) return
@@ -1026,15 +1022,8 @@ export function WatchPlayerView({
     setTime(next)
   }
 
-  /** A tap on the picture shows or hides the transport overlay. */
-  function toggleChrome(): void {
-    setChromeVisible((value) => !value)
-  }
-
   function handlePlaying(next: boolean): void {
     setPlaying(next)
-    // A pause or the end of the video always brings the transport back.
-    if (!next) setChromeVisible(true)
   }
 
   function handleEnded(): void {
@@ -1208,6 +1197,7 @@ export function WatchPlayerView({
     const version = bubbleVersion.current + 1
     bubbleVersion.current = version
     setBubble({
+      id: version,
       word,
       selection,
       sentence,
@@ -1304,30 +1294,31 @@ export function WatchPlayerView({
       // later tap can still show the meaning of an already saved word.
       toggleQueue(word, sentence)
     }
-    // Only a word tapped inside the picture should keep its bubble over the
+    // Only a word tapped inside the inline picture keeps its bubble over the
     // picture; transcript taps may float anywhere on the page. In fullscreen
-    // the whole window is the picture.
-    const showBubble = (nextBounds: BubbleBounds | null): void => {
-      setBubbleBounds(nextBounds)
-      // The subtitle layer already moved the tap point up by the exact lift it
-      // applies when the bubble opens, so the card keeps pointing at the word.
-      void openBubble(word, sentence, point)
-    }
-    // Open the popover first. A measure callback can be delayed or skipped on
-    // the new architecture, and gating the bubble on it made word taps look
-    // dead: the queue updated, but no meaning ever appeared. The bounds only
-    // refine the clamp, so a late measurement can safely move the bubble.
-    showBubble(null)
-    const card = videoCardRef.current
-    if (fullscreen || !point || !card) return
-    card.measureInWindow((x, y, width, height) => {
-      const inside =
-        point.x >= x &&
-        point.x <= x + width &&
-        point.y >= y &&
-        point.y <= y + height
-      if (inside) setBubbleBounds({ x, y, width, height })
-    })
+    // the whole window is the picture. The stage geometry is already known, so
+    // the bounds are set before the popover opens instead of arriving late and
+    // moving a card the reader is already reading.
+    const insideStage =
+      !fullscreen &&
+      point !== undefined &&
+      point.x >= inlineStageLeft &&
+      point.x <= inlineStageLeft + inlineStageWidth &&
+      point.y >= inlineStageTop &&
+      point.y <= inlineStageTop + inlineStageHeight
+    setBubbleBounds(
+      insideStage
+        ? {
+            x: inlineStageLeft,
+            y: inlineStageTop,
+            width: inlineStageWidth,
+            height: inlineStageHeight,
+          }
+        : null,
+    )
+    // The subtitle layer measured the painted cue, so the card clears the
+    // whole caption block and the text itself never moves on a tap.
+    void openBubble(word, sentence, point)
   }
 
   /* -------------------------------- queue ---------------------------------- */
@@ -1645,8 +1636,6 @@ export function WatchPlayerView({
       */}
       <View
         key="stage"
-        ref={videoCardRef}
-        collapsable={false}
         style={[
           styles.stage,
           fullscreen
@@ -1681,7 +1670,6 @@ export function WatchPlayerView({
             onPlaybackError={setPlaybackFailure}
             onReadyChange={setYoutubeReady}
             onPausedChange={setYoutubePaused}
-            onTap={toggleChrome}
           />
         ) : source.kind === 'offline' ? (
           <UploadPlayer
@@ -1698,7 +1686,6 @@ export function WatchPlayerView({
             onDurationChange={setDuration}
             onPlayingChange={handlePlaying}
             onEnded={handleEnded}
-            onTap={toggleChrome}
             onPlaybackError={setPlaybackFailure}
           />
         ) : source.kind === 'upload' && source.uri ? (
@@ -1716,23 +1703,15 @@ export function WatchPlayerView({
             onDurationChange={setDuration}
             onPlayingChange={handlePlaying}
             onEnded={handleEnded}
-            onTap={toggleChrome}
             onPlaybackError={setPlaybackFailure}
           />
         ) : (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={
-              chromeVisible ? 'Hide player controls' : 'Show player controls'
-            }
-            onPress={toggleChrome}
-            style={styles.placeholder}
-          >
+          <View style={styles.placeholder}>
             <Subtitles size={34} color="rgba(255,255,255,0.6)" />
             <AppText size="sm" weight="600" color="rgba(255,255,255,0.8)">
               {source.kind === 'upload' ? 'Subtitle study' : 'No video selected'}
             </AppText>
-          </Pressable>
+          </View>
         )}
 
         {posterVisible ? (
@@ -1756,7 +1735,6 @@ export function WatchPlayerView({
             layout={layout}
             blur={settings.subtitleBlur}
             bottomInset={overlayBottomInset}
-            bubbleOpen={bubble !== null}
             moveMode={subtitleMoveMode}
             onMove={moveSubtitle}
             onMoveModeChange={setSubtitleMoveMode}
@@ -2702,6 +2680,7 @@ export function WatchPlayerView({
 
       <SubtitleBubble
         visible={bubble !== null}
+        bubbleId={bubble?.id ?? 0}
         anchor={bubble?.anchor ?? null}
         bounds={bubbleBounds}
         word={bubble?.word ?? ''}

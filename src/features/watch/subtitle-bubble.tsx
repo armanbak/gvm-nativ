@@ -18,6 +18,10 @@ import { Button, IconButton } from '@/components/ui/button'
 export interface BubbleAnchor {
   x: number
   y: number
+  /** Top of the whole caption block, so the card can clear the text. */
+  top?: number
+  /** Bottom of the whole caption block, used when the card flips below. */
+  bottom?: number
 }
 
 /** Page rectangle of the video stage, so the popover stays over the picture. */
@@ -30,6 +34,8 @@ export interface BubbleBounds {
 
 interface SubtitleBubbleProps {
   visible: boolean
+  /** Changes for every lookup, so the first frame is measured again. */
+  bubbleId: number
   anchor: BubbleAnchor | null
   /** When the tap came from the picture, keep the bubble inside this rect. */
   bounds?: BubbleBounds | null
@@ -70,6 +76,7 @@ const PERSIAN_FONT = 'vazirmatn-600'
  */
 export function SubtitleBubble({
   visible,
+  bubbleId,
   anchor,
   bounds,
   word,
@@ -91,6 +98,9 @@ export function SubtitleBubble({
   const insets = useSafeAreaInsets()
   const viewport = useWindowDimensions()
   const [measured, setMeasured] = useState(0)
+  const [measuredKey, setMeasuredKey] = useState<string | null>(null)
+  const measureKey = `${bubbleId}|${word}|${anchor?.x ?? 0}|${anchor?.y ?? 0}`
+  const placed = measured > 0 && measuredKey === measureKey
 
   if (!visible) return null
 
@@ -109,7 +119,7 @@ export function SubtitleBubble({
   const topLimit = overStage ? stageTop : screenTop
   const bottomLimit = overStage ? stageBottom : screenBottom
   const available = Math.max(150, bottomLimit - topLimit)
-  const height = Math.min(measured || 250, available)
+  const height = Math.min(measured || 0, available)
 
   // A queue lookup has no tapped word: centre the bubble in the upper half.
   const point =
@@ -117,10 +127,18 @@ export function SubtitleBubble({
       ? anchor
       : { x: viewport.width / 2, y: viewport.height * 0.38 }
 
-  const fitsAbove = point.y - height - GAP >= topLimit
-  const fitsBelow = point.y + GAP + height <= bottomLimit
-  const rawTop = fitsBelow && !fitsAbove ? point.y + GAP : point.y - height - GAP
-  const top = Math.max(topLimit, Math.min(rawTop, bottomLimit - height))
+  // Anchor to the whole caption block when the overlay measured it: the card
+  // clears every line of the cue instead of covering the lines above the word.
+  const anchorTop = anchor?.top ?? point.y
+  const anchorBottom = anchor?.bottom ?? point.y
+  const fitsAbove = anchorTop - height - GAP >= topLimit
+  const fitsBelow = anchorBottom + GAP + height <= bottomLimit
+  const rawTop = fitsBelow && !fitsAbove ? anchorBottom + GAP : anchorTop - height - GAP
+  // The first frame only measures the card. Painting it at a guessed height
+  // made the popover appear in one place and jump to another once laid out.
+  const top = placed
+    ? Math.max(topLimit, Math.min(rawTop, bottomLimit - height))
+    : -9999
   const left = Math.max(MARGIN, Math.min(point.x - width / 2, viewport.width - width - MARGIN))
   const rtl = { writingDirection: 'rtl' as const, textAlign: 'right' as const }
   const fullForm = lemma && lemma.toLocaleLowerCase('de') !== word.toLocaleLowerCase('de')
@@ -153,6 +171,7 @@ export function SubtitleBubble({
           onLayout={(event) => {
             const next = Math.round(event.nativeEvent.layout.height)
             if (next !== measured) setMeasured(next)
+            if (measuredKey !== measureKey) setMeasuredKey(measureKey)
           }}
           style={[
             styles.box,
@@ -161,6 +180,7 @@ export function SubtitleBubble({
               left,
               width,
               maxHeight: available,
+              opacity: placed ? 1 : 0,
               backgroundColor: theme.colors.surface,
               borderColor: theme.colors.border,
               borderRadius: theme.radius.control,
