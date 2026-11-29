@@ -12,6 +12,10 @@ const MAX_ENTRIES = 400
 export interface CachedPersian {
   persian: string
   persianNote: string | null
+  /** Recognised full form (separable infinitive, fixed preposition, phrase). */
+  lemma?: string | null
+  /** Short Persian note about a split verb or fixed preposition. */
+  formNote?: string | null
   source: 'library' | 'ai'
 }
 
@@ -19,6 +23,8 @@ interface Entry {
   key: string
   persian: string
   persianNote: string | null
+  lemma?: string | null
+  formNote?: string | null
   source: 'library' | 'ai'
   model: string
   updatedAt: number
@@ -74,6 +80,8 @@ export async function readPersianCache(
   return {
     persian: hit.persian,
     persianNote: hit.persianNote,
+    lemma: hit.lemma ?? null,
+    formNote: hit.formNote ?? null,
     source: hit.source,
   }
 }
@@ -134,6 +142,8 @@ export async function listPersianCache(
         result: {
           persian: entry.persian,
           persianNote: entry.persianNote,
+          lemma: entry.lemma ?? null,
+          formNote: entry.formNote ?? null,
           source: entry.source,
         },
       }
@@ -176,6 +186,8 @@ export async function writePersianCacheMany(
       key,
       persian: write.result.persian,
       persianNote: write.result.persianNote,
+      lemma: write.result.lemma ?? null,
+      formNote: write.result.formNote ?? null,
       source: write.result.source,
       model: write.model,
       updatedAt: now,

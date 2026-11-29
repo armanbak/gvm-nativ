@@ -9,7 +9,7 @@ import {
   View,
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { Check, ListPlus, Sparkle, WarningCircle, X } from 'phosphor-react-native'
+import { X } from 'phosphor-react-native'
 import { useApp } from '@/state/app-provider'
 import { AppText } from '@/components/ui/text'
 import { Button, IconButton } from '@/components/ui/button'
@@ -34,24 +34,27 @@ interface SubtitleBubbleProps {
   /** When the tap came from the picture, keep the bubble inside this rect. */
   bounds?: BubbleBounds | null
   word: string
-  splitLabel: string | null
-  cue: string
   persian: string | null
   persianNote: string | null
+  /** Recognised full form the selection belongs to. */
+  lemma: string | null
+  /** Short Persian note about a split verb or fixed preposition. */
+  formNote: string | null
+  source: 'library' | 'ai' | null
   loading: boolean
   error: string | null
   queued: boolean
+  /** The tap action is "Persian + queue", so the queue status is shown. */
+  showQueueStatus: boolean
   resolving: boolean
   onClose: () => void
   onRetry: () => void
   onSave: () => void
-  onToggleQueue: () => void
 }
 
-const MARGIN = 12
-const GAP = 14
-const MAX_WIDTH = 340
-const RADIUS = 20
+const MARGIN = 8
+const GAP = 8
+const MAX_WIDTH = 288
 /** Below this the popover escapes the picture instead of shrinking into it. */
 const MIN_STAGE_HEIGHT = 270
 /** Loaded by the app provider; a real RTL face instead of the UI font. */
@@ -62,27 +65,27 @@ const PERSIAN_FONT = 'vazirmatn-600'
  * It lives in a transparent modal so the player's overflow-hidden stage can
  * never clip it, and it flips above/below the word and clamps to the edges.
  *
- * The card is deliberately quiet: one surface, one hairline border, no accent
- * rules or badges. The meaning is the hero; the word and its sentence are a
- * small caption above it.
+ * This mirrors the web bubble: word and source, the Persian sense, its note,
+ * the recognised full form and finally the two actions.
  */
 export function SubtitleBubble({
   visible,
   anchor,
   bounds,
   word,
-  splitLabel,
-  cue,
   persian,
   persianNote,
+  lemma,
+  formNote,
+  source,
   loading,
   error,
   queued,
+  showQueueStatus,
   resolving,
   onClose,
   onRetry,
   onSave,
-  onToggleQueue,
 }: SubtitleBubbleProps) {
   const { theme } = useApp()
   const insets = useSafeAreaInsets()
@@ -115,15 +118,14 @@ export function SubtitleBubble({
       : { x: viewport.width / 2, y: viewport.height * 0.38 }
 
   const fitsAbove = point.y - height - GAP >= topLimit
-  const fitsBelow = point.y + GAP + 4 + height <= bottomLimit
-  const rawTop = fitsBelow && !fitsAbove ? point.y + GAP + 4 : point.y - height - GAP
+  const fitsBelow = point.y + GAP + height <= bottomLimit
+  const rawTop = fitsBelow && !fitsAbove ? point.y + GAP : point.y - height - GAP
   const top = Math.max(topLimit, Math.min(rawTop, bottomLimit - height))
   const left = Math.max(MARGIN, Math.min(point.x - width / 2, viewport.width - width - MARGIN))
-  const arrowX = Math.max(24, Math.min(point.x - left, width - 24))
-  const arrowBelow = top > point.y
-  const coversPoint = point.y >= top && point.y <= top + height
   const rtl = { writingDirection: 'rtl' as const, textAlign: 'right' as const }
-  const failed = Boolean(error) || (!loading && !persian)
+  const fullForm = lemma && lemma.toLocaleLowerCase('de') !== word.toLocaleLowerCase('de')
+  const sourceLabel =
+    source === 'library' ? 'From your library' : source === 'ai' ? 'Instant AI' : null
 
   return (
     <Modal
@@ -161,133 +163,112 @@ export function SubtitleBubble({
               maxHeight: available,
               backgroundColor: theme.colors.surface,
               borderColor: theme.colors.border,
-              borderRadius: RADIUS,
+              borderRadius: theme.radius.control,
             },
           ]}
         >
-          {coversPoint ? null : (
-            <View
-              pointerEvents="none"
-              style={[
-                styles.arrow,
-                {
-                  left: arrowX - 7,
-                  backgroundColor: theme.colors.surface,
-                  borderColor: theme.colors.border,
-                  ...(arrowBelow
-                    ? { top: -7, borderLeftWidth: 1, borderTopWidth: 1 }
-                    : { bottom: -7, borderRightWidth: 1, borderBottomWidth: 1 }),
-                },
-              ]}
-            />
-          )}
-
-          <View style={styles.head}>
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <AppText size="md" weight="700" numberOfLines={2} style={styles.word}>
-                {splitLabel ?? word}
-              </AppText>
-              <AppText size="xs" muted numberOfLines={2} style={styles.cue}>
-                {cue}
-              </AppText>
-            </View>
-            <IconButton
-              accessibilityLabel="Close meaning"
-              icon={<X size={16} weight="bold" color={theme.colors.textMuted} />}
-              onPress={onClose}
-            />
-          </View>
-
           <ScrollView
-            style={{ flexGrow: 0, flexShrink: 1, maxHeight: Math.max(96, available - 180) }}
+            style={{ flexGrow: 0, flexShrink: 1 }}
             contentContainerStyle={styles.body}
             showsVerticalScrollIndicator={false}
           >
+            <View style={styles.head}>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <AppText size="md" weight="600" numberOfLines={1}>
+                  {word}
+                </AppText>
+                {sourceLabel ? (
+                  <AppText
+                    size="xs"
+                    weight="700"
+                    muted
+                    style={styles.source}
+                    numberOfLines={1}
+                  >
+                    {sourceLabel}
+                  </AppText>
+                ) : null}
+              </View>
+              <IconButton
+                size={28}
+                accessibilityLabel="Close meaning"
+                icon={<X size={14} weight="bold" color={theme.colors.textMuted} />}
+                onPress={onClose}
+              />
+            </View>
+
             {loading ? (
               <View style={styles.loading}>
                 <ActivityIndicator size="small" color={theme.colors.accent} />
-                <View style={{ flex: 1, gap: 4 }}>
-                  <AppText size="sm" weight="600">
-                    Reading this sentence…
-                  </AppText>
-                </View>
               </View>
             ) : persian ? (
-              <View style={{ gap: 12 }}>
+              <>
                 <AppText
-                  size="xl"
-                  weight="600"
-                  style={[rtl, { fontFamily: PERSIAN_FONT, lineHeight: 38 }]}
+                  size="md"
+                  weight="500"
+                  style={[rtl, styles.persian, { fontFamily: PERSIAN_FONT }]}
                 >
                   {persian}
                 </AppText>
                 {persianNote ? (
-                  <View
-                    style={[
-                      styles.note,
-                      { backgroundColor: theme.colors.accentSoft },
-                    ]}
+                  <AppText
+                    size="sm"
+                    muted
+                    style={[rtl, styles.note, { fontFamily: PERSIAN_FONT }]}
                   >
-                    <AppText
-                      size="sm"
-                      color={theme.colors.accentStrong}
-                      style={[rtl, { fontFamily: PERSIAN_FONT, lineHeight: 26 }]}
-                    >
-                      {persianNote}
-                    </AppText>
-                  </View>
+                    {persianNote}
+                  </AppText>
                 ) : null}
-              </View>
+                {fullForm ? (
+                  <AppText size="xs" muted style={styles.meta}>
+                    Full form:{' '}
+                    <AppText size="xs" weight="600">
+                      {lemma}
+                    </AppText>
+                  </AppText>
+                ) : null}
+                {formNote ? (
+                  <AppText
+                    size="xs"
+                    muted
+                    style={[rtl, styles.formNote, { fontFamily: PERSIAN_FONT }]}
+                  >
+                    {formNote}
+                  </AppText>
+                ) : null}
+              </>
             ) : (
-              <View style={styles.loading}>
-                <WarningCircle
-                  size={19}
-                  weight="fill"
-                  color={theme.colors.warningStrong}
-                  style={{ marginTop: 1 }}
+              <>
+                <AppText size="sm" muted style={styles.failure}>
+                  {error ?? 'Nothing came back.'}
+                </AppText>
+                <Button
+                  title="Retry"
+                  small
+                  variant="ghost"
+                  full
+                  style={styles.action}
+                  onPress={onRetry}
                 />
-                <View style={{ flex: 1, gap: 4 }}>
-                  <AppText size="sm" weight="600">
-                    No meaning came back
-                  </AppText>
-                  <AppText size="xs" muted>
-                    {error ?? 'The model returned an empty answer for this word.'}
-                  </AppText>
-                </View>
-              </View>
+              </>
             )}
-          </ScrollView>
 
-          <View style={[styles.footer, { borderTopColor: theme.colors.border }]}>
-            <View style={styles.actionRow}>
-              <Button
-                title="Full entry"
-                small
-                variant="primary"
-                full
-                icon={<Sparkle size={14} weight="bold" />}
-                loading={resolving}
-                style={{ flex: 1 }}
-                onPress={onSave}
-              />
-              <Button
-                title={queued ? 'Queued' : 'Queue'}
-                small
-                variant={queued ? 'soft' : 'outline'}
-                icon={
-                  queued ? (
-                    <Check size={14} weight="bold" color={theme.colors.accentStrong} />
-                  ) : (
-                    <ListPlus size={14} weight="bold" />
-                  )
-                }
-                onPress={onToggleQueue}
-              />
-            </View>
-            {failed ? (
-              <Button title="Try again" small variant="ghost" full onPress={onRetry} />
+            {showQueueStatus ? (
+              <AppText size="xs" muted style={styles.queueStatus}>
+                {queued ? 'Queued for the full entry.' : 'Removed from the queue.'}
+              </AppText>
             ) : null}
-          </View>
+
+            <Button
+              title="Full meaning"
+              small
+              variant="ghost"
+              full
+              loading={resolving}
+              style={styles.action}
+              onPress={onSave}
+            />
+          </ScrollView>
         </View>
       </View>
     </Modal>
@@ -299,56 +280,54 @@ const styles = StyleSheet.create({
   box: {
     position: 'absolute',
     borderWidth: 1,
-    overflow: 'visible',
+    overflow: 'hidden',
     elevation: 16,
     shadowColor: '#0d1017',
     shadowOpacity: 0.22,
     shadowRadius: 32,
     shadowOffset: { width: 0, height: 18 },
   },
-  arrow: {
-    position: 'absolute',
-    width: 14,
-    height: 14,
-    transform: [{ rotate: '45deg' }],
+  body: {
+    padding: 12,
   },
   head: {
     flexDirection: 'row',
     alignItems: 'flex-start',
     gap: 8,
-    paddingLeft: 18,
-    paddingRight: 10,
-    paddingTop: 16,
-    paddingBottom: 4,
   },
-  word: { letterSpacing: -0.2 },
-  cue: { marginTop: 3, lineHeight: 17 },
-  body: {
-    paddingHorizontal: 18,
-    paddingTop: 10,
-    paddingBottom: 16,
+  source: {
+    marginTop: 2,
+    letterSpacing: 0.7,
+    textTransform: 'uppercase',
   },
   loading: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 11,
-    paddingVertical: 6,
+    alignItems: 'center',
+    paddingVertical: 10,
+    marginTop: 4,
+  },
+  persian: {
+    marginTop: 4,
+    lineHeight: 30,
   },
   note: {
-    borderRadius: 12,
-    paddingHorizontal: 13,
-    paddingVertical: 10,
+    marginTop: 4,
+    lineHeight: 25,
   },
-  footer: {
-    borderTopWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: 16,
-    paddingTop: 12,
-    paddingBottom: 14,
-    gap: 6,
+  meta: {
+    marginTop: 4,
   },
-  actionRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
+  formNote: {
+    marginTop: 4,
+    lineHeight: 21,
+  },
+  failure: {
+    marginTop: 4,
+    fontStyle: 'italic',
+  },
+  queueStatus: {
+    marginTop: 4,
+  },
+  action: {
+    marginTop: 8,
   },
 })

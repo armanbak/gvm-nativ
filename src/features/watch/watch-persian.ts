@@ -184,6 +184,10 @@ export function splitLabelForQueue(item: QueueItem): string | null {
 export interface PersianResult {
   persian: string | null
   persianNote: string | null
+  /** Recognised full form (separable infinitive, fixed preposition, phrase). */
+  lemma?: string | null
+  /** Short Persian note about a split verb or fixed preposition. */
+  formNote?: string | null
   error: string | null
   source?: 'library' | 'ai'
 }
@@ -208,7 +212,12 @@ export async function requestPersianOnly(
   profileId: string,
   input: { selection: string; context?: string; cue?: string; model: string },
 ): Promise<PersianResult> {
-  const answer = await aiRequest<{ persian: string; persianNote?: string }>(profileId, {
+  const answer = await aiRequest<{
+    persian: string
+    persianNote?: string | null
+    lemma?: string | null
+    formNote?: string | null
+  }>(profileId, {
     task: 'persian_only',
     selection: input.selection,
     context: input.context,
@@ -219,6 +228,8 @@ export async function requestPersianOnly(
   return {
     persian: answer.persian,
     persianNote: typeof answer.persianNote === 'string' ? answer.persianNote : null,
+    lemma: typeof answer.lemma === 'string' ? answer.lemma : null,
+    formNote: typeof answer.formNote === 'string' ? answer.formNote : null,
     error: null,
     source: 'ai',
   }
@@ -353,6 +364,8 @@ export interface AcceptedPersian {
   candidate: PrefetchCandidate
   persian: string
   persianNote: string | null
+  lemma: string | null
+  formNote: string | null
 }
 
 export function readPersianBatch(
@@ -378,7 +391,13 @@ export function readPersianBatch(
     const item = items[itemIndex]!
     levels.push({ selection: candidate.selection, level: item.level })
     if (item.level && cefrAtLeast(item.level, minLevel) && item.persian) {
-      accepted.push({ candidate, persian: item.persian, persianNote: item.persianNote })
+      accepted.push({
+        candidate,
+        persian: item.persian,
+        persianNote: item.persianNote,
+        lemma: item.lemma ?? null,
+        formNote: item.formNote ?? null,
+      })
     }
   }
   return { levels, accepted }
@@ -505,10 +524,16 @@ export function useWatchPrefetch(input: {
         if (accepted.length > 0) {
           await writePersianCacheMany(
             videoKey,
-            accepted.map(({ candidate, persian, persianNote }) => ({
+            accepted.map(({ candidate, persian, persianNote, lemma, formNote }) => ({
               selection: candidate.selection,
               sentence: candidate.sentence,
-              result: { persian, persianNote, source: 'ai' as const } satisfies CachedPersian,
+              result: {
+                persian,
+                persianNote,
+                lemma,
+                formNote,
+                source: 'ai' as const,
+              } satisfies CachedPersian,
               model,
             })),
           )

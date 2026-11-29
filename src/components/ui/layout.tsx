@@ -32,6 +32,8 @@ interface PageProps {
   edges?: ('top' | 'bottom' | 'left' | 'right')[]
   /** Extra room above the floating tab bar. */
   aboveNav?: boolean
+  /** Paints the decorative theme background. Only Settings opts in. */
+  background?: boolean
   refreshControl?: ScrollViewProps['refreshControl']
 }
 
@@ -44,6 +46,7 @@ export function Page({
   contentStyle,
   edges = ['top', 'left', 'right'],
   aboveNav = true,
+  background = false,
   refreshControl,
 }: PageProps) {
   const { theme } = useApp()
@@ -56,7 +59,7 @@ export function Page({
   ]
   return (
     <View style={[styles.root, { backgroundColor: theme.colors.bg }, style]}>
-      <BackgroundLayer />
+      {background ? <BackgroundLayer /> : null}
       <SafeAreaView style={styles.flex} edges={edges}>
         {scroll ? (
           <ScrollView

@@ -25,6 +25,7 @@ import java.util.Locale
 class FocusBlockerUi(
   private val context: Context,
   onOpenWortschatz: () -> Unit,
+  onFreeMemory: () -> Unit,
   onEmergencyCall: () -> Unit,
   onOpenApp: (String) -> Unit,
 ) {
@@ -154,6 +155,14 @@ class FocusBlockerUi(
         ViewGroup.LayoutParams.MATCH_PARENT,
         dp(52),
       ).apply { topMargin = dp(28) },
+    )
+
+    column.addView(
+      actionButton("Free memory", primary = false, onClick = onFreeMemory),
+      LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT,
+        dp(52),
+      ).apply { topMargin = dp(10) },
     )
 
     column.addView(

@@ -14,16 +14,24 @@ export function StackPage({
   actions,
   scroll = true,
   showSettings = true,
+  background = false,
 }: {
   title: string
   children: ReactNode
   actions?: ReactNode
   scroll?: boolean
   showSettings?: boolean
+  /** Settings is the only stack screen with the decorative background. */
+  background?: boolean
 }) {
   const { theme } = useApp()
   return (
-    <Page scroll={scroll} aboveNav={false} edges={['top', 'bottom', 'left', 'right']}>
+    <Page
+      scroll={scroll}
+      aboveNav={false}
+      background={background}
+      edges={['top', 'bottom', 'left', 'right']}
+    >
       <View
         style={{
           flexDirection: 'row',

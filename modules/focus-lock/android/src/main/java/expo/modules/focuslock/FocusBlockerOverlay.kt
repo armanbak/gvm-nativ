@@ -19,13 +19,14 @@ import android.view.WindowManager
 class FocusBlockerOverlay(
   private val context: Context,
   onOpenWortschatz: () -> Unit,
+  onFreeMemory: () -> Unit,
   onEmergencyCall: () -> Unit,
   onOpenApp: (String) -> Unit,
 ) {
   private val windowManager =
     context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
   private val handler = Handler(Looper.getMainLooper())
-  private val ui = FocusBlockerUi(context, onOpenWortschatz, onEmergencyCall, onOpenApp)
+  private val ui = FocusBlockerUi(context, onOpenWortschatz, onFreeMemory, onEmergencyCall, onOpenApp)
   private var root: View? = null
 
   var isShowing = false

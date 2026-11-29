@@ -9,7 +9,6 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Plus, UserCircle, WarningCircle } from 'phosphor-react-native'
 import { useApp } from '@/state/app-provider'
-import { BackgroundLayer } from '@/components/ui/background'
 import { Logo } from '@/components/brand/logo'
 import { AppText } from '@/components/ui/text'
 import { Button } from '@/components/ui/button'
@@ -53,7 +52,6 @@ export function AccountGate() {
 
   return (
     <View style={[styles.root, { backgroundColor: theme.colors.bg }]}>
-      <BackgroundLayer />
       <KeyboardAvoidingView behavior="padding" style={styles.flex}>
         <ScrollView
           contentContainerStyle={[

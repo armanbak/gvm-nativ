@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import {
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -70,13 +71,15 @@ export function Input({ label, error, style, right, onFocus, onBlur, ...rest }: 
             borderRadius: theme.radius.control,
             minHeight: theme.layout.controlH,
           },
-          focused
+          // Do not add elevation here: on Android, changing elevation when the
+          // input gains focus makes the EditText lose focus and closes the IME.
+          // The accent border below is the Android focus treatment.
+          focused && Platform.OS === 'ios'
             ? {
                 shadowColor: theme.colors.accent,
                 shadowOpacity: theme.mode === 'dark' ? 0.3 : 0.18,
                 shadowRadius: 8,
                 shadowOffset: { width: 0, height: 0 },
-                elevation: 1,
               }
             : null,
         ]}

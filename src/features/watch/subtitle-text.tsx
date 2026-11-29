@@ -47,6 +47,9 @@ export function SubtitleText({
           <Text
             key={token.key}
             onPress={(event) => {
+              // A word tap opens the meaning bubble; it must not also seek the
+              // line card it sits in.
+              event.stopPropagation()
               const { pageX, pageY } = event.nativeEvent
               onTap(token.word, { x: pageX, y: pageY })
             }}

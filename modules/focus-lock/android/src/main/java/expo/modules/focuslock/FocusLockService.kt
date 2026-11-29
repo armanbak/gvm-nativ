@@ -194,6 +194,7 @@ class FocusLockService : AccessibilityService() {
         FocusBlockerOverlay(
           this,
           { openWortschatz() },
+          { freeMemory() },
           { openDialer() },
           { openAppInternal(it) },
         )
@@ -574,6 +575,24 @@ class FocusLockService : AccessibilityService() {
       clearTransitionInternal()
       Toast.makeText(this, "Wortschatz could not be opened.", Toast.LENGTH_LONG).show()
     }
+  }
+
+  /**
+   * Closes background work of ordinary apps, then brings Wortschatz forward.
+   * The lock itself is untouched: its store, timer and service keep running.
+   */
+  private fun freeMemory() {
+    Thread {
+      val closed = FocusMemory.freeBackgroundProcesses(applicationContext)
+      handler.post {
+        Toast.makeText(
+          this,
+          if (closed > 0) "Background apps closed." else "Nothing else was running.",
+          Toast.LENGTH_SHORT,
+        ).show()
+        openWortschatz()
+      }
+    }.start()
   }
 
   private fun openAppInternal(packageName: String) {

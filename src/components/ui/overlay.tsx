@@ -32,7 +32,6 @@ export function Sheet({ visible, onClose, title, description, children, height =
   // like the background itself was being dragged upwards.
   const progress = useSharedValue(visible ? 1 : 0)
   const reduce = theme.motion === 'reduced'
-
   useEffect(() => {
     progress.value = visible
       ? reduce

@@ -41,7 +41,6 @@ import {
   aiWordToWord,
   detectSeparableVerb,
   normalizeGermanLemma,
-  separableSplitLabel,
   type CaptionCue,
   type SubtitleTap,
   type YoutubeVideoSummary,
@@ -81,6 +80,7 @@ import {
 } from './watch-persian'
 import {
   DEFAULT_SUBTITLE_LAYOUT,
+  DEFAULT_SUBTITLE_WIDTH,
   SUBTITLE_FONT_SIZE_MAX,
   SUBTITLE_FONT_SIZE_MIN,
   SUBTITLE_WIDTH_MAX,
@@ -106,6 +106,7 @@ import {
   type BubbleBounds,
 } from './subtitle-bubble'
 import { SubtitleOverlay } from './subtitle-overlay'
+import { SubtitleLines } from './subtitle-lines'
 import { PlayerStageChrome, INLINE_DECK_HEIGHT, type ChromeDownloadState } from './player-controls'
 import {
   cancelDownload,
@@ -150,9 +151,11 @@ interface Bubble {
   selection: string
   sentence: string
   cue: string
-  splitLabel: string | null
   persian: string | null
   persianNote: string | null
+  lemma: string | null
+  formNote: string | null
+  source: 'library' | 'ai' | null
   loading: boolean
   error: string | null
   /** Page coordinates of the tapped word; null for lookups from the queue. */
@@ -298,6 +301,8 @@ export function WatchPlayerView({
   const [fetchingQueue, setFetchingQueue] = useState(false)
   const [fullscreen, setFullscreen] = useState(false)
   const [chromeVisible, setChromeVisible] = useState(true)
+  /** Painted height of the inline deck below the picture. */
+  const [inlineDeckHeight, setInlineDeckHeight] = useState(INLINE_DECK_HEIGHT)
   /** Painted height of the fullscreen deck, reported by the chrome itself. */
   const [fullscreenDeckHeight, setFullscreenDeckHeight] = useState(150)
   const [playbackFailure, setPlaybackFailure] = useState<string | null>(null)
@@ -312,7 +317,19 @@ export function WatchPlayerView({
   const timeRef = useRef(0)
   const durationRef = useRef(duration)
   const videoKeyRef = useRef<string | null>(null)
-  const persianRequests = useRef(new Map<string, Promise<{ persian: string | null; persianNote: string | null; error: string | null }>>())
+  const persianRequests = useRef(
+    new Map<
+      string,
+      Promise<{
+        persian: string | null
+        persianNote: string | null
+        lemma: string | null
+        formNote: string | null
+        source: 'library' | 'ai' | null
+        error: string | null
+      }>
+    >(),
+  )
   const bubbleVersion = useRef(0)
   const queueRef = useRef<QueueItem[]>([])
   /** The "Saving …" notice this screen is waiting to replace when the job ends. */
@@ -587,6 +604,23 @@ export function WatchPlayerView({
     }
   }, [videoKey, settings.playerUseGlobalLayout, settings.playerSubtitleLayout])
 
+  // Global mode takes x/y/fontSize from settings but keeps the native box
+  // width per video. Only reload it when the video or the mode changes so a
+  // resize commit cannot be overwritten by its own settings update.
+  useEffect(() => {
+    if (!settings.playerUseGlobalLayout) return
+    let cancelled = false
+    void readSubtitleLayout(videoKey, settings.playerSubtitleLayout).then((next) => {
+      if (!cancelled) {
+        setSubtitleLayout((current) => ({ ...current, width: next.width }))
+      }
+    })
+    return () => {
+      cancelled = true
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the shared layout has no width
+  }, [videoKey, settings.playerUseGlobalLayout])
+
   useEffect(() => {
     if (!videoKey) return
     let cancelled = false
@@ -854,29 +888,46 @@ export function WatchPlayerView({
 
   /* ------------------------------- subtitles ------------------------------- */
 
-  const layout = settings.playerUseGlobalLayout ? settings.playerSubtitleLayout : subtitleLayout
+  const layout: SubtitleLayout = settings.playerUseGlobalLayout
+    ? {
+        ...settings.playerSubtitleLayout,
+        // The shared global layout has no width field, so the box width lives
+        // in the native per-video layout and is merged back in here.
+        width: subtitleLayout.width ?? DEFAULT_SUBTITLE_WIDTH,
+      }
+    : subtitleLayout
 
   function updateLayout(patch: Partial<SubtitleLayout>): void {
     const next: SubtitleLayout = {
       x: layout.x,
       y: layout.y,
       fontSize: layout.fontSize,
-      width: 'width' in layout && typeof layout.width === 'number' ? layout.width : 80,
+      width: layout.width ?? DEFAULT_SUBTITLE_WIDTH,
       ...patch,
     }
-    if (settings.playerUseGlobalLayout) {
-      updateSettings({ playerSubtitleLayout: next })
-      return
-    }
+    // Keep the native width (and the last placement) with this video; the
+    // shared settings shape only carries x, y and fontSize.
     setSubtitleLayout(next)
     void writeSubtitleLayout(videoKey, next)
+    if (settings.playerUseGlobalLayout) {
+      updateSettings({
+        playerSubtitleLayout: {
+          x: next.x,
+          y: next.y,
+          fontSize: next.fontSize,
+        },
+      })
+    }
   }
 
-  /** A drag on the video commits the new centre and ends move mode. */
+  /** A drag or resize on the video commits the new geometry and ends move mode. */
   function moveSubtitle(next: SubtitleLayout, commit = true): void {
     if (!commit) return
-    updateLayout({ x: next.x, y: next.y })
-    setSubtitleMoveMode(false)
+    updateLayout({
+      x: next.x,
+      y: next.y,
+      ...(typeof next.width === 'number' ? { width: next.width } : {}),
+    })
   }
 
   function seekBy(delta: number): void {
@@ -1045,12 +1096,34 @@ export function WatchPlayerView({
     selection: string,
     sentence: string,
     cue: string,
-  ): Promise<{ persian: string | null; persianNote: string | null; error: string | null }> {
-    if (!profile) return { persian: null, persianNote: null, error: 'No profile is active.' }
+  ): Promise<{
+    persian: string | null
+    persianNote: string | null
+    lemma: string | null
+    formNote: string | null
+    source: 'library' | 'ai' | null
+    error: string | null
+  }> {
+    if (!profile)
+      return {
+        persian: null,
+        persianNote: null,
+        lemma: null,
+        formNote: null,
+        source: null,
+        error: 'No profile is active.',
+      }
     const cached = await readPersianCache(videoKeyRef.current, selection, sentence, bubbleModel)
     if (cached) {
       updateQueuePersian(word, sentence, cached.persian, cached.persianNote, bubbleModel, 'ready')
-      return { persian: cached.persian, persianNote: cached.persianNote, error: null }
+      return {
+        persian: cached.persian,
+        persianNote: cached.persianNote,
+        lemma: cached.lemma ?? null,
+        formNote: cached.formNote ?? null,
+        source: cached.source,
+        error: null,
+      }
     }
     const requestKey = `${bubbleModel}|||${selection.toLocaleLowerCase('de')}|||${sentence}`
     const inflight = persianRequests.current.get(requestKey)
@@ -1069,7 +1142,13 @@ export function WatchPlayerView({
             videoKeyRef.current,
             selection,
             sentence,
-            { persian: answer.persian, persianNote: answer.persianNote, source: 'ai' },
+            {
+              persian: answer.persian,
+              persianNote: answer.persianNote,
+              lemma: answer.lemma ?? null,
+              formNote: answer.formNote ?? null,
+              source: 'ai',
+            },
             bubbleModel,
           )
         }
@@ -1081,12 +1160,22 @@ export function WatchPlayerView({
           bubbleModel,
           answer.persian ? 'ready' : 'failed',
         )
-        return answer
+        return {
+          persian: answer.persian,
+          persianNote: answer.persianNote,
+          lemma: answer.lemma ?? null,
+          formNote: answer.formNote ?? null,
+          source: answer.source ?? null,
+          error: answer.error,
+        }
       } catch (error) {
         updateQueuePersian(word, sentence, null, null, bubbleModel, 'failed')
         return {
           persian: null,
           persianNote: null,
+          lemma: null,
+          formNote: null,
+          source: null,
           error: persianErrorMessage(error),
         }
       } finally {
@@ -1123,9 +1212,11 @@ export function WatchPlayerView({
       selection,
       sentence,
       cue,
-      splitLabel: separableSplitLabel(word, sentence, cue, next),
       persian: null,
       persianNote: null,
+      lemma: null,
+      formNote: null,
+      source: null,
       loading: true,
       error: null,
       anchor: anchor ?? null,
@@ -1138,6 +1229,9 @@ export function WatchPlayerView({
             ...current,
             persian: result.persian,
             persianNote: result.persianNote,
+            lemma: result.lemma,
+            formNote: result.formNote,
+            source: result.source,
             loading: false,
             error: result.error,
           }
@@ -1269,7 +1363,7 @@ export function WatchPlayerView({
         title: studyTitle,
       })
       setWordSheet({
-        selection: bubble.selection,
+        selection: bubble.lemma?.trim() || bubble.selection,
         sentence: bubble.sentence,
         cue: bubble.cue,
         sectionIds: dest ? [dest.sectionId] : [],
@@ -1436,7 +1530,7 @@ export function WatchPlayerView({
   const overlayBottomInset = chromeVisible
     ? fullscreen
       ? fullscreenDeckHeight + 8
-      : INLINE_DECK_HEIGHT
+      : 12
     : fullscreen
       ? insets.bottom + 10
       : 12
@@ -1446,6 +1540,44 @@ export function WatchPlayerView({
     bubbleQueueWords !== null &&
     (bubbleQueueWords.has(bubble.word.toLocaleLowerCase('de')) ||
       bubbleQueueWords.has(bubble.selection.toLocaleLowerCase('de')))
+
+  const chromeProps = {
+    title: studyTitle,
+    subtitle: sourceLabel,
+    playing,
+    position,
+    duration,
+    seekSeconds: settings.playerSeekSeconds,
+    fullscreen,
+    canSeek,
+    offline: source.kind === 'offline',
+    playbackFailed: playbackFailure !== null,
+    downloadState,
+    downloadProgress,
+    queueCount: queue.length,
+    canDownload: downloadVideoId !== null,
+    canMoveSubtitles: overlayIndexes.length > 0,
+    moveSubtitles: subtitleMoveMode,
+    insetTop: insets.top,
+    insetBottom: insets.bottom,
+    insetLeft: insets.left,
+    insetRight: insets.right,
+    onBack: fullscreen ? closeFullscreen : onBack,
+    onTogglePlayback: () => setToggleSignal({ nonce: Date.now() }),
+    onSeekTo: seekTo,
+    onSeekBy: seekBy,
+    onToggleFullscreen: () => {
+      if (fullscreen) closeFullscreen()
+      else openFullscreen()
+    },
+    onOpenTranscript: () => setTranscriptOpen(true),
+    onOpenOptions: () => setOptionsOpen(true),
+    onOpenQueue: () => setQueueOpen(true),
+    onDownload: requestDownload,
+    onToggleMoveSubtitles: () => setSubtitleMoveMode((active) => !active),
+    onShowControls: () => setChromeVisible(true),
+    onHideControls: () => setChromeVisible(false),
+  }
 
   return (
     <View style={[styles.root, { backgroundColor: theme.colors.bg }]}>
@@ -1627,51 +1759,46 @@ export function WatchPlayerView({
             bubbleOpen={bubble !== null}
             moveMode={subtitleMoveMode}
             onMove={moveSubtitle}
+            onMoveModeChange={setSubtitleMoveMode}
             queued={(sentence) => queuedFor(queue, sentence)}
             onTap={tapSubtitleWord}
           />
         ) : null}
 
-        <PlayerStageChrome
-          title={studyTitle}
-          subtitle={sourceLabel}
-          playing={playing}
-          position={position}
-          duration={duration}
-          seekSeconds={settings.playerSeekSeconds}
-          visible={chromeVisible}
-          fullscreen={fullscreen}
-          canSeek={canSeek}
-          offline={source.kind === 'offline'}
-          playbackFailed={playbackFailure !== null}
-          downloadState={downloadState}
-          downloadProgress={downloadProgress}
-          queueCount={queue.length}
-          canDownload={downloadVideoId !== null}
-          canMoveSubtitles={overlayIndexes.length > 0}
-          moveSubtitles={subtitleMoveMode}
-          insetTop={insets.top}
-          insetBottom={insets.bottom}
-          insetLeft={insets.left}
-          insetRight={insets.right}
-          onBack={fullscreen ? closeFullscreen : onBack}
-          onTogglePlayback={() => setToggleSignal({ nonce: Date.now() })}
-          onSeekTo={seekTo}
-          onSeekBy={seekBy}
-          onToggleFullscreen={() => {
-            if (fullscreen) closeFullscreen()
-            else openFullscreen()
-          }}
-          onOpenTranscript={() => setTranscriptOpen(true)}
-          onOpenOptions={() => setOptionsOpen(true)}
-          onOpenQueue={() => setQueueOpen(true)}
-          onDownload={requestDownload}
-          onToggleMoveSubtitles={() => setSubtitleMoveMode((active) => !active)}
-          onShowControls={() => setChromeVisible(true)}
-          onHideControls={() => setChromeVisible(false)}
-          onHeightChange={setFullscreenDeckHeight}
-        />
+        {fullscreen ? (
+          <PlayerStageChrome
+            {...chromeProps}
+            visible={chromeVisible}
+            onHeightChange={setFullscreenDeckHeight}
+          />
+        ) : null}
       </View>
+
+      {!fullscreen ? (
+        <View
+          style={{
+            position: 'absolute',
+            top: inlineStageTop + inlineStageHeight - 1,
+            left: inlineStageLeft,
+            width: inlineStageWidth,
+            borderWidth: 1,
+            borderTopWidth: 0,
+            borderColor: theme.colors.border,
+            borderBottomLeftRadius: theme.radius.card,
+            borderBottomRightRadius: theme.radius.card,
+            overflow: 'hidden',
+            backgroundColor: theme.colors.surface,
+            zIndex: 3,
+          }}
+        >
+          <PlayerStageChrome
+            {...chromeProps}
+            fullscreen={false}
+            visible
+            onHeightChange={setInlineDeckHeight}
+          />
+        </View>
+      ) : null}
 
       <ScrollView
         key="content"
@@ -1680,7 +1807,7 @@ export function WatchPlayerView({
         accessibilityElementsHidden={fullscreen}
         importantForAccessibility={fullscreen ? 'no-hide-descendants' : 'auto'}
         contentContainerStyle={{
-          paddingTop: inlineStageTop + inlineStageHeight + 16,
+          paddingTop: inlineStageTop + inlineStageHeight + inlineDeckHeight + 16,
           paddingHorizontal: 16,
           paddingBottom: aboveTabBar(insets.bottom),
           gap: 14,
@@ -1858,33 +1985,16 @@ export function WatchPlayerView({
           ) : null}
 
           {settings.subtitleMode === 'lines' && lineCues.length > 0 ? (
-            <View
-              style={{
-                borderRadius: 16,
-                borderWidth: 1,
-                borderColor: theme.colors.border,
-                backgroundColor: theme.colors.surface,
-                padding: 12,
-                gap: 6,
-              }}
-            >
-              {lineCues.map((index) => {
-                const cue = effectiveCues[index]
-                if (!cue) return null
-                const active = index === activeCueIndex
-                return (
-                  <SubtitleText
-                    key={`${index}-${cue.start}`}
-                    text={cue.text}
-                    queued={queuedFor(queue, cue.text)}
-                    size={active ? 'md' : 'sm'}
-                    color={active ? theme.colors.text : theme.colors.textMuted}
-                    weight={active ? '600' : '400'}
-                    onTap={(word, point) => tapSubtitleWord(word, cue.text, point)}
-                  />
-                )
-              })}
-            </View>
+            <SubtitleLines
+              cues={effectiveCues}
+              indexes={lineCues}
+              activeIndex={activeCueIndex}
+              follow={settings.subtitleFollow}
+              onFollowChange={(follow) => updateSettings({ subtitleFollow: follow })}
+              queued={(sentence) => queuedFor(queue, sentence)}
+              onTap={tapSubtitleWord}
+              onSeek={seekTo}
+            />
           ) : null}
 
           {source.kind === 'upload' && !source.uri && effectiveCues.length > 0 ? (
@@ -2595,22 +2705,21 @@ export function WatchPlayerView({
         anchor={bubble?.anchor ?? null}
         bounds={bubbleBounds}
         word={bubble?.word ?? ''}
-        splitLabel={bubble?.splitLabel ?? null}
-        cue={bubble?.cue ?? ''}
         persian={bubble?.persian ?? null}
         persianNote={bubble?.persianNote ?? null}
+        lemma={bubble?.lemma ?? null}
+        formNote={bubble?.formNote ?? null}
+        source={bubble?.source ?? null}
         loading={bubble?.loading ?? false}
         error={bubble?.error ?? null}
         queued={bubbleQueued}
+        showQueueStatus={settings.subtitleTap === 'persian'}
         resolving={resolving}
         onClose={() => setBubble(null)}
         onRetry={() => {
           if (bubble) void openBubble(bubble.word, bubble.sentence, bubble.anchor ?? undefined)
         }}
         onSave={() => void openBubbleWordSheet()}
-        onToggleQueue={() => {
-          if (bubble) toggleQueue(bubble.word, bubble.sentence)
-        }}
       />
 
       <DownloadQualitySheet

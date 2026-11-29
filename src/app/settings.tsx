@@ -33,7 +33,7 @@ export default function SettingsScreen() {
   }
 
   return (
-    <StackPage title="Settings" scroll={false} showSettings={false}>
+    <StackPage title="Settings" scroll={false} showSettings={false} background>
       <View style={{ marginBottom: 12 }}>
         <SegmentedControl
           options={TABS.map((item) => ({ value: item.value, label: item.label }))}

@@ -36,11 +36,11 @@ import { AppText } from '@/components/ui/text'
 import { formatSeconds } from './helpers'
 
 /**
- * The inline player card reserves this strip under the picture for the control
- * deck, mirroring the web player's bar below the video. Fullscreen measures its
- * own deck because the safe-area inset is added there.
+ * Fallback height of the inline control deck below the picture, before it has
+ * measured itself. The deck mirrors the web player's bar: a 44px play button,
+ * a full-width seek row on phones and a 40px action row.
  */
-export const INLINE_DECK_HEIGHT = 96
+export const INLINE_DECK_HEIGHT = 152
 
 /** Visual download state, derived by the player from the manager store. */
 export type ChromeDownloadState = 'idle' | 'busy' | 'saved' | 'error'
@@ -321,16 +321,14 @@ function ControlDeck({
   const safeBottom = fullscreen ? (insetBottom ?? 0) : 0
   const safeLeft = fullscreen ? (insetLeft ?? 0) : 0
   const safeRight = fullscreen ? (insetRight ?? 0) : 0
-  const playSize = fullscreen ? 46 : 40
-  const buttonSize = fullscreen ? 38 : 32
-  const showLabels = fullscreen && viewport.width >= 600
+  const showLabels = viewport.width >= 640
+  const wide = viewport.width >= 640
   const disabledSeek = !canSeek || playbackFailed
   const atStart = position <= 0.25
   const atEnd = duration > 0 && position >= duration - 0.25
-  const iconColor = theme.colors.text
+  const iconColor = theme.colors.textMuted
 
   function reportHeight(event: LayoutChangeEvent): void {
-    if (!fullscreen) return
     const height = Math.round(event.nativeEvent.layout.height)
     if (height > 0) onHeightChange?.(height)
   }
@@ -348,17 +346,40 @@ function ControlDeck({
       <DownloadSimple size={17} weight="bold" color={theme.colors.textMuted} />
     )
 
+  const seekRow = (
+    <View style={[styles.seekRow, wide ? styles.seekRowWide : styles.seekRowFull]}>
+      <AppText
+        size="xs"
+        weight="600"
+        color={withAlpha(theme.colors.text, 0.8)}
+        style={styles.time}
+        numberOfLines={1}
+      >
+        {formatSeconds(position)}
+      </AppText>
+      {canSeek ? (
+        <SeekBar position={position} duration={duration} onSeekTo={onSeekTo} />
+      ) : (
+        <View style={styles.seekSpacer} />
+      )}
+      <AppText size="xs" weight="500" muted style={styles.time} numberOfLines={1}>
+        {duration > 0 ? formatSeconds(duration) : '--:--'}
+      </AppText>
+    </View>
+  )
+
   return (
     <View
       onLayout={reportHeight}
       style={[
         styles.deck,
-        fullscreen
-          ? { paddingBottom: safeBottom + 10 }
-          : { height: INLINE_DECK_HEIGHT },
         {
-          borderTopWidth: 1,
+          backgroundColor: theme.colors.surface,
           borderTopColor: theme.colors.border,
+          paddingTop: 10,
+          paddingBottom: fullscreen ? safeBottom + 12 : 12,
+          paddingLeft: safeLeft + (fullscreen ? 16 : 12),
+          paddingRight: safeRight + (fullscreen ? 16 : 12),
         },
       ]}
     >
@@ -369,18 +390,7 @@ function ControlDeck({
         end={{ x: 0.5, y: 1 }}
         style={StyleSheet.absoluteFill}
       />
-      <View
-        style={[
-          styles.deckBody,
-          {
-            paddingTop: fullscreen ? 10 : 8,
-            paddingBottom: fullscreen ? 0 : 8,
-            paddingLeft: safeLeft + (fullscreen ? 16 : 12),
-            paddingRight: safeRight + (fullscreen ? 16 : 12),
-            gap: fullscreen ? 8 : 6,
-          },
-        ]}
-      >
+      <View style={{ gap: 8 }}>
         <View style={styles.transportRow}>
           <Pressable
             accessibilityRole="button"
@@ -390,18 +400,15 @@ function ControlDeck({
             style={({ pressed }) => [
               styles.playButton,
               {
-                width: playSize,
-                height: playSize,
-                borderRadius: playSize / 2,
                 backgroundColor: theme.colors.accent,
                 opacity: disabledSeek ? 0.4 : pressed ? 0.78 : 1,
               },
             ]}
           >
             {playing ? (
-              <Pause size={fullscreen ? 21 : 18} weight="fill" color={theme.colors.onAccent} />
+              <Pause size={17} weight="fill" color={theme.colors.onAccent} />
             ) : (
-              <Play size={fullscreen ? 21 : 18} weight="fill" color={theme.colors.onAccent} />
+              <Play size={17} weight="fill" color={theme.colors.onAccent} />
             )}
           </Pressable>
 
@@ -413,14 +420,10 @@ function ControlDeck({
             hitSlop={4}
             style={({ pressed }) => [
               styles.transportButton,
-              {
-                width: buttonSize,
-                height: buttonSize,
-                opacity: disabledSeek || atStart ? 0.35 : pressed ? 0.6 : 1,
-              },
+              { opacity: disabledSeek || atStart ? 0.35 : pressed ? 0.6 : 1 },
             ]}
           >
-            <ArrowCounterClockwise size={fullscreen ? 20 : 17} weight="bold" color={iconColor} />
+            <ArrowCounterClockwise size={18} weight="bold" color={iconColor} />
           </Pressable>
 
           <Pressable
@@ -431,42 +434,16 @@ function ControlDeck({
             hitSlop={4}
             style={({ pressed }) => [
               styles.transportButton,
-              {
-                width: buttonSize,
-                height: buttonSize,
-                opacity: disabledSeek || atEnd ? 0.35 : pressed ? 0.6 : 1,
-              },
+              { opacity: disabledSeek || atEnd ? 0.35 : pressed ? 0.6 : 1 },
             ]}
           >
-            <ArrowClockwise size={fullscreen ? 20 : 17} weight="bold" color={iconColor} />
+            <ArrowClockwise size={18} weight="bold" color={iconColor} />
           </Pressable>
 
-          <AppText
-            size="xs"
-            weight="600"
-            color={theme.colors.text}
-            style={styles.time}
-            numberOfLines={1}
-          >
-            {formatSeconds(position)}
-          </AppText>
-
-          {canSeek ? (
-            <SeekBar position={position} duration={duration} onSeekTo={onSeekTo} />
-          ) : (
-            <View style={styles.seekSpacer} />
-          )}
-
-          <AppText
-            size="xs"
-            weight="500"
-            muted
-            style={styles.time}
-            numberOfLines={1}
-          >
-            {duration > 0 ? formatSeconds(duration) : '--:--'}
-          </AppText>
+          {wide ? seekRow : null}
         </View>
+
+        {!wide ? seekRow : null}
 
         <View style={styles.actionRow}>
           {canMoveSubtitles ? (
@@ -481,12 +458,20 @@ function ControlDeck({
               label={moveSubtitles ? 'Finish moving subtitles' : 'Move subtitles'}
               text="Move"
               active={moveSubtitles}
-              size={buttonSize}
+              size={40}
               showLabel={showLabels}
               onPress={onToggleMoveSubtitles}
             />
           ) : null}
           <View style={styles.actionSpacer} />
+          <DeckButton
+            icon={<SlidersHorizontal size={17} weight="bold" color={theme.colors.textMuted} />}
+            label="Player options"
+            text="Settings"
+            size={40}
+            showLabel={showLabels}
+            onPress={onOpenOptions}
+          />
           {canDownload ? (
             <DeckButton
               icon={downloadIcon}
@@ -499,7 +484,7 @@ function ControlDeck({
               }
               text="Download"
               active={downloadState === 'saved'}
-              size={buttonSize}
+              size={40}
               showLabel={showLabels}
               onPress={onDownload}
             />
@@ -508,7 +493,7 @@ function ControlDeck({
             icon={<ClosedCaptioning size={17} weight="bold" color={theme.colors.textMuted} />}
             label="Transcript"
             text="Transcript"
-            size={buttonSize}
+            size={40}
             showLabel={showLabels}
             onPress={onOpenTranscript}
           />
@@ -520,25 +505,17 @@ function ControlDeck({
                 : 'Lookup queue'
             }
             text="Queue"
-            size={buttonSize}
+            size={40}
             showLabel={showLabels}
             dot={(queueCount ?? 0) > 0}
             onPress={onOpenQueue}
           />
-          <DeckButton
-            icon={<SlidersHorizontal size={17} weight="bold" color={theme.colors.textMuted} />}
-            label="Player options"
-            text="Settings"
-            size={buttonSize}
-            showLabel={showLabels}
-            onPress={onOpenOptions}
-          />
-          {fullscreen && onHideControls ? (
+          {fullscreen ? (
             <DeckButton
               icon={<EyeSlash size={17} weight="bold" color={theme.colors.textMuted} />}
               label="Hide player controls"
               text="Hide"
-              size={buttonSize}
+              size={40}
               showLabel={showLabels}
               onPress={onHideControls}
             />
@@ -554,7 +531,7 @@ function ControlDeck({
             label={fullscreen ? 'Exit fullscreen' : 'Fullscreen'}
             text={fullscreen ? 'Exit' : 'Fullscreen'}
             accent
-            size={buttonSize}
+            size={40}
             showLabel={showLabels}
             onPress={onToggleFullscreen}
           />
@@ -602,7 +579,7 @@ export function PlayerStageChrome(props: StageChromeProps) {
     return (
       <Animated.View
         pointerEvents={visible ? 'box-none' : 'none'}
-        style={[styles.inlineHolder, deckStyle]}
+        style={deckStyle}
       >
         <ControlDeck {...props} />
       </Animated.View>
@@ -740,13 +717,7 @@ export function PlayerStageChrome(props: StageChromeProps) {
 const styles = StyleSheet.create({
   deck: {
     overflow: 'hidden',
-  },
-  inlineHolder: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
-    height: INLINE_DECK_HEIGHT,
+    borderTopWidth: 1,
   },
   deckHolder: {
     position: 'absolute',
@@ -754,11 +725,22 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
   },
-  deckBody: {},
   transportRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 8,
+  },
+  seekRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  seekRowWide: {
+    flex: 1,
+    minWidth: 0,
+  },
+  seekRowFull: {
+    width: '100%',
   },
   actionRow: {
     flexDirection: 'row',
@@ -768,6 +750,9 @@ const styles = StyleSheet.create({
   },
   actionSpacer: { flex: 1, minWidth: 0 },
   playButton: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
     shadowColor: '#000',
@@ -777,12 +762,15 @@ const styles = StyleSheet.create({
     elevation: 3,
   },
   transportButton: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
   },
   time: {
-    minWidth: 30,
-    textAlign: 'center',
+    width: 36,
+    textAlign: 'right',
     fontVariant: ['tabular-nums'],
   },
   seekSpacer: { flex: 1 },
