@@ -459,7 +459,7 @@ export function AddPlaylistSheet({
         ) : null}
         {status ? (
           <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 6 }}>
-            <Plus size={15} style={{ marginTop: 3 }} />
+            <Plus size={15} color={theme.colors.textMuted} style={{ marginTop: 3 }} />
             <AppText size="sm" muted style={{ flex: 1 }}>
               {status}
             </AppText>

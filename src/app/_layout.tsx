@@ -1,6 +1,6 @@
 import { Stack, DarkTheme, DefaultTheme, ThemeProvider } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useRef, type ReactNode } from 'react'
 import {
   ActivityIndicator,
   Platform,
@@ -22,8 +22,8 @@ import { rgba } from '@/theme/tokens'
 /**
  * Android's system navigation area is transparent under edge-to-edge, so the
  * app paints it. Blur whatever is behind that strip, then lay a translucent
- * theme-coloured tint over it; the buttons follow the light/dark style set in
- * Root. The blur target is a sibling of the backdrop, never part of it.
+ * theme-coloured tint over it; the system buttons are themed here as well. The
+ * blur target is a sibling of the backdrop, never part of it.
  */
 function AppFrame({ children }: { children: ReactNode }) {
   const { theme, themeMode } = useApp()
@@ -33,11 +33,26 @@ function AppFrame({ children }: { children: ReactNode }) {
   const showBackdrop = Platform.OS === 'android' && !immersive && insets.bottom > 0
 
   return (
-    <View style={{ flex: 1 }}>
+    <View style={{ flex: 1, backgroundColor: theme.colors.bg }}>
       {Platform.OS === 'android' ? (
-        <BlurTargetView ref={blurTarget} collapsable={false} style={{ flex: 1 }}>
-          {children}
-        </BlurTargetView>
+        <>
+          {/*
+           * `light` paints light (white) system buttons, `dark` paints dark
+           * ones — the opposite of the app theme names. Keep the two mapped
+           * explicitly so the buttons always contrast with the tint below.
+           */}
+          <NavigationBar
+            style={themeMode === 'dark' ? 'light' : 'dark'}
+            hidden={immersive}
+          />
+          <BlurTargetView
+            ref={blurTarget}
+            collapsable={false}
+            style={{ flex: 1, backgroundColor: theme.colors.bg }}
+          >
+            {children}
+          </BlurTargetView>
+        </>
       ) : (
         children
       )}
@@ -58,7 +73,7 @@ function AppFrame({ children }: { children: ReactNode }) {
           <BlurView
             blurTarget={blurTarget}
             blurMethod="dimezisBlurViewSdk31Plus"
-            intensity={themeMode === 'dark' ? 46 : 34}
+            intensity={themeMode === 'dark' ? 58 : 48}
             tint={themeMode === 'dark' ? 'dark' : 'light'}
             style={StyleSheet.absoluteFill}
           />
@@ -68,7 +83,7 @@ function AppFrame({ children }: { children: ReactNode }) {
               {
                 backgroundColor: rgba(
                   theme.colors.bg,
-                  themeMode === 'dark' ? 0.58 : 0.66,
+                  themeMode === 'dark' ? 0.76 : 0.82,
                 ),
               },
             ]}
@@ -89,15 +104,6 @@ function Root() {
     mirrored: false,
     duotoneOpacity: 0.2,
   }
-
-  useEffect(() => {
-    if (Platform.OS !== 'android') return
-    try {
-      NavigationBar.setStyle(themeMode === 'dark' ? 'dark' : 'light')
-    } catch {
-      /* Some OEM builds reject the system-bar style; the backdrop still shows. */
-    }
-  }, [themeMode, immersive])
 
   let content: ReactNode
   if (!ready) {

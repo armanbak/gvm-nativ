@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useContext, type ReactNode } from 'react'
 import {
   ActivityIndicator,
   Pressable,
@@ -8,6 +8,7 @@ import {
   type ViewStyle,
 } from 'react-native'
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated'
+import { IconContext } from 'phosphor-react-native'
 import { useApp } from '@/state/app-provider'
 import { AppText, type FontWeightChoice } from './text'
 
@@ -44,6 +45,7 @@ export function Button({
   accessibilityLabel,
 }: ButtonProps) {
   const { theme } = useApp()
+  const iconContext = useContext(IconContext)
   const scale = useSharedValue(1)
   const reduce = theme.motion === 'reduced'
   const animated = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }))
@@ -136,10 +138,12 @@ export function Button({
       {loading ? (
         <ActivityIndicator size="small" color={palette.color} />
       ) : (
-        <View style={styles.inner}>
-          {icon}
-          {content}
-        </View>
+        <IconContext.Provider value={{ ...iconContext, color: palette.color }}>
+          <View style={styles.inner}>
+            {icon}
+            {content}
+          </View>
+        </IconContext.Provider>
       )}
     </AnimatedPressable>
   )
@@ -205,6 +209,7 @@ export function Chip({
   accessibilityLabel?: string
 }) {
   const { theme } = useApp()
+  const iconContext = useContext(IconContext)
   const foreground = active ? color ?? theme.colors.accentStrong : theme.colors.textMuted
   return (
     <Pressable
@@ -227,10 +232,12 @@ export function Chip({
         opacity: pressed ? 0.75 : 1,
       })}
     >
-      {icon}
-      <AppText size="xs" weight="600" color={foreground}>
-        {label}
-      </AppText>
+      <IconContext.Provider value={{ ...iconContext, color: foreground }}>
+        {icon}
+        <AppText size="xs" weight="600" color={foreground}>
+          {label}
+        </AppText>
+      </IconContext.Provider>
     </Pressable>
   )
 }

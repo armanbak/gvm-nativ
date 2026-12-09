@@ -42,7 +42,7 @@ function ExamplesEditor({
           title="Add example"
           variant="ghost"
           small
-          icon={<Plus size={14} weight="bold" color={theme.colors.text} />}
+          icon={<Plus size={14} weight="bold" />}
           disabled={examples.length >= MAX_EXAMPLES}
           onPress={() => onChange([...examples, { german: '' }])}
         />
@@ -98,7 +98,7 @@ function SimilarWordsEditor({
           title="Add similar word"
           variant="ghost"
           small
-          icon={<Plus size={14} weight="bold" color={theme.colors.text} />}
+          icon={<Plus size={14} weight="bold" />}
           disabled={similarWords.length >= MAX_SIMILAR}
           onPress={() => onChange([...similarWords, { word: '', differenceFa: '' }])}
         />
