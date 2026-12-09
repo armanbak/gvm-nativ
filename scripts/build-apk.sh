@@ -1,13 +1,17 @@
 #!/usr/bin/env bash
-# Build a release APK and print where it landed.
+# Build a release APK and copy it to dist/wortschatz.apk.
 # Extra arguments are forwarded to Gradle, e.g. -PreactNativeArchitectures=arm64-v8a.
 set -euo pipefail
 
-cd "$(dirname "$0")/../android"
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$ROOT"
+source scripts/android-env.sh
 
-export JAVA_HOME="${JAVA_HOME:-$HOME/.local/jdk/17}"
-export ANDROID_HOME="${ANDROID_HOME:-$HOME/Android/Sdk}"
-
+cd android
 ./gradlew assembleRelease "$@"
 
-echo "APK: $(pwd)/app/build/outputs/apk/release/app-release.apk"
+APK="app/build/outputs/apk/release/app-release.apk"
+mkdir -p "$ROOT/dist"
+cp -f "$APK" "$ROOT/dist/wortschatz.apk"
+
+echo "APK: $ROOT/dist/wortschatz.apk ($(du -h "$ROOT/dist/wortschatz.apk" | cut -f1))"

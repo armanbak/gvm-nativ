@@ -74,12 +74,16 @@
     "start": "expo start",
     "start:go": "expo start --go",
     "start:tunnel": "expo start --go --tunnel",
-    "start:usb": "adb reverse tcp:8081 tcp:8081 && expo start --go --localhost",
+    "start:usb": "bash scripts/start-usb.sh",
+    "setup:android": "bash scripts/setup-android.sh",
+    "emulator": "bash scripts/emulator.sh",
     "build:apk": "bash scripts/build-apk.sh",
+    "install:apk": "bash scripts/install-apk.sh",
     "reset-project": "node ./scripts/reset-project.js",
-    "android": "expo run:android",
+    "android": "bash scripts/run-android.sh",
     "ios": "expo run:ios",
     "web": "expo start --web",
+    "typecheck": "tsc --noEmit",
     "lint": "expo lint"
   },
   "private": true

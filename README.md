@@ -1,4 +1,55 @@
-# Welcome to your Expo app 👋
+# Wortschatz
+
+A local-first German vocabulary app built with Expo (SDK 58) and React Native.
+
+## Quick start (this machine)
+
+Everything needed to build Android is already installed under your home directory:
+JDK 17 at `~/.local/jdk/17` and the Android SDK at `~/Android/Sdk`. No sudo is needed.
+Run `source scripts/android-env.sh` in a shell to use `java`, `adb`, `emulator` and
+`sdkmanager` directly.
+
+| What you want | Command |
+| --- | --- |
+| Install the Android toolchain on a new machine | `npm run setup:android` |
+| Start Metro for a development build | `npm start` |
+| Run on the local Android emulator | `npm run emulator`, then `npm run android` |
+| Build a release APK | `npm run build:apk` (writes `dist/wortschatz.apk`) |
+| Install that APK on an emulator or phone | `npm run install:apk` |
+| Test on a phone with Expo Go | `npm run start:go` |
+| Test on a phone over USB | `npm run start:usb` |
+
+The first `npm run setup:android` downloads about 3 GB and is only needed on a
+fresh machine; everything is installed under your home directory. The first
+`npm run emulator` creates the `wortschatz` AVD automatically. The first
+`npm run android` compiles the native development build, so it takes a few minutes;
+later runs are incremental.
+
+Maven Central is heavily throttled on this network; the 275 MB React Native
+debug AAR cannot finish downloading through Gradle. `scripts/init.gradle` is
+linked into `~/.gradle/init.d/` and resolves artifacts from `~/.local/maven-local`
+first. If a Gradle build ever fails with "Remote host terminated the handshake",
+the missing artifact belongs there.
+
+## Run on the local emulator
+
+```bash
+npm run emulator   # boot the AVD and wait until Android is ready
+npm run android    # build, install and start the development app
+```
+
+The AVD is tuned for speed: hardware GPU rendering (`-gpu host`), 8 CPU
+cores and 6 GB RAM. System animations stay at 1x — host rendering is smooth
+enough, and turning them off makes transitions snap and apps switch to their
+reduced-motion mode. The guest shares the host's connection through NAT, so
+it is online as soon as the host is.
+
+For a release build instead:
+
+```bash
+npm run build:apk
+npm run install:apk
+```
 
 ## Test on your Android phone
 
@@ -32,9 +83,8 @@ npm run start:usb
 ```
 
 That runs `adb reverse tcp:8081 tcp:8081` and starts Expo in localhost mode, so the
-phone reaches Metro through the cable and no incoming firewall rule is needed. If
-`adb` is not on your `PATH`, use the full path to the Android SDK's
-`platform-tools/adb` in the first command, then run `npx expo start --go --localhost`.
+phone reaches Metro through the cable and no incoming firewall rule is needed. The
+helper script adds the SDK's `platform-tools` to `PATH` for you.
 
 The app keeps its SQLite database inside its own storage, so profiles survive app restarts
 and reloads. To see the first-run profile screen again, open **Settings → Account**, sign out,
@@ -45,11 +95,12 @@ then delete the profiles there.
 Use this only when you need native code changes (config plugins, a new native module):
 
 ```bash
-npx expo run:android
+npm run android
 ```
 
-That path requires JDK 17 and the Android SDK, with `ANDROID_HOME` pointing at the SDK.
-If those are missing, Expo Go above is the easy option.
+The wrapper points `JAVA_HOME` and `ANDROID_HOME` at the local toolchain, so it works
+from any shell. You need a booted emulator or a connected phone (Expo Go cannot load
+custom native code).
 
 ### Build an installable APK
 
@@ -60,16 +111,23 @@ npm run build:apk
 ```
 
 The script uses `JAVA_HOME` and `ANDROID_HOME` when they are set, and falls back to
-`~/.local/jdk/17` and `~/Android/Sdk`. For a smaller phone-only build:
+`~/.local/jdk/17` and `~/Android/Sdk`. It builds a universal APK (all Android ABIs) and
+copies it to `dist/wortschatz.apk`, so that is the file to share. For a smaller
+phone-only build:
 
 ```bash
 npm run build:apk -- -PreactNativeArchitectures=arm64-v8a
 ```
 
-The APK is written to `android/app/build/outputs/apk/release/app-release.apk` and the
-script prints the full path when it finishes. Install it with
-`adb install -r <path>`. It is signed with the debug keystore, so it is meant for testing
-and sideloading, not for publishing.
+Install the result on a booted emulator or connected phone with:
+
+```bash
+npm run install:apk
+```
+
+The script also leaves the original at `android/app/build/outputs/apk/release/app-release.apk`.
+The APK is signed with the debug keystore, so it is meant for testing and sideloading,
+not for publishing.
 
 For a properly signed, shareable APK, use EAS with a `preview` profile in `eas.json`:
 

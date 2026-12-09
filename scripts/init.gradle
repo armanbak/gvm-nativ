@@ -1,0 +1,9 @@
+// Prepend a local Maven repository to every Gradle project on this machine.
+// Large artifacts (react-android-*.aar) are unreliable to download through the
+// VPN here, so they are fetched once with resumable parallel ranges into
+// ~/.local/maven-local and resolved from disk from then on.
+allprojects {
+    repositories {
+        maven { url = uri(System.getProperty('user.home') + '/.local/maven-local') }
+    }
+}
