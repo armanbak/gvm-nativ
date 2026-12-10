@@ -10,6 +10,7 @@ import {
 import type { CaptionCue } from '@wortschatz/shared'
 import { ArrowDown } from 'phosphor-react-native'
 import { useApp } from '@/state/app-provider'
+import type { PlayerThemeColors } from '@/theme/tokens'
 import { Button } from '@/components/ui/button'
 import { SubtitleText } from './subtitle-text'
 
@@ -23,6 +24,8 @@ interface SubtitleLinesProps {
   queued: (sentence: string) => Set<string>
   onTap: (word: string, sentence: string, point?: { x: number; y: number }) => void
   onSeek: (seconds: number) => void
+  /** Player-theme scoped colours (web lines panel follows the player theme). */
+  colors?: PlayerThemeColors
 }
 
 /**
@@ -39,6 +42,7 @@ export function SubtitleLines({
   queued,
   onTap,
   onSeek,
+  colors,
 }: SubtitleLinesProps) {
   const { theme } = useApp()
   const viewport = useWindowDimensions()
@@ -59,8 +63,13 @@ export function SubtitleLines({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- scroll when the active cue moves
   }, [activeIndex, follow])
 
+  const surface = colors?.surface ?? theme.colors.surface
+  const border = colors?.border ?? theme.colors.border
+  const accent = colors?.accent ?? theme.colors.accent
+  const textColor = colors?.text ?? theme.colors.text
+
   return (
-    <View style={{ gap: 8 }}>
+    <View style={{ gap: 8, marginTop: 12 }}>
       {!follow ? (
         <View style={{ alignItems: 'center' }}>
           <Button
@@ -99,8 +108,14 @@ export function SubtitleLines({
               style={({ pressed }) => [
                 styles.card,
                 {
-                  backgroundColor: theme.colors.surface,
-                  borderColor: active ? theme.colors.accent : theme.colors.border,
+                  backgroundColor: surface,
+                  borderColor: active ? accent : border,
+                  borderRadius: theme.radius.card,
+                  shadowColor: '#14161e',
+                  shadowOpacity: theme.mode === 'dark' ? 0.3 : 0.06,
+                  shadowRadius: 10,
+                  shadowOffset: { width: 0, height: 3 },
+                  elevation: 1,
                   opacity: pressed ? 0.82 : 1,
                 },
               ]}
@@ -109,8 +124,9 @@ export function SubtitleLines({
                 text={cue.text}
                 queued={queued(cue.text)}
                 size="base"
-                color={theme.colors.text}
+                color={textColor}
                 weight="400"
+                content
                 onTap={(word, point) => onTap(word, cue.text, point)}
               />
             </Pressable>
@@ -124,7 +140,6 @@ export function SubtitleLines({
 const styles = StyleSheet.create({
   card: {
     borderWidth: 1,
-    borderRadius: 12,
     padding: 12,
   },
 })

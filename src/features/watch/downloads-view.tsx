@@ -133,14 +133,14 @@ export function WatchDownloadsView({
   }
 
   return (
-    <View style={{ gap: 14 }}>
+    <View style={{ marginTop: 16, gap: 14 }}>
       <View style={styles.summary}>
         <View style={{ flex: 1, minWidth: 0 }}>
-          <AppText size="lg" weight="700">
+          <AppText size="xl" weight="700" style={{ letterSpacing: -0.3 }}>
             Offline videos
           </AppText>
           {visibleRows.length > 0 ? (
-            <AppText size="xs" muted style={{ marginTop: 2 }}>
+            <AppText size="sm" muted style={{ marginTop: 2 }}>
               {`${visibleRows.length} video${visibleRows.length === 1 ? '' : 's'} · ${formatBytes(totalBytes)}`}
             </AppText>
           ) : null}
@@ -376,24 +376,22 @@ export function WatchDownloadsView({
             ? `“${pendingDelete.title}” and its saved captions will be removed from this phone.`
             : undefined
         }
+        rowFooter
         footer={
-          <View style={{ flexDirection: 'row', gap: 8 }}>
-            <Button
-              title="Keep"
-              variant="ghost"
-              full
-              style={{ flex: 1 }}
-              onPress={() => setPendingDelete(null)}
-            />
-            <Button
-              title="Delete"
-              variant="danger"
-              full
-              loading={deleting}
-              style={{ flex: 1 }}
-              onPress={() => void confirmDelete()}
-            />
-          </View>
+          <>
+            <View style={{ flex: 1 }}>
+              <Button title="Keep" variant="outline" full onPress={() => setPendingDelete(null)} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Button
+                title={deleting ? 'Working…' : 'Delete'}
+                variant="danger"
+                full
+                disabled={deleting}
+                onPress={() => void confirmDelete()}
+              />
+            </View>
+          </>
         }
       />
     </View>
@@ -444,8 +442,8 @@ const styles = StyleSheet.create({
   progressFill: { height: 5, borderRadius: 999 },
   card: { borderWidth: 1, padding: 10, gap: 9 },
   cardRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
-  thumb: { width: 104, borderRadius: 10, overflow: 'hidden', position: 'relative' },
-  thumbImage: { width: '100%', aspectRatio: 16 / 9, borderRadius: 10 },
+  thumb: { width: 104, borderRadius: 12, overflow: 'hidden', position: 'relative' },
+  thumbImage: { width: '100%', aspectRatio: 16 / 9, borderRadius: 12 },
   thumbFallback: { alignItems: 'center', justifyContent: 'center' },
   thumbPlay: {
     position: 'absolute',

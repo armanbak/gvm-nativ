@@ -1,12 +1,14 @@
-import { useEffect, type ReactNode } from 'react'
+import { useEffect, type ComponentRef, type ReactNode, type Ref } from 'react'
 import {
   ScrollView,
   StyleSheet,
+  useWindowDimensions,
   View,
   type ScrollViewProps,
   type StyleProp,
   type ViewStyle,
 } from 'react-native'
+import { LinearGradient } from 'expo-linear-gradient'
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -35,6 +37,8 @@ interface PageProps {
   /** Paints the decorative theme background. Only Settings opts in. */
   background?: boolean
   refreshControl?: ScrollViewProps['refreshControl']
+  scrollRef?: Ref<ComponentRef<typeof ScrollView>>
+  onScroll?: ScrollViewProps['onScroll']
 }
 
 /** Background, safe area and scroll behaviour shared by every destination. */
@@ -48,13 +52,18 @@ export function Page({
   aboveNav = true,
   background = false,
   refreshControl,
+  scrollRef,
+  onScroll,
 }: PageProps) {
   const { theme } = useApp()
   const insets = useSafeAreaInsets()
+  const { width } = useWindowDimensions()
+  // Web content column: 16px gutters on phones, 24/32 wider, max 1120 centred.
+  const gutter = width >= 1024 ? 32 : width >= 768 ? 24 : 16
   const inner: StyleProp<ViewStyle> = [
-    pad && { paddingHorizontal: 16 },
+    pad && { paddingHorizontal: gutter, width: '100%', maxWidth: 1120, alignSelf: 'center' },
     aboveNav && { paddingBottom: aboveTabBar(insets.bottom) },
-    pad && { paddingTop: 8 },
+    pad && { paddingTop: 16 },
     contentStyle,
   ]
   return (
@@ -63,11 +72,14 @@ export function Page({
       <SafeAreaView style={styles.flex} edges={edges}>
         {scroll ? (
           <ScrollView
+            ref={scrollRef}
             style={styles.flex}
             contentContainerStyle={inner}
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
             refreshControl={refreshControl}
+            onScroll={onScroll}
+            scrollEventThrottle={16}
           >
             {children}
           </ScrollView>
@@ -111,27 +123,39 @@ export function PageHeader({
     opacity: accentGrow.value,
   }))
   return (
-    <View style={styles.header}>
+    <View style={[styles.header, theme.classic && { marginBottom: 16 }]}>
       <View style={styles.headerTop}>
         <View style={styles.headerText}>
           {brand ? (
             <View style={{ marginBottom: 10 }}>
               <LogoMark size={38} />
             </View>
-          ) : (
+          ) : theme.classic ? null : (
             <Animated.View
               style={[
                 {
                   height: 4,
                   borderRadius: 999,
-                  backgroundColor: theme.colors.accent,
+                  overflow: 'hidden',
                   marginBottom: 10,
                 },
                 accentStyle,
               ]}
-            />
+            >
+              <LinearGradient
+                colors={[theme.colors.accent, withAlpha(theme.colors.accent, 0.2)]}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 0 }}
+                style={StyleSheet.absoluteFill}
+              />
+            </Animated.View>
           )}
-          <AppText size="xl" weight="700" style={{ letterSpacing: -0.7 }} numberOfLines={2}>
+          <AppText
+            size="2xl"
+            weight="700"
+            style={{ letterSpacing: theme.classic ? -0.7 : -0.84 }}
+            numberOfLines={2}
+          >
             {title}
           </AppText>
         </View>
@@ -157,6 +181,7 @@ interface SectionProps {
 /** A settings/content card with an optional small uppercase heading. */
 export function Section({ title, children, actions, style }: SectionProps) {
   const { theme } = useApp()
+  const { width } = useWindowDimensions()
   const glass = theme.cardStyle === 'glass'
   const rise = useSharedValue(theme.motion === 'reduced' ? 1 : 0)
   useEffect(() => {
@@ -176,17 +201,20 @@ export function Section({ title, children, actions, style }: SectionProps) {
     <Animated.View
       style={[
         {
-          backgroundColor: glass ? withAlpha(theme.colors.surface, 0.82) : theme.colors.surface,
+          backgroundColor: glass ? withAlpha(theme.colors.surface, 0.74) : theme.colors.surface,
           borderColor: glass ? withAlpha(theme.colors.border, 0.7) : theme.colors.border,
           borderWidth: 1,
           borderRadius: theme.radius.card,
-          padding: theme.layout.cardPad,
+          padding: width >= 768 ? theme.layout.cardPadLg : theme.layout.cardPad,
           shadowColor: '#14161e',
-          shadowOpacity:
-            theme.cardStyle === 'elevated' ? (theme.mode === 'dark' ? 0.32 : 0.1) : 0,
-          shadowRadius: 18,
-          shadowOffset: { width: 0, height: 8 },
-          elevation: theme.cardStyle === 'elevated' ? 2 : 0,
+          shadowOpacity: theme.classic
+            ? theme.mode === 'dark' ? 0.35 : 0.06
+            : theme.cardStyle === 'flat'
+              ? 0
+              : theme.mode === 'dark' ? 0.32 : 0.1,
+          shadowRadius: theme.classic ? 10 : 18,
+          shadowOffset: { width: 0, height: theme.classic ? 2 : 8 },
+          elevation: theme.cardStyle === 'flat' ? 0 : 2,
         },
         riseStyle,
         style,
@@ -195,7 +223,7 @@ export function Section({ title, children, actions, style }: SectionProps) {
       {title || actions ? (
         <View style={styles.sectionHead}>
           {title ? (
-            <AppText size="xs" weight="700" muted style={{ letterSpacing: 0.8, textTransform: 'uppercase' }}>
+            <AppText size="xs" weight="700" muted style={{ letterSpacing: 0.9, textTransform: 'uppercase' }}>
               {title}
             </AppText>
           ) : (
@@ -215,7 +243,7 @@ export function MutedLabel({ children, style }: { children: ReactNode; style?: S
       size="xs"
       weight="700"
       muted
-      style={[{ letterSpacing: 0.8, textTransform: 'uppercase', marginBottom: 8 }, style as never]}
+      style={[{ letterSpacing: 0.9, textTransform: 'uppercase', marginBottom: 8 }, style as never]}
     >
       {children}
     </AppText>
@@ -276,7 +304,7 @@ function withAlpha(hex: string, alpha: number): string {
 const styles = StyleSheet.create({
   root: { flex: 1 },
   flex: { flex: 1 },
-  header: { marginBottom: 18 },
+  header: { marginBottom: 20 },
   headerTop: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12 },
   headerText: { flex: 1, minWidth: 0 },
   headerActions: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingTop: 4 },

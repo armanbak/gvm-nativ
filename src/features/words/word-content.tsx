@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Pressable, View } from 'react-native'
+import { Pressable, View, useWindowDimensions } from 'react-native'
 import {
   BookmarkSimple,
   Checks,
@@ -15,7 +15,7 @@ import { useApp } from '@/state/app-provider'
 import { AppText } from '@/components/ui/text'
 import { Section } from '@/components/ui/layout'
 import { IconButton } from '@/components/ui/button'
-import { CATEGORY_COLORS } from '@/theme/tokens'
+import { CATEGORY_COLORS, rgba } from '@/theme/tokens'
 
 export type WordCardAction =
   | 'more'
@@ -105,12 +105,13 @@ export function parseContextNote(note: string | null | undefined): SentenceNote 
 export function WordBadge({ word }: { word: StoredWord }) {
   const { theme } = useApp()
   const article = word.type === 'noun' ? word.details.article : null
+  // Web badge: the strong article tone on its soft ground (WCAG AA on both).
   const color = article
     ? article === 'der'
-      ? theme.colors.der
+      ? theme.colors.derStrong
       : article === 'die'
-        ? theme.colors.die
-        : theme.colors.das
+        ? theme.colors.dieStrong
+        : theme.colors.dasStrong
     : theme.colors.textMuted
   const soft = article
     ? article === 'der'
@@ -122,8 +123,10 @@ export function WordBadge({ word }: { word: StoredWord }) {
   return (
     <View
       style={{
-        paddingHorizontal: 9,
-        paddingVertical: 3,
+        minHeight: 24,
+        paddingHorizontal: 10,
+        paddingVertical: 2,
+        justifyContent: 'center',
         borderRadius: 999,
         backgroundColor: soft,
       }}
@@ -140,8 +143,10 @@ export function WordLevelBadge({ level }: { level: string }) {
   return (
     <View
       style={{
-        paddingHorizontal: 8,
-        paddingVertical: 3,
+        minHeight: 24,
+        paddingHorizontal: 10,
+        paddingVertical: 2,
+        justifyContent: 'center',
         borderRadius: 999,
         borderWidth: 1,
         borderColor: theme.colors.border,
@@ -168,12 +173,11 @@ function WordNote({ note, showPersian }: { note: string; showPersian: boolean })
         borderColor: theme.colors.border,
         backgroundColor: theme.colors.surface2,
         paddingHorizontal: 12,
-        paddingVertical: 9,
-        gap: 3,
+        paddingVertical: 8,
       }}
     >
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-        <AppText size="xs" weight="700" muted style={{ letterSpacing: 0.7, textTransform: 'uppercase' }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+        <AppText size="xs" weight="700" muted style={{ letterSpacing: 0.9, textTransform: 'uppercase' }}>
           {parsed ? 'In this sentence' : 'Note'}
         </AppText>
         {needsReveal ? (
@@ -181,12 +185,19 @@ function WordNote({ note, showPersian }: { note: string; showPersian: boolean })
             accessibilityRole="button"
             accessibilityLabel={revealed ? 'Hide the note' : 'Show the note'}
             onPress={() => setRevealed((value) => !value)}
-            hitSlop={8}
+            hitSlop={4}
+            style={{
+              width: 28,
+              height: 28,
+              marginVertical: -4,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
           >
             {revealed ? (
-              <EyeSlash size={15} color={theme.colors.textMuted} />
+              <EyeSlash size={16} color={theme.colors.textMuted} />
             ) : (
-              <Eye size={15} color={theme.colors.textMuted} />
+              <Eye size={16} color={theme.colors.textMuted} />
             )}
           </Pressable>
         ) : null}
@@ -194,27 +205,38 @@ function WordNote({ note, showPersian }: { note: string; showPersian: boolean })
       {visible ? (
         parsed ? (
           <>
-            <AppText size="sm" muted style={{ fontStyle: 'italic' }}>
+            <AppText size="sm" muted leading={1.43} style={{ fontStyle: 'italic', marginTop: 4 }}>
               “{parsed.sentence}”
             </AppText>
-            <AppText size="sm" style={{ writingDirection: 'rtl', textAlign: 'right' }}>
+            <AppText
+              size="sm"
+              fa
+              weight="500"
+              leading={1.43}
+              style={{ writingDirection: 'rtl', textAlign: 'right', marginTop: 4 }}
+            >
               {parsed.meaning}
             </AppText>
             {parsed.nuance ? (
               <AppText
                 size="sm"
+                fa
+                weight="500"
+                leading={1.43}
                 muted
-                style={{ writingDirection: 'rtl', textAlign: 'right' }}
+                style={{ writingDirection: 'rtl', textAlign: 'right', marginTop: 4 }}
               >
                 {parsed.nuance}
               </AppText>
             ) : null}
           </>
         ) : (
-          <AppText size="sm">{note}</AppText>
+          <AppText size="sm" leading={1.43} style={{ marginTop: 4 }}>
+            {note}
+          </AppText>
         )
       ) : (
-        <AppText size="sm" muted style={{ fontStyle: 'italic' }}>
+        <AppText size="sm" muted leading={1.43} style={{ fontStyle: 'italic', marginTop: 4 }}>
           Note hidden
         </AppText>
       )}
@@ -222,20 +244,67 @@ function WordNote({ note, showPersian }: { note: string; showPersian: boolean })
   )
 }
 
-function BadgePill({ children, tone = 'soft' }: { children: React.ReactNode; tone?: 'soft' | 'outline' }) {
+/** Web .chip (min-height 24, 2x10 padding): tags, Main, and the preposition. */
+function BadgePill({
+  children,
+  tone = 'soft',
+}: {
+  children: React.ReactNode
+  tone?: 'soft' | 'outline' | 'main'
+}) {
   const { theme } = useApp()
   return (
     <View
       style={{
         borderRadius: 999,
-        paddingHorizontal: 9,
-        paddingVertical: 3,
-        backgroundColor: tone === 'soft' ? theme.colors.surface2 : 'transparent',
+        minHeight: 24,
+        paddingHorizontal: 10,
+        paddingVertical: 2,
+        justifyContent: 'center',
+        backgroundColor:
+          tone === 'soft' ? theme.colors.surface2 : theme.colors.surface,
         borderWidth: tone === 'outline' ? 1 : 0,
         borderColor: theme.colors.border,
       }}
     >
-      <AppText size="xs" weight="600" muted={tone === 'outline'}>
+      {tone === 'main' ? (
+        <AppText size="xs" weight="600" color={theme.colors.accentStrong}>
+          {children}
+        </AppText>
+      ) : (
+        <AppText size="xs" weight="600" muted>
+          {children}
+        </AppText>
+      )}
+    </View>
+  )
+}
+
+/** Web BADGE (h-5, 11px bold): meaning number and the per-box counts. */
+function CountBadge({
+  children,
+  accent = false,
+}: {
+  children: React.ReactNode
+  accent?: boolean
+}) {
+  const { theme } = useApp()
+  return (
+    <View
+      style={{
+        height: 20,
+        paddingHorizontal: 8,
+        justifyContent: 'center',
+        borderRadius: 999,
+        backgroundColor: accent ? theme.colors.accentSoft : theme.colors.surface2,
+      }}
+    >
+      <AppText
+        size="xs"
+        weight="700"
+        color={accent ? theme.colors.accentStrong : theme.colors.textMuted}
+        style={{ fontSize: 11, lineHeight: 11 }}
+      >
         {children}
       </AppText>
     </View>
@@ -269,23 +338,9 @@ function MeaningItem({
         gap: 8,
       }}
     >
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
-        <View
-          style={{
-            minWidth: 22,
-            height: 20,
-            paddingHorizontal: 6,
-            alignItems: 'center',
-            justifyContent: 'center',
-            borderRadius: 999,
-            backgroundColor: theme.colors.accentSoft,
-          }}
-        >
-          <AppText size="xs" weight="700" color={theme.colors.accentStrong}>
-            {index + 1}
-          </AppText>
-        </View>
-        {meaning.isMain && total > 1 ? <BadgePill>Main</BadgePill> : null}
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+        <CountBadge accent>{index + 1}</CountBadge>
+        {meaning.isMain && total > 1 ? <BadgePill tone="main">Main</BadgePill> : null}
         {meaning.preposition ? (
           <BadgePill tone="outline">
             {prepLabel(meaning.preposition, meaning.prepositionCase)}
@@ -296,11 +351,18 @@ function MeaningItem({
             accessibilityRole="button"
             accessibilityLabel={`Use meaning ${index + 1} as the main meaning`}
             onPress={() => onSetMain(index)}
-            hitSlop={8}
-            style={{ marginLeft: 'auto', padding: 2 }}
+            hitSlop={4}
+            style={{
+              marginLeft: 'auto',
+              width: 28,
+              height: 28,
+              marginVertical: -4,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
           >
             <BookmarkSimple
-              size={17}
+              size={16}
               weight={meaning.isMain ? 'fill' : 'regular'}
               color={meaning.isMain ? theme.colors.star : theme.colors.textMuted}
             />
@@ -308,7 +370,7 @@ function MeaningItem({
         ) : null}
       </View>
 
-      <AppText size="base" style={{ lineHeight: 23 }}>
+      <AppText size="base" content leading={1.6}>
         {meaning.germanExplanation}
       </AppText>
 
@@ -316,21 +378,29 @@ function MeaningItem({
         <View style={{ flex: 1, minWidth: 0 }}>
           {persianVisible ? (
             <>
-              <AppText size="base" style={{ writingDirection: 'rtl', textAlign: 'right' }}>
+              <AppText
+                size="lg"
+                fa
+                weight="500"
+                style={{ writingDirection: 'rtl', textAlign: 'right' }}
+              >
                 {meaning.persian}
               </AppText>
               {meaning.persianNote ? (
                 <AppText
-                  size="sm"
+                  size="xs"
+                  fa
+                  weight="400"
+                  leading={1.6}
                   muted
-                  style={{ writingDirection: 'rtl', textAlign: 'right', marginTop: 2 }}
+                  style={{ writingDirection: 'rtl', textAlign: 'right', marginTop: 2, fontSize: 13, lineHeight: 21 }}
                 >
                   {meaning.persianNote}
                 </AppText>
               ) : null}
             </>
           ) : (
-            <AppText size="sm" muted style={{ textAlign: 'right', fontStyle: 'italic' }}>
+            <AppText size="sm" muted leading={1.43} style={{ textAlign: 'right', fontStyle: 'italic' }}>
               Persian hidden
             </AppText>
           )}
@@ -340,8 +410,15 @@ function MeaningItem({
             accessibilityRole="button"
             accessibilityLabel={revealed ? 'Hide the Persian text' : 'Show the Persian text'}
             onPress={() => setRevealed((value) => !value)}
-            hitSlop={8}
-            style={{ paddingTop: 2 }}
+            hitSlop={4}
+            style={{
+              width: 28,
+              height: 28,
+              marginVertical: -4,
+              alignItems: 'center',
+              justifyContent: 'center',
+              flexShrink: 0,
+            }}
           >
             {revealed ? (
               <EyeSlash size={16} color={theme.colors.textMuted} />
@@ -358,22 +435,35 @@ function MeaningItem({
           borderWidth: 1,
           borderColor: theme.colors.border,
           backgroundColor: theme.colors.surface,
-          paddingHorizontal: 10,
-          paddingVertical: 8,
-          gap: 4,
+          paddingHorizontal: 12,
+          paddingVertical: 10,
+          marginTop: 4,
         }}
       >
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-          <AppText size="xs" weight="700" muted style={{ letterSpacing: 0.7, textTransform: 'uppercase' }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <AppText size="xs" weight="700" muted style={{ letterSpacing: 0.9, textTransform: 'uppercase' }}>
             Examples
           </AppText>
-          <BadgePill>{meaning.examples.length}</BadgePill>
+          <CountBadge>{meaning.examples.length}</CountBadge>
         </View>
-        {meaning.examples.map((example, exampleIndex) => (
-          <AppText key={exampleIndex} size="base" style={{ lineHeight: 23 }}>
-            {example.de}
-          </AppText>
-        ))}
+        <View style={{ marginTop: 4 }}>
+          {meaning.examples.map((example, exampleIndex) => (
+            <View
+              key={exampleIndex}
+              style={{
+                paddingVertical: 8,
+                paddingTop: exampleIndex === 0 ? 6 : 8,
+                paddingBottom: exampleIndex === meaning.examples.length - 1 ? 0 : 8,
+                borderTopWidth: exampleIndex === 0 ? 0 : 1,
+                borderTopColor: theme.colors.border,
+              }}
+            >
+              <AppText size="base" content leading={1.6}>
+                {example.de}
+              </AppText>
+            </View>
+          ))}
+        </View>
       </View>
 
       {meaning.similarWords.length > 0 ? (
@@ -383,37 +473,51 @@ function MeaningItem({
             borderWidth: 1,
             borderColor: theme.colors.border,
             backgroundColor: theme.colors.surface,
-            paddingHorizontal: 10,
-            paddingVertical: 8,
-            gap: 5,
+            paddingHorizontal: 12,
+            paddingVertical: 10,
+            marginTop: 4,
           }}
         >
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-            <AppText size="xs" weight="700" muted style={{ letterSpacing: 0.7, textTransform: 'uppercase' }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <AppText size="xs" weight="700" muted style={{ letterSpacing: 0.9, textTransform: 'uppercase' }}>
               Don’t confuse with
             </AppText>
-            <BadgePill>{meaning.similarWords.length}</BadgePill>
+            <CountBadge>{meaning.similarWords.length}</CountBadge>
           </View>
-          {meaning.similarWords.map((similar, similarIndex) => (
-            <View key={similarIndex} style={{ gap: 1 }}>
-              <AppText size="base" weight="600">
-                {similar.word}
-              </AppText>
-              {persianVisible ? (
-                <AppText
-                  size="sm"
-                  muted
-                  style={{ writingDirection: 'rtl', textAlign: 'right' }}
-                >
-                  {similar.differenceFa}
+          <View style={{ marginTop: 4 }}>
+            {meaning.similarWords.map((similar, similarIndex) => (
+              <View
+                key={similarIndex}
+                style={{
+                  paddingVertical: 8,
+                  paddingTop: similarIndex === 0 ? 6 : 8,
+                  paddingBottom: similarIndex === meaning.similarWords.length - 1 ? 0 : 8,
+                  borderTopWidth: similarIndex === 0 ? 0 : 1,
+                  borderTopColor: theme.colors.border,
+                }}
+              >
+                <AppText size="base" content weight="600" leading={1.6}>
+                  {similar.word}
                 </AppText>
-              ) : (
-                <AppText size="sm" muted style={{ textAlign: 'right', fontStyle: 'italic' }}>
-                  Persian hidden
-                </AppText>
-              )}
-            </View>
-          ))}
+                {persianVisible ? (
+                  <AppText
+                    size="xs"
+                    fa
+                    weight="400"
+                    leading={1.6}
+                    muted
+                    style={{ writingDirection: 'rtl', textAlign: 'right', marginTop: 2, fontSize: 13, lineHeight: 21 }}
+                  >
+                    {similar.differenceFa}
+                  </AppText>
+                ) : (
+                  <AppText size="sm" muted leading={1.43} style={{ textAlign: 'right', fontStyle: 'italic', marginTop: 2 }}>
+                    Persian hidden
+                  </AppText>
+                )}
+              </View>
+            ))}
+          </View>
         </View>
       ) : null}
     </View>
@@ -430,7 +534,7 @@ export function MeaningsList({
   onSetMain?: (index: number) => void
 }) {
   return (
-    <View style={{ gap: 9 }}>
+    <View style={{ gap: 12 }}>
       {meanings.map((meaning, index) => (
         <MeaningItem
           key={index}
@@ -447,6 +551,7 @@ export function MeaningsList({
 
 function WordMeta({ word }: { word: StoredWord }) {
   const { theme } = useApp()
+  const { width } = useWindowDimensions()
   const facts: { label: string; value: string }[] = []
   if (word.type === 'noun') facts.push({ label: 'Plural', value: word.details.plural })
   if (word.type === 'verb') {
@@ -468,7 +573,7 @@ function WordMeta({ word }: { word: StoredWord }) {
       style={{
         gap: 6,
         borderTopWidth: 1,
-        borderTopColor: theme.colors.border,
+        borderTopColor: rgba(theme.colors.border, 0.6),
         paddingTop: 8,
       }}
     >
@@ -480,20 +585,31 @@ function WordMeta({ word }: { word: StoredWord }) {
               style={{
                 flexDirection: 'row',
                 alignItems: 'baseline',
-                gap: 5,
+                gap: 6,
                 borderRadius: theme.radius.control,
                 borderWidth: 1,
                 borderColor: theme.colors.border,
                 backgroundColor: theme.colors.surface2,
-                paddingHorizontal: 8,
+                paddingHorizontal: 10,
                 paddingVertical: 4,
                 maxWidth: '100%',
               }}
             >
-              <AppText size="xs" weight="700" muted style={{ textTransform: 'uppercase', letterSpacing: 0.5 }}>
+              <AppText
+                size="xs"
+                weight="600"
+                muted
+                style={{ textTransform: 'uppercase', letterSpacing: 0.3, flexShrink: 0, fontSize: 11, lineHeight: 16 }}
+              >
                 {label}
               </AppText>
-              <AppText size="sm" weight="600" style={{ flexShrink: 1 }}>
+              <AppText
+                size="sm"
+                content
+                weight="600"
+                leading={1.375}
+                style={width >= 640 ? { flexShrink: 1, minWidth: 0 } : { flexShrink: 1, minWidth: 0, fontSize: 13, lineHeight: 18 }}
+              >
                 {value}
               </AppText>
             </View>
@@ -531,15 +647,25 @@ export function WordCard({
   onSetMain?: (word: StoredWord, index: number) => void
 }) {
   const { theme } = useApp()
+  const { width } = useWindowDimensions()
   const article: Article | null = word.type === 'noun' ? word.details.article : null
+  // Web article rule: 3px in the strong article tone.
   const ruleColor =
     article === 'der'
-      ? theme.colors.der
+      ? theme.colors.derStrong
       : article === 'die'
-        ? theme.colors.die
+        ? theme.colors.dieStrong
         : article === 'das'
-          ? theme.colors.das
+          ? theme.colors.dasStrong
           : theme.colors.border
+  const lemmaColor =
+    article === 'der'
+      ? theme.colors.derStrong
+      : article === 'die'
+        ? theme.colors.dieStrong
+        : article === 'das'
+          ? theme.colors.dasStrong
+          : undefined
 
   return (
     <Pressable
@@ -550,18 +676,20 @@ export function WordCard({
     >
       <Section
         style={{
-          borderLeftWidth: 4,
+          borderLeftWidth: 3,
           borderLeftColor: ruleColor,
           ...(selected
             ? {
-                backgroundColor: theme.colors.accentSoft,
+                // Web: bg-accent-soft/40 over the card surface.
+                backgroundColor: rgba(theme.colors.accent, theme.mode === 'dark' ? 0.18 : 0.12),
                 borderColor: theme.colors.accent,
               }
             : null),
-          gap: 8,
+          gap: width >= 640 ? 12 : 8,
         }}
       >
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+        <View style={{ gap: 6 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
           {selectMode ? (
             <Pressable
               accessibilityRole="checkbox"
@@ -573,7 +701,7 @@ export function WordCard({
                 height: 24,
                 borderRadius: 7,
                 borderWidth: 1,
-                borderColor: selected ? theme.colors.accent : theme.colors.borderStrong,
+                borderColor: selected ? theme.colors.accent : theme.colors.border,
                 backgroundColor: selected ? theme.colors.accent : 'transparent',
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -582,10 +710,13 @@ export function WordCard({
               {selected ? <Checks size={14} color={theme.colors.onAccent} weight="bold" /> : null}
             </Pressable>
           ) : null}
-          <WordBadge word={word} />
-          {word.cefrLevel ? <WordLevelBadge level={word.cefrLevel} /> : null}
-          <View style={{ marginLeft: 'auto', flexDirection: 'row', alignItems: 'center', gap: 2 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+            <WordBadge word={word} />
+            {word.cefrLevel ? <WordLevelBadge level={word.cefrLevel} /> : null}
+          </View>
+          <View style={{ marginLeft: 'auto', flexDirection: 'row', alignItems: 'center', gap: 2, flexShrink: 0 }}>
             <IconButton
+              size={36}
               icon={
                 <Star
                   size={20}
@@ -596,22 +727,45 @@ export function WordCard({
               accessibilityLabel={word.isImportant ? `Unstar ${word.lemma}` : `Star ${word.lemma}`}
               onPress={() => onAction('star', word)}
             />
-            <IconButton
-              icon={<PencilSimple size={18} color={theme.colors.text} />}
+            <Pressable
+              accessibilityRole="button"
               accessibilityLabel={`Edit ${word.lemma}`}
               onPress={() => onAction('edit', word)}
-            />
+              style={{
+                height: 36,
+                paddingHorizontal: 8,
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 6,
+              }}
+            >
+              <PencilSimple size={18} weight="bold" color={theme.colors.textMuted} />
+              {width >= 480 ? (
+                <AppText size="sm" color={theme.colors.textMuted}>
+                  Edit
+                </AppText>
+              ) : null}
+            </Pressable>
             <IconButton
-              icon={<DotsThreeVertical size={20} color={theme.colors.text} weight="bold" />}
+              size={36}
+              icon={<DotsThreeVertical size={20} color={theme.colors.textMuted} weight="bold" />}
               accessibilityLabel={`Actions for ${word.lemma}`}
               onPress={() => onAction('more', word)}
             />
           </View>
         </View>
 
-        <AppText size="lg" weight="600" style={{ lineHeight: 26 }} numberOfLines={2}>
-          {word.lemma}
+        <AppText
+          size="lg"
+          content
+          weight="600"
+          color={lemmaColor}
+          leading={1.375}
+          numberOfLines={2}
+        >
+          {displayLemma(word.lemma, word.type)}
         </AppText>
+        </View>
 
         <WordMeta word={word} />
 

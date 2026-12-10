@@ -17,6 +17,7 @@ export function SubtitleText({
   center = false,
   weight = '500',
   tone = 'surface',
+  content = false,
   style,
   onTap,
 }: {
@@ -32,11 +33,16 @@ export function SubtitleText({
   weight?: '400' | '500' | '600' | '700'
   /** Video captions sit on black, so queued words need a light accent. */
   tone?: 'video' | 'surface'
+  /** Lines/transcript cards use the content typeface, like web .card text. */
+  content?: boolean
   style?: StyleProp<TextStyle>
   onTap: (word: string, point?: BubbleAnchor) => void
 }) {
   const { theme, settings } = useApp()
-  const wordFamily = fontFamily(settings.fontFamily, 500)
+  const wordFamily = fontFamily(
+    content ? settings.contentFontFamily : settings.fontFamily,
+    500,
+  )
   const resolvedLineHeight =
     lineHeight ??
     (fontSize
@@ -49,12 +55,16 @@ export function SubtitleText({
 
   function wordStyle(isQueued: boolean): TextStyle {
     return {
-      // The web underlines every caption word with a dotted rule; queued words
-      // switch to a solid accent rule and a translucent accent background.
-      // The video overlay pins the 500 face like the web; elsewhere the
-      // surrounding text keeps its weight so a transcript can emphasise its
-      // active line.
-      ...(fontSize !== undefined ? { fontFamily: wordFamily } : null),
+      // The web underlines every caption word with a dotted rule (offset 4px);
+      // queued words switch to a solid accent rule with a translucent accent
+      // background. The video overlay pins the 500 face like the web; elsewhere
+      // the surrounding text keeps its weight so a transcript can emphasise its
+      // active line. RN has no underline-offset/thickness, so the solid accent
+      // rule sits at the baseline; the 2px side padding and rounded queued
+      // ground match the web button (px-0.5, rounded) without shifting layout
+      // when a word joins the queue.
+      ...(fontSize !== undefined || content ? { fontFamily: wordFamily } : null),
+      paddingHorizontal: 2,
       textDecorationLine: 'underline',
       textDecorationStyle: isQueued ? 'solid' : 'dotted',
       textDecorationColor: isQueued
@@ -64,6 +74,7 @@ export function SubtitleText({
           : theme.colors.textMuted,
       ...(isQueued
         ? {
+            borderRadius: 4,
             backgroundColor: rgba(
               theme.colors.accent,
               tone === 'video' ? 0.3 : 0.2,
@@ -79,6 +90,7 @@ export function SubtitleText({
       weight={weight}
       color={color}
       center={center}
+      content={content}
       style={[
         fontSize !== undefined ? { fontSize } : null,
         { lineHeight: resolvedLineHeight },

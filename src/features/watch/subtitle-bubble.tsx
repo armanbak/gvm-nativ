@@ -64,7 +64,7 @@ const MAX_WIDTH = 288
 /** Below this the popover escapes the picture instead of shrinking into it. */
 const MIN_STAGE_HEIGHT = 270
 /** Loaded by the app provider; a real RTL face instead of the UI font. */
-const PERSIAN_FONT = 'vazirmatn-600'
+const PERSIAN_FONT = 'vazirmatn-500'
 
 /**
  * The Persian meaning as a floating card pinned to the tapped subtitle word.
@@ -118,7 +118,10 @@ export function SubtitleBubble({
   const overStage = bounds !== null && stageBottom - stageTop >= MIN_STAGE_HEIGHT
   const topLimit = overStage ? stageTop : screenTop
   const bottomLimit = overStage ? stageBottom : screenBottom
-  const available = Math.max(150, bottomLimit - topLimit)
+  const available = Math.max(
+    150,
+    Math.min(bottomLimit - topLimit, 384, Math.round(viewport.height * 0.6)),
+  )
   const height = Math.min(measured || 0, available)
 
   // A queue lookup has no tapped word: centre the bubble in the upper half.
@@ -194,7 +197,7 @@ export function SubtitleBubble({
           >
             <View style={styles.head}>
               <View style={{ flex: 1, minWidth: 0 }}>
-                <AppText size="md" weight="600" numberOfLines={1}>
+                <AppText size="base" weight="600" numberOfLines={1}>
                   {word}
                 </AppText>
                 {sourceLabel ? (
@@ -284,7 +287,7 @@ export function SubtitleBubble({
               small
               variant="ghost"
               full
-              loading={resolving}
+              disabled={resolving}
               style={styles.action}
               onPress={onSave}
             />
@@ -317,7 +320,9 @@ const styles = StyleSheet.create({
   },
   source: {
     marginTop: 2,
-    letterSpacing: 0.7,
+    fontSize: 10,
+    lineHeight: 14,
+    letterSpacing: 0.3,
     textTransform: 'uppercase',
   },
   loading: {
@@ -327,18 +332,19 @@ const styles = StyleSheet.create({
   },
   persian: {
     marginTop: 4,
-    lineHeight: 30,
+    fontSize: 18,
+    lineHeight: 34,
   },
   note: {
     marginTop: 4,
-    lineHeight: 25,
+    lineHeight: 27,
   },
   meta: {
     marginTop: 4,
   },
   formNote: {
     marginTop: 4,
-    lineHeight: 21,
+    lineHeight: 23,
   },
   failure: {
     marginTop: 4,

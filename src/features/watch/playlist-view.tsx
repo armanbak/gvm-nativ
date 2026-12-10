@@ -1,21 +1,22 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Image, Pressable, View } from 'react-native'
+import { ActivityIndicator, Image, Pressable, useWindowDimensions, View } from 'react-native'
+import { LinearGradient } from 'expo-linear-gradient'
 import { ArrowLeft, BookmarkSimple, Check, List, Play, Plus } from 'phosphor-react-native'
 import type { SavedPlaylist } from '@wortschatz/shared'
 import { useApp } from '@/state/app-provider'
+import { rgba } from '@/theme/tokens'
 import { AppText } from '@/components/ui/text'
 import { Button } from '@/components/ui/button'
 import { Input, Select } from '@/components/ui/field'
-import { Section } from '@/components/ui/layout'
 import {
   createLibraryVideo,
   createVideoGroup,
+  deleteSavedPlaylist,
   fetchPlaylistPage,
   savePlaylist,
   type PlaylistPage,
   type VideoGroupWithVideos,
 } from '@/lib/videos'
-import { Thumbnail, WatchEmpty } from './watch-ui'
 
 interface PlaylistVideo {
   videoId: string
@@ -42,6 +43,8 @@ export function WatchPlaylistView({
   onChanged: () => void
 }) {
   const { theme, profile } = useApp()
+  const { width } = useWindowDimensions()
+  const wide = width >= 640
   const [query, setQuery] = useState('')
   const [debounced, setDebounced] = useState('')
   const [videos, setVideos] = useState<PlaylistVideo[]>([])
@@ -56,7 +59,6 @@ export function WatchPlaylistView({
   const [status, setStatus] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [selected, setSelected] = useState<Set<string>>(new Set())
-  const [selectMode, setSelectMode] = useState(false)
   const [targetGroupId, setTargetGroupId] = useState('')
 
   useEffect(() => {
@@ -97,7 +99,7 @@ export function WatchPlaylistView({
     () => videos.filter((video) => selected.has(video.videoId)),
     [videos, selected],
   )
-  const effectiveGroupId = targetGroupId || saved?.groupId || groups[0]?.id || ''
+  const effectiveGroupId = targetGroupId || saved?.groupId || ''
 
   function toggleSelect(videoId: string): void {
     setSelected((current) => {
@@ -127,7 +129,7 @@ export function WatchPlaylistView({
       if (page.title && !title) setTitle(page.title)
       if (!thumbnailUrl) setThumbnailUrl(page.thumbnailUrl ?? page.videos[0]?.thumbnailUrl ?? null)
     } catch {
-      setProblem('More videos could not be loaded. Try again.')
+      setStatus('More videos could not be loaded. Try again.')
     } finally {
       setLoadingMore(false)
     }
@@ -165,7 +167,7 @@ export function WatchPlaylistView({
     setBusy(true)
     setStatus(null)
     try {
-      let groupId = targetGroupId || saved?.groupId || groups[0]?.id || ''
+      let groupId = effectiveGroupId
       if (!groupId) {
         const group = await createVideoGroup(profile.id, (title ?? 'Playlist').slice(0, 60))
         groupId = group.id
@@ -209,233 +211,399 @@ export function WatchPlaylistView({
     }
   }
 
+  async function removeSaved(): Promise<void> {
+    if (!profile || !saved) return
+    setStatus(null)
+    try {
+      await deleteSavedPlaylist(profile.id, saved.id)
+      onChanged()
+      setStatus('Removed from saved playlists; imported videos stay.')
+    } catch {
+      setStatus('That playlist could not be removed.')
+    }
+  }
+
   const displayTitle = title ?? saved?.title ?? 'Playlist'
   const displayThumb = thumbnailUrl ?? saved?.thumbnailUrl ?? null
   const displayChannel = channelTitle ?? saved?.channelTitle ?? null
   const displayCount = videoCountText ?? saved?.videoCountText ?? null
+  const statusText = problem ?? status
 
   return (
-    <View style={{ gap: 16 }}>
-      <Button
-        title="Back"
-        small
-        variant="ghost"
-        icon={<ArrowLeft size={16} weight="bold" />}
+    <View style={{ marginTop: 16 }}>
+      <Pressable
+        accessibilityRole="button"
         onPress={onBack}
-      />
+        style={({ pressed }) => ({
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 6,
+          alignSelf: 'flex-start',
+          marginBottom: 8,
+          opacity: pressed ? 0.7 : 1,
+        })}
+      >
+        <ArrowLeft size={16} weight="bold" color={theme.colors.textMuted} />
+        <AppText size="sm" weight="600" muted>
+          All playlists
+        </AppText>
+      </Pressable>
 
       <View
         style={{
-          borderRadius: 22,
-          overflow: 'hidden',
+          marginTop: 12,
+          borderRadius: 24,
           borderWidth: 1,
           borderColor: theme.colors.border,
           backgroundColor: theme.colors.surface,
+          overflow: 'hidden',
+          shadowColor: '#14161e',
+          shadowOpacity: theme.mode === 'dark' ? 0.25 : 0.05,
+          shadowRadius: 6,
+          shadowOffset: { width: 0, height: 1 },
+          elevation: 1,
         }}
       >
-        <View style={{ height: 150, backgroundColor: '#111' }}>
+        <View style={{ height: wide ? 176 : 128, backgroundColor: theme.colors.surface2 }}>
+          <LinearGradient
+            colors={[theme.colors.accentSoft, theme.colors.surface2, theme.colors.warningSoft]}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+            style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 }}
+          />
           {displayThumb ? (
-            <Image source={{ uri: displayThumb }} style={{ width: '100%', height: '100%' }} />
-          ) : (
-            <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
-              <List size={38} color="#fff" />
-            </View>
-          )}
+            <Image source={{ uri: displayThumb }} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
+          ) : null}
+          <LinearGradient
+            colors={['rgba(0,0,0,0)', 'rgba(0,0,0,0.15)', 'rgba(0,0,0,0.75)']}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 0, y: 1 }}
+            style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 }}
+          />
           <View
             style={{
               position: 'absolute',
               left: 0,
               right: 0,
               bottom: 0,
-              top: 0,
-              backgroundColor: 'rgba(0,0,0,0.45)',
+              flexDirection: 'row',
+              alignItems: 'flex-end',
+              gap: 12,
+              padding: wide ? 20 : 16,
             }}
-          />
-          <View style={{ position: 'absolute', left: 16, right: 16, bottom: 12 }}>
-            <AppText size="lg" weight="700" color="#fff" numberOfLines={2}>
-              {displayTitle}
-            </AppText>
-            <AppText size="xs" weight="600" color="rgba(255,255,255,0.82)" numberOfLines={1}>
-              {[displayChannel, displayCount ?? `${videos.length}${cursor ? '+' : ''} videos`]
-                .filter(Boolean)
-                .join(' · ')}
-            </AppText>
-          </View>
-          {saved ? (
+          >
             <View
               style={{
-                position: 'absolute',
-                right: 12,
-                top: 12,
-                flexDirection: 'row',
+                width: 44,
+                height: 44,
+                borderRadius: 12,
+                backgroundColor: 'rgba(255,255,255,0.15)',
                 alignItems: 'center',
-                gap: 4,
-                backgroundColor: 'rgba(255,255,255,0.2)',
-                borderRadius: 999,
-                paddingHorizontal: 10,
-                paddingVertical: 5,
+                justifyContent: 'center',
+                flexShrink: 0,
               }}
             >
-              <Check size={13} weight="bold" color="#fff" />
-              <AppText size="xs" weight="700" color="#fff">
-                Saved
+              <List size={22} weight="bold" color="#fff" />
+            </View>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <AppText size={wide ? '2xl' : 'xl'} weight="700" color="#fff" numberOfLines={1}>
+                {displayTitle}
+              </AppText>
+              <AppText
+                size="xs"
+                weight="600"
+                color="rgba(255,255,255,0.8)"
+                numberOfLines={1}
+                style={{ marginTop: 2 }}
+              >
+                {[displayChannel, displayCount ?? `${videos.length}${cursor ? '+' : ''} videos`]
+                  .filter(Boolean)
+                  .join(' · ')}
               </AppText>
             </View>
-          ) : (
-            <View style={{ position: 'absolute', right: 12, top: 12 }}>
-              <Button
-                title={busy ? 'Saving…' : 'Save playlist'}
-                small
-                variant="soft"
-                icon={<BookmarkSimple size={14} weight="bold" />}
-                loading={busy}
+            {saved ? (
+              <View
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 4,
+                  backgroundColor: 'rgba(255,255,255,0.15)',
+                  borderRadius: 999,
+                  paddingHorizontal: 10,
+                  paddingVertical: 4,
+                  flexShrink: 0,
+                }}
+              >
+                <Check size={13} weight="bold" color="#fff" />
+                <AppText size="xs" weight="700" color="#fff">
+                  Saved
+                </AppText>
+              </View>
+            ) : (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ disabled: busy }}
+                disabled={busy}
                 onPress={() => void handleSave()}
+                style={({ pressed }) => ({
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 6,
+                  minHeight: 36,
+                  paddingHorizontal: 12,
+                  borderRadius: 999,
+                  backgroundColor: '#ffffff',
+                  opacity: busy ? 0.45 : pressed ? 0.85 : 1,
+                  flexShrink: 0,
+                })}
+              >
+                <BookmarkSimple size={15} weight="bold" color="#000" />
+                <AppText size="sm" weight="700" color="#000">
+                  {busy ? 'Saving…' : 'Save playlist'}
+                </AppText>
+              </Pressable>
+            )}
+          </View>
+        </View>
+
+        <View style={{ padding: wide ? 20 : 16 }}>
+          {videos.length > 0 ? (
+            <View
+              style={{
+                marginBottom: 12,
+                flexDirection: 'row',
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                gap: 8,
+                borderBottomWidth: 1,
+                borderBottomColor: theme.colors.border,
+                paddingBottom: 12,
+              }}
+            >
+              <Button
+                title="Play first"
+                variant="primary"
+                small
+                icon={<Play size={16} weight="fill" />}
+                onPress={() => {
+                  const first = videos[0]
+                  if (first) onPlay(first.videoId, first.title)
+                }}
+              />
+              <AppText size="xs" muted>
+                {`${videos.length}${cursor ? '+' : ''} videos loaded`}
+              </AppText>
+            </View>
+          ) : null}
+
+          <View style={{ flexDirection: wide ? 'row' : 'column', gap: 8 }}>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Input
+                label="Search videos"
+                value={query}
+                onChangeText={setQuery}
+                placeholder="Filter by title…"
+                autoCapitalize="none"
+                autoCorrect={false}
+                style={{ marginBottom: 0 }}
               />
             </View>
-          )}
-        </View>
-      </View>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Select
+                label="Import into group"
+                value={effectiveGroupId}
+                options={[
+                  { value: '', label: groups.length > 0 ? 'Pick a group' : 'Create a group first' },
+                  ...groups.map((group) => ({ value: group.id, label: group.name })),
+                ]}
+                onChange={setTargetGroupId}
+                style={{ marginBottom: 0 }}
+              />
+            </View>
+          </View>
 
-      <View style={{ flexDirection: 'row', gap: 8 }}>
-        <Button
-          title="Play first"
-          variant="primary"
-          small
-          icon={<Play size={15} weight="fill" />}
-          disabled={videos.length === 0}
-          onPress={() => {
-            const first = videos[0]
-            if (first) onPlay(first.videoId, first.title)
-          }}
-        />
-        <Button
-          title={selectMode ? 'Done selecting' : 'Select videos'}
-          variant={selectMode ? 'soft' : 'outline'}
-          small
-          onPress={() => {
-            setSelectMode((value) => !value)
-            if (selectMode) setSelected(new Set())
-          }}
-        />
-      </View>
-
-      <Input
-        value={query}
-        onChangeText={setQuery}
-        placeholder="Search this playlist"
-        autoCapitalize="none"
-        autoCorrect={false}
-      />
-
-      {selectMode ? (
-        <Section title="Import selected">
-          <AppText size="sm" muted>
-            {selectedVideos.length} selected
-          </AppText>
-          {groups.length > 0 ? (
-            <Select
-              label="Video group"
-              value={effectiveGroupId}
-              options={groups.map((group) => ({ value: group.id, label: group.name }))}
-              onChange={setTargetGroupId}
-            />
+          {loading && videos.length === 0 ? (
+            <View style={{ alignItems: 'center', paddingVertical: 32 }}>
+              <ActivityIndicator size="large" color={theme.colors.accent} />
+            </View>
           ) : null}
-          <Button
-            title={busy ? 'Importing…' : `Import ${selectedVideos.length || ''}`}
-            variant="primary"
-            small
-            icon={<Plus size={15} weight="bold" />}
-            loading={busy}
-            disabled={selectedVideos.length === 0}
-            onPress={() => void handleImport()}
-          />
-        </Section>
-      ) : null}
 
-      {problem ? (
-        <View style={{ borderRadius: 16, borderWidth: 1, borderColor: theme.colors.danger, padding: 14 }}>
-          <AppText size="sm" muted>
-            {problem}
-          </AppText>
-        </View>
-      ) : null}
-      {status ? (
-        <AppText size="sm" muted>
-          {status}
-        </AppText>
-      ) : null}
+          {!loading && videos.length === 0 && !statusText ? (
+            <AppText size="sm" muted style={{ marginTop: 12 }}>
+              {debounced ? 'No videos match that search.' : 'That playlist has no playable videos.'}
+            </AppText>
+          ) : null}
 
-      {loading ? (
-        <AppText size="sm" muted>
-          Reading the playlist…
-        </AppText>
-      ) : videos.length === 0 && !problem ? (
-        <WatchEmpty title="No videos found" />
-      ) : (
-        <View style={{ gap: 12 }}>
-          {videos.map((video) => {
-            const checked = selected.has(video.videoId)
-            return (
-              <View key={video.videoId} style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                {selectMode ? (
-                  <Pressable
-                    accessibilityRole="checkbox"
-                    accessibilityState={{ checked }}
-                    accessibilityLabel={`Select ${video.title}`}
-                    onPress={() => toggleSelect(video.videoId)}
+          {videos.length > 0 ? (
+            <View style={{ marginTop: 12, gap: 4 }}>
+              {videos.map((video, index) => {
+                const checked = selected.has(video.videoId)
+                return (
+                  <View
+                    key={video.videoId}
                     style={{
-                      width: 24,
-                      height: 24,
-                      borderRadius: 6,
-                      borderWidth: 2,
-                      borderColor: checked ? theme.colors.accent : theme.colors.borderStrong,
-                      backgroundColor: checked ? theme.colors.accent : 'transparent',
+                      flexDirection: 'row',
                       alignItems: 'center',
-                      justifyContent: 'center',
+                      gap: 12,
+                      borderRadius: 12,
+                      borderWidth: 1,
+                      borderColor: checked ? theme.colors.accent : 'transparent',
+                      backgroundColor: checked ? rgba(theme.colors.accentSoft, 0.4) : 'transparent',
+                      paddingHorizontal: 8,
+                      paddingVertical: 8,
                     }}
                   >
-                    {checked ? <Check size={14} weight="bold" color={theme.colors.onAccent} /> : null}
-                  </Pressable>
-                ) : null}
-                <Pressable
-                  onPress={() =>
-                    selectMode ? toggleSelect(video.videoId) : onPlay(video.videoId, video.title)
-                  }
-                  style={{ width: 118 }}
-                >
-                  <Thumbnail
-                    uri={video.thumbnailUrl ?? `https://i.ytimg.com/vi/${video.videoId}/hqdefault.jpg`}
-                    duration={video.durationText ?? null}
-                  />
-                </Pressable>
-                <Pressable
-                  onPress={() =>
-                    selectMode ? toggleSelect(video.videoId) : onPlay(video.videoId, video.title)
-                  }
-                  style={{ flex: 1, minWidth: 0 }}
-                >
-                  <AppText size="sm" weight="600" numberOfLines={2}>
-                    {video.title}
-                  </AppText>
-                  <AppText size="xs" muted numberOfLines={1}>
-                    {video.channelTitle ?? displayChannel ?? 'YouTube'}
-                  </AppText>
-                </Pressable>
-              </View>
-            )
-          })}
-        </View>
-      )}
+                    <Pressable
+                      accessibilityRole="checkbox"
+                      accessibilityState={{ checked }}
+                      accessibilityLabel={`Select ${video.title}`}
+                      onPress={() => toggleSelect(video.videoId)}
+                      style={{
+                        width: 20,
+                        height: 20,
+                        borderRadius: 4,
+                        borderWidth: 2,
+                        borderColor: checked ? theme.colors.accent : theme.colors.borderStrong,
+                        backgroundColor: checked ? theme.colors.accent : 'transparent',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        flexShrink: 0,
+                      }}
+                    >
+                      {checked ? <Check size={13} weight="bold" color={theme.colors.onAccent} /> : null}
+                    </Pressable>
+                    <Pressable
+                      onPress={() => onPlay(video.videoId, video.title)}
+                      accessibilityLabel={`Play ${video.title}`}
+                      style={{
+                        width: 112,
+                        flexShrink: 0,
+                        aspectRatio: 16 / 9,
+                        borderRadius: 8,
+                        overflow: 'hidden',
+                        backgroundColor: theme.colors.surface2,
+                      }}
+                    >
+                      <Image
+                        source={{ uri: video.thumbnailUrl ?? `https://i.ytimg.com/vi/${video.videoId}/hqdefault.jpg` }}
+                        style={{ width: '100%', height: '100%' }}
+                        resizeMode="cover"
+                      />
+                      <View
+                        style={{
+                          position: 'absolute',
+                          left: 4,
+                          top: 4,
+                          borderRadius: 3,
+                          backgroundColor: 'rgba(0,0,0,0.7)',
+                          paddingHorizontal: 4,
+                        }}
+                      >
+                        <AppText size="xs" weight="700" color="#fff" style={{ fontSize: 10, lineHeight: 14 }}>
+                          {index + 1}
+                        </AppText>
+                      </View>
+                      {video.durationText ? (
+                        <View
+                          style={{
+                            position: 'absolute',
+                            right: 4,
+                            bottom: 4,
+                            borderRadius: 3,
+                            backgroundColor: 'rgba(0,0,0,0.8)',
+                            paddingHorizontal: 4,
+                          }}
+                        >
+                          <AppText size="xs" weight="700" color="#fff" style={{ fontSize: 10, lineHeight: 14 }}>
+                            {video.durationText}
+                          </AppText>
+                        </View>
+                      ) : null}
+                    </Pressable>
+                    <Pressable
+                      onPress={() => onPlay(video.videoId, video.title)}
+                      style={{ flex: 1, minWidth: 0 }}
+                    >
+                      <AppText size="sm" weight="600" leading={1.375} numberOfLines={2}>
+                        {video.title}
+                      </AppText>
+                      <AppText size="xs" muted numberOfLines={1} style={{ marginTop: 2 }}>
+                        {video.channelTitle ?? displayChannel ?? 'YouTube'}
+                      </AppText>
+                    </Pressable>
+                  </View>
+                )
+              })}
+            </View>
+          ) : null}
 
-      {cursor ? (
-        <Button
-          title={loadingMore ? 'Loading…' : 'Load more'}
-          variant="outline"
-          full
-          loading={loadingMore}
-          onPress={() => void loadMore()}
-        />
-      ) : null}
+          <View style={{ marginTop: 16, flexDirection: wide ? 'row' : 'column', gap: 8 }}>
+            {cursor ? (
+              <Button
+                title={loadingMore ? 'Loading…' : `Load more (${videos.length} shown)`}
+                variant="outline"
+                disabled={loadingMore}
+                style={{ flex: 1 }}
+                onPress={() => void loadMore()}
+              />
+            ) : null}
+            {videos.length > 0 ? (
+              <Button
+                title={
+                  busy
+                    ? 'Importing…'
+                    : selected.size === 0
+                      ? 'Select videos to import'
+                      : `Import ${selected.size} selected`
+                }
+                variant="primary"
+                icon={<Plus size={18} weight="bold" />}
+                disabled={busy || selected.size === 0}
+                style={{ flex: 1 }}
+                onPress={() => void handleImport()}
+              />
+            ) : null}
+          </View>
+
+          {videos.length > 0 ? (
+            <View style={{ marginTop: 8, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+              <Button
+                title="Select all shown"
+                variant="ghost"
+                small
+                onPress={() => setSelected(new Set(videos.map((v) => v.videoId)))}
+              />
+              {selected.size > 0 ? (
+                <Button
+                  title="Clear selection"
+                  variant="ghost"
+                  small
+                  onPress={() => setSelected(new Set())}
+                />
+              ) : null}
+              {saved ? (
+                <View style={{ marginLeft: 'auto', flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                  <Check size={14} weight="bold" color={theme.colors.textMuted} />
+                  <AppText size="sm" muted>
+                    Saved
+                  </AppText>
+                  <Pressable accessibilityRole="button" onPress={() => void removeSaved()}>
+                    <AppText size="sm" muted style={{ textDecorationLine: 'underline' }}>
+                      remove
+                    </AppText>
+                  </Pressable>
+                </View>
+              ) : null}
+            </View>
+          ) : null}
+
+          {statusText ? (
+            <AppText size="sm" muted style={{ marginTop: 12 }}>
+              {statusText}
+            </AppText>
+          ) : null}
+        </View>
+      </View>
     </View>
   )
 }

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   ActivityIndicator,
+  Image,
   Linking,
   Platform,
   Pressable,
@@ -8,7 +9,8 @@ import {
   View,
 } from 'react-native'
 import { WebView, type WebViewMessageEvent } from 'react-native-webview'
-import { WarningCircle } from 'phosphor-react-native'
+import { Play, WarningCircle } from 'phosphor-react-native'
+import { useApp } from '@/state/app-provider'
 import { AppText } from '@/components/ui/text'
 import { Button } from '@/components/ui/button'
 
@@ -211,10 +213,27 @@ export function YouTubePlayer({
   const playingRef = useRef(false)
   /** Only resume after a bubble closes if playback was running before it. */
   const resumeAfterPause = useRef(false)
+  const { theme } = useApp()
   const [ready, setReady] = useState(false)
   const [playerError, setPlayerError] = useState<number | null>(null)
   const [slow, setSlow] = useState(false)
   const [retry, setRetry] = useState(0)
+  // Web facade: no WebView/iframe exists until the reader taps play.
+  const [started, setStarted] = useState(false)
+  const [thumbFailed, setThumbFailed] = useState(false)
+  const startedRef = useRef(false)
+
+  useEffect(() => {
+    startedRef.current = started
+  }, [started])
+
+  // Reset per-video failure states during render when the video changes.
+  const [prevVideoId, setPrevVideoId] = useState(videoId)
+  if (videoId !== prevVideoId) {
+    setPrevVideoId(videoId)
+    setThumbFailed(false)
+    setPlayerError(null)
+  }
 
   useEffect(() => {
     autoPlayRef.current = autoPlay
@@ -257,7 +276,14 @@ export function YouTubePlayer({
   useEffect(() => {
     if (!toggleSignal || toggleSignal.nonce === lastToggle.current) return
     lastToggle.current = toggleSignal.nonce
+    if (!startedRef.current) {
+      // The deck's play button is the first tap: mount the WebView now.
+      setStarted(true)
+      onTime?.(Math.max(0, startSeconds))
+      return
+    }
     inject({ type: 'toggle' })
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- startSeconds read at tap time
   }, [toggleSignal])
 
   useEffect(() => {
@@ -342,6 +368,51 @@ export function YouTubePlayer({
     }
   }
 
+  if (!started) {
+    return (
+      <View style={[fill ? styles.fillStage : styles.stage, { backgroundColor: '#000' }]}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Load the YouTube player"
+          onPress={() => {
+            setStarted(true)
+            onTime?.(Math.max(0, startSeconds))
+          }}
+          style={StyleSheet.absoluteFill}
+        >
+          {thumbFailed ? (
+            <View
+              style={{
+                flex: 1,
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 8,
+                backgroundColor: theme.colors.surface2,
+              }}
+            >
+              <Play size={28} weight="fill" color={theme.colors.textMuted} />
+              <AppText size="sm" weight="600" muted>
+                YouTube thumbnail blocked
+              </AppText>
+            </View>
+          ) : (
+            <Image
+              source={{ uri: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg` }}
+              style={{ width: '100%', height: '100%' }}
+              resizeMode="cover"
+              onError={() => setThumbFailed(true)}
+            />
+          )}
+          <View style={[StyleSheet.absoluteFill, styles.centerPlay]}>
+            <View style={[styles.facadeButton, { backgroundColor: theme.colors.accent }]}>
+              <Play size={26} weight="fill" color={theme.colors.onAccent} />
+            </View>
+          </View>
+        </Pressable>
+      </View>
+    )
+  }
+
   return (
     <View style={[fill ? styles.fillStage : styles.stage, { backgroundColor: '#000' }]}>
       <WebView
@@ -400,20 +471,13 @@ export function YouTubePlayer({
         </View>
       ) : null}
       {playerError !== null ? (
-        <View style={[StyleSheet.absoluteFill, styles.errorShield]}>
-          <WarningCircle size={28} color="#fff" weight="bold" />
-          <AppText size="sm" weight="600" color="#fff" center>
-            {errorMessage(playerError)} (code {playerError})
+        <View style={[styles.errorBar, { backgroundColor: theme.colors.surface2 }]}>
+          <WarningCircle size={16} color={theme.colors.textMuted} weight="bold" />
+          <AppText size="sm" muted style={{ flex: 1 }}>
+            YouTube reported this video cannot be embedded here — it may be restricted. Subtitles
+            stay readable below.
           </AppText>
-          <View style={styles.errorActions}>
-            <Button title="Try again" small variant="outline" onPress={retryPlayer} />
-            <Button
-              title="Open on YouTube"
-              small
-              variant="ghost"
-              onPress={openOnYouTube}
-            />
-          </View>
+          <Button title="Try again" small variant="ghost" onPress={retryPlayer} />
         </View>
       ) : null}
     </View>
@@ -425,12 +489,31 @@ const styles = StyleSheet.create({
   fillStage: { flex: 1, width: '100%', overflow: 'hidden' },
   web: { flex: 1, backgroundColor: '#000' },
   loading: { alignItems: 'center', justifyContent: 'center' },
-  errorShield: {
+  centerPlay: { alignItems: 'center', justifyContent: 'center' },
+  facadeButton: {
+    width: 64,
+    height: 64,
+    borderRadius: 999,
     alignItems: 'center',
     justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.4)',
+    shadowColor: '#000',
+    shadowOpacity: 0.9,
+    shadowRadius: 20,
+    shadowOffset: { width: 0, height: 8 },
+    elevation: 6,
+  },
+  errorBar: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: 8,
-    paddingHorizontal: 20,
-    backgroundColor: 'rgba(6, 8, 12, 0.94)',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
   },
   errorActions: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 4 },
   slowNote: {

@@ -200,18 +200,19 @@ function ScopeRail({
     scope.scope === 'category' ? scope.id : scope.scope === 'section' ? sections.find((s) => s.id === scope.id)?.categoryId : undefined
   const categorySections = sections.filter((section) => section.categoryId === activeCategoryId)
   return (
-    <View style={{ gap: 7 }}>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 7 }}>
-        <Chip label="All words" active={scope.scope === 'all'} onPress={() => onSelect({ scope: 'all' })} />
+    <View style={{ gap: 8 }}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+        <Chip large label="All words" active={scope.scope === 'all'} onPress={() => onSelect({ scope: 'all' })} />
         {categories.map((category) => (
           <Chip
+            large
             key={category.id}
             label={
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                 <View
                   style={{
-                    width: 8,
-                    height: 8,
+                    width: 10,
+                    height: 10,
                     borderRadius: 999,
                     backgroundColor: categoryDotColor(category.color, theme.mode),
                   }}
@@ -227,14 +228,16 @@ function ScopeRail({
         ))}
       </ScrollView>
       {activeCategoryId && categorySections.length > 0 ? (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 7 }}>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
           <Chip
+            large
             label="Whole category"
             active={scope.scope === 'category' && scope.id === activeCategoryId}
             onPress={() => onSelect({ scope: 'category', id: activeCategoryId })}
           />
           {categorySections.map((section) => (
             <Chip
+              large
               key={section.id}
               label={section.name}
               active={scope.scope === 'section' && scope.id === section.id}
@@ -335,13 +338,23 @@ export function LibraryScreen() {
     setSelectMode(false)
   }
 
+  // "Show all" drains the whole list as soon as the first page arrives, so the
+  // reader never has to tap Load more. Guarded to fire exactly once per list:
+  // the drain itself flips isLoadingAll, then clears hasMore.
+  const { loading: pagesLoading, isLoadingAll, hasMore, loadAll } = pages
   useEffect(() => {
     if (settings.wordsPerPage !== -1) return
-    if (pages.loading || pages.fetchingMore || !pages.hasMore) return
+    if (pagesLoading || isLoadingAll || !hasMore) return
     if (autoLoaded.current === queryKey) return
     autoLoaded.current = queryKey
-    void pages.loadAll().catch(() => setStatus('Could not load all words. Try again.'))
-  }, [settings.wordsPerPage, pages, queryKey])
+    void loadAll().catch(() => setStatus('Could not load all words. Try again.'))
+  }, [settings.wordsPerPage, pagesLoading, isLoadingAll, hasMore, loadAll, queryKey])
+
+  /** After a save/delete reshapes the list: back to page one and auto-drain again. */
+  const resetPages = useCallback(() => {
+    autoLoaded.current = null
+    pages.reset()
+  }, [pages])
 
   const chooseScope = useCallback(
     (next: BrowsedScope) => {
@@ -405,6 +418,9 @@ export function LibraryScreen() {
     }
     try {
       const result = await pages.loadAll()
+      // Another drain (auto-load) or a query change beat us to it: selecting
+      // from a stale result would check words from a list that is gone.
+      if (result.cancelled) return
       setSelected(new Set(result.words.map((word) => word.id)))
       if (result.truncated) notify('Selected the first 10,000 words.')
     } catch {
@@ -485,7 +501,7 @@ export function LibraryScreen() {
               .filter((group) => group.words.length > 1)
           : current,
       )
-      pages.refetch()
+      resetPages()
     } catch {
       setStatus('Not every duplicate could be deleted. Try again.')
     } finally {
@@ -671,7 +687,7 @@ export function LibraryScreen() {
                 onSetMain={(entry, index) => void setMain(entry, index)}
               />
             ))}
-            <View style={{ alignItems: 'center', paddingVertical: 10 }}>
+            <View style={{ alignItems: 'center', paddingVertical: 10, gap: 10 }}>
               {pages.hasMore ? (
                 <Button
                   title={pages.fetchingMore ? 'Loading…' : 'Load more'}
@@ -679,11 +695,11 @@ export function LibraryScreen() {
                   loading={pages.fetchingMore}
                   onPress={() => void pages.loadMore()}
                 />
-              ) : (
-                <AppText size="sm" muted>
-                  {pages.words.length} {pages.words.length === 1 ? 'word' : 'words'}
-                </AppText>
-              )}
+              ) : null}
+              <AppText size="sm" muted>
+                {(pages.total ?? pages.words.length).toLocaleString()}{' '}
+                {(pages.total ?? pages.words.length) === 1 ? 'word' : 'words'}
+              </AppText>
             </View>
           </View>
         )}
@@ -725,7 +741,7 @@ export function LibraryScreen() {
               title={allSelected ? 'None' : 'All'}
               variant="ghost"
               small
-              loading={pages.fetchingMore && !pages.hasMore}
+              loading={pages.isLoadingAll}
               onPress={() => void selectAll()}
             />
             <IconButton
@@ -798,7 +814,7 @@ export function LibraryScreen() {
         categoryIds={scope.scope === 'category' ? [scope.id] : []}
         onSaved={(count) => {
           notify(`Added ${count} ${count === 1 ? 'word' : 'words'}`)
-          pages.refetch()
+          resetPages()
         }}
       />
 
@@ -829,7 +845,7 @@ export function LibraryScreen() {
             void updateWord(profile.id, source.id, merged)
               .then(() => {
                 notify('Regenerated')
-                pages.refetch()
+                resetPages()
               })
               .catch(() => notify('That did not work. Please try again.'))
             return
@@ -844,7 +860,7 @@ export function LibraryScreen() {
             )
               .then(() => {
                 notify('Created')
-                pages.refetch()
+                resetPages()
               })
               .catch(() => notify('That did not work. Please try again.'))
           }

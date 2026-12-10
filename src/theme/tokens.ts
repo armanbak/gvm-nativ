@@ -52,6 +52,7 @@ export interface Theme {
     textScale: number
   }
   cardStyle: Settings['cardStyle']
+  classic: boolean
   motion: Settings['motion']
   background: {
     style: Settings['background']
@@ -189,71 +190,166 @@ export function contrastOn(hex: string): string {
   return luminance > 0.55 ? '#14161c' : '#ffffff'
 }
 
+// Classic design palettes (web styles/classic.css:12-125). Only the light/dark
+// theme and the reader highlight colour keep working in this mode.
+const CLASSIC_PACK: Record<ThemeMode, PackColors> = {
+  light: {
+    bg: '#f6f4ef', bgDeep: '#f6f4ef', surface: '#ffffff', surface2: '#fbfaf7',
+    surfaceRaised: '#ffffff', border: '#e7e3da', borderStrong: '#d8d3c8',
+    text: '#1e2230', textMuted: '#686d7d',
+  },
+  dark: {
+    bg: '#14161c', bgDeep: '#14161c', surface: '#1c1f27', surface2: '#222632',
+    surfaceRaised: '#1c1f27', border: '#2c3140', borderStrong: '#3a4052',
+    text: '#eceef4', textMuted: '#9aa0b2',
+  },
+}
+
+// Per-accent --on-accent in dark mode (web tokens.css dark accent blocks).
+const DARK_ON_ACCENT: Record<string, string> = {
+  indigo: '#101218', ocean: '#10161c', teal: '#101616', emerald: '#101613',
+  amber: '#16130c', coral: '#1a1211', rose: '#1a1113', violet: '#14111a',
+  graphite: '#12141a', sky: '#0c161b', lime: '#14180b', fuchsia: '#19101a',
+  copper: '#1a120b',
+}
+
 export function buildTheme(settings: Settings, mode: ThemeMode): Theme {
-  const pack = (PACK_COLORS[settings.themePack as keyof typeof PACK_COLORS] ?? PACK_COLORS.warm)[mode]
+  const classic = settings.classicDesign
+  const pack = classic
+    ? CLASSIC_PACK[mode]
+    : (PACK_COLORS[settings.themePack as keyof typeof PACK_COLORS] ?? PACK_COLORS.warm)[mode]
   const preset = (ACCENTS[settings.accent as keyof typeof ACCENTS] ?? ACCENTS.indigo)[mode]
 
-  const custom = settings.accent === 'custom' ? settings.customAccent : ''
-  const accent = custom || preset.accent
-  const accentSoft = custom
-    ? mix(accent, pack.surface, mode === 'dark' ? 0.22 : 0.14)
-    : preset.accentSoft
-  const accentStrong = custom
-    ? mix(accent, mode === 'dark' ? '#ffffff' : '#000000', mode === 'dark' ? 0.24 : 0.18)
-    : preset.accentStrong
-  const accentGlow = custom ? rgba(accent, mode === 'dark' ? 0.3 : 0.22) : preset.accentGlow
+  const custom = !classic && settings.accent === 'custom' ? settings.customAccent : ''
+  const accent = classic ? (mode === 'dark' ? '#8a96e8' : '#5563c1') : custom || preset.accent
+  const accentSoft = classic
+    ? mode === 'dark' ? '#262b4a' : '#e9ecfa'
+    : custom
+      ? mix(accent, pack.surface, mode === 'dark' ? 0.22 : 0.14)
+      : preset.accentSoft
+  const accentStrong = classic
+    ? mode === 'dark' ? '#9aa4ee' : '#4451ab'
+    : custom
+      ? mix(accent, mode === 'dark' ? '#ffffff' : '#000000', mode === 'dark' ? 0.24 : 0.18)
+      : preset.accentStrong
+  const accentGlow = classic ? 'transparent' : custom ? rgba(accent, 0.3) : preset.accentGlow
+
+  const customBg = classic ? '' : settings.customBackground
+  const customSurface = classic ? '' : settings.customSurface
+  const customText = classic ? '' : settings.customText
+  const customBorder = classic ? '' : settings.customBorder
 
   const colors = {
     ...pack,
-    bg: settings.customBackground || pack.bg,
-    bgDeep: settings.customBackground
-      ? mix(settings.customBackground, '#000000', 0.12)
-      : pack.bgDeep,
-    surface: settings.customSurface || pack.surface,
-    surface2: settings.customSurface
-      ? mix(settings.customSurface, settings.customBackground || pack.bg, 0.06)
-      : pack.surface2,
-    surfaceRaised: settings.customSurface || pack.surfaceRaised,
-    text: settings.customText || pack.text,
-    textMuted: settings.customText
-      ? mix(settings.customText, settings.customBackground || pack.bg, 0.38)
-      : pack.textMuted,
-    border: settings.customBorder || pack.border,
-    borderStrong: settings.customBorder
-      ? mix(settings.customBorder, settings.customBackground || pack.bg, 0.2)
-      : pack.borderStrong,
+    bg: customBg || pack.bg,
+    bgDeep: customBg ? mix(customBg, '#000000', 0.12) : pack.bgDeep,
+    surface: customSurface || pack.surface,
+    surface2: customSurface ? mix(customSurface, customBg || pack.bg, 0.06) : pack.surface2,
+    surfaceRaised: customSurface || pack.surfaceRaised,
+    text: customText || pack.text,
+    textMuted: customText ? mix(customText, customBg || pack.bg, 0.38) : pack.textMuted,
+    border: customBorder || pack.border,
+    borderStrong: customBorder ? mix(customBorder, customBg || pack.bg, 0.2) : pack.borderStrong,
     accent,
     accentSoft,
     accentStrong,
     accentGlow,
-    onAccent: custom ? contrastOn(accent) : mode === 'dark' ? '#101218' : '#ffffff',
+    onAccent: classic
+      ? mode === 'dark' ? '#14161c' : '#ffffff'
+      : custom
+        ? contrastOn(accent)
+        : mode === 'dark'
+          ? (DARK_ON_ACCENT[settings.accent] ?? '#101218')
+          : '#ffffff',
   }
+
+  const highlight = (HIGHLIGHT_COLORS[settings.highlightColor] ?? HIGHLIGHT_COLORS.yellow!)[mode]
 
   return {
     mode,
-    colors: { ...colors, ...SEMANTIC[mode] },
-    radius: RADIUS[settings.corners as keyof typeof RADIUS] ?? RADIUS.soft,
-    layout: DENSITY[settings.density as keyof typeof DENSITY] ?? DENSITY.cozy,
+    colors: { ...colors, ...SEMANTIC[mode], highlight },
+    radius: classic
+      ? { card: 16, control: 12, pill: 999 }
+      : (RADIUS[settings.corners as keyof typeof RADIUS] ?? RADIUS.soft),
+    layout: classic
+      ? DENSITY.cozy
+      : (DENSITY[settings.density as keyof typeof DENSITY] ?? DENSITY.cozy),
     font: {
-      ui: fontFamily(settings.fontFamily, Number(WEIGHTS[settings.fontWeight] ?? 400)),
-      heading: fontFamily(settings.fontFamily, Number(WEIGHTS[settings.fontWeight] ?? 400)),
+      ui: fontFamily(classic ? 'inter' : settings.fontFamily, classic ? 400 : Number(WEIGHTS[settings.fontWeight] ?? 400)),
+      heading: fontFamily(classic ? 'inter' : settings.fontFamily, classic ? 400 : Number(WEIGHTS[settings.fontWeight] ?? 400)),
       content: fontFamily(
-        settings.contentFontFamily,
-        Number(WEIGHTS[settings.contentFontWeight] ?? 500),
+        classic ? 'inter' : settings.contentFontFamily,
+        classic ? 400 : Number(WEIGHTS[settings.contentFontWeight] ?? 500),
       ),
-      uiWeight: WEIGHTS[settings.fontWeight] ?? '400',
-      contentWeight: WEIGHTS[settings.contentFontWeight] ?? '500',
-      scale: SCALE[settings.fontScale] ?? 1,
-      textScale: TEXT_SCALE[settings.textSize] ?? 1,
+      uiWeight: classic ? '400' : (WEIGHTS[settings.fontWeight] ?? '400'),
+      contentWeight: classic ? '400' : (WEIGHTS[settings.contentFontWeight] ?? '500'),
+      scale: classic ? 1 : (SCALE[settings.fontScale] ?? 1),
+      textScale: classic ? 1 : (TEXT_SCALE[settings.textSize] ?? 1),
     },
     cardStyle: settings.cardStyle,
+    classic,
     motion: settings.motion,
     background: {
       style: settings.background,
       intensity: settings.backgroundIntensity,
-      animated: settings.backgroundAnimated,
+      animated: classic ? false : settings.backgroundAnimated,
       customBackground: settings.customBackground,
     },
+  }
+}
+
+export interface PlayerThemeColors {
+  surface: string
+  surface2: string
+  surfaceRaised: string
+  border: string
+  borderStrong: string
+  text: string
+  textMuted: string
+  accent: string
+  accentSoft: string
+  accentStrong: string
+  accentGlow: string
+  onAccent: string
+}
+
+// Player-stage palettes (web tokens.css [data-player-theme] blocks). The
+// picture frame stays black; only the deck and lines-below panel follow these.
+const PLAYER_PALETTES: Record<string, Omit<PlayerThemeColors, 'accent' | 'accentSoft' | 'accentStrong' | 'accentGlow' | 'onAccent'> & { dark: boolean }> = {
+  midnight: { dark: true, surface: '#10141f', surface2: '#161c2a', surfaceRaised: '#1b2231', border: '#273044', borderStrong: '#36425c', text: '#e8edf8', textMuted: '#9aa6bd' },
+  graphite: { dark: true, surface: '#15171b', surface2: '#1c1f24', surfaceRaised: '#22262c', border: '#2e333b', borderStrong: '#3f4651', text: '#eef0f4', textMuted: '#a2a8b3' },
+  paper: { dark: false, surface: '#fbfaf7', surface2: '#f4f1ea', surfaceRaised: '#ffffff', border: '#e2ddd4', borderStrong: '#cfc8bc', text: '#26231e', textMuted: '#6f695f' },
+  sand: { dark: false, surface: '#f6ecda', surface2: '#eddfc9', surfaceRaised: '#fbf4e8', border: '#ddcdb2', borderStrong: '#c8b08e', text: '#32271a', textMuted: '#7b6b55' },
+  ocean: { dark: true, surface: '#0e1b21', surface2: '#14282f', surfaceRaised: '#1a333c', border: '#26434e', borderStrong: '#355965', text: '#e4f2f5', textMuted: '#93adb5' },
+  plum: { dark: true, surface: '#1a1320', surface2: '#241a2c', surfaceRaised: '#2c2035', border: '#3d2f49', borderStrong: '#534061', text: '#f2eaf7', textMuted: '#b3a1c0' },
+}
+
+/** Scoped colours for the player deck/lines panel under the chosen player theme. */
+export function playerThemeColors(settings: Settings, theme: Theme): PlayerThemeColors {
+  const base: PlayerThemeColors = {
+    surface: theme.colors.surface,
+    surface2: theme.colors.surface2,
+    surfaceRaised: theme.colors.surfaceRaised,
+    border: theme.colors.border,
+    borderStrong: theme.colors.borderStrong,
+    text: theme.colors.text,
+    textMuted: theme.colors.textMuted,
+    accent: theme.colors.accent,
+    accentSoft: theme.colors.accentSoft,
+    accentStrong: theme.colors.accentStrong,
+    accentGlow: theme.colors.accentGlow,
+    onAccent: theme.colors.onAccent,
+  }
+  const palette = PLAYER_PALETTES[settings.playerTheme]
+  if (!palette) return base
+  const { dark, ...rest } = palette
+  return {
+    ...rest,
+    accent: base.accent,
+    accentSoft: mix(base.accent, palette.surface, dark ? 0.8 : 0.88),
+    accentStrong: mix(base.accent, dark ? '#ffffff' : '#000000', dark ? 0.28 : 0.18),
+    accentGlow: base.accentGlow,
+    onAccent: base.onAccent,
   }
 }
 

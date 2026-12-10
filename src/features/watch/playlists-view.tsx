@@ -1,17 +1,16 @@
 import { useState } from 'react'
-import { View } from 'react-native'
-import { List, Plus } from 'phosphor-react-native'
+import { useWindowDimensions, View } from 'react-native'
+import { Link as LinkIcon, List, Plus } from 'phosphor-react-native'
 import type { SavedPlaylist } from '@wortschatz/shared'
 import { useApp } from '@/state/app-provider'
+import { rgba } from '@/theme/tokens'
 import { AppText } from '@/components/ui/text'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/field'
-import { Dialog } from '@/components/ui/overlay'
-import { Section } from '@/components/ui/layout'
 import { deleteSavedPlaylist, type VideoGroupWithVideos } from '@/lib/videos'
 import { parsePlaylistLink, parseVideoLink } from './helpers'
 import { AddPlaylistSheet } from './dialogs'
-import { PlaylistCard, SectionHeader, WatchEmpty } from './watch-ui'
+import { PlaylistCard, Pulse, WatchEmpty } from './watch-ui'
 
 export function WatchPlaylistsView({
   playlists,
@@ -29,10 +28,11 @@ export function WatchPlaylistsView({
   onChanged: () => void
 }) {
   const { theme, profile } = useApp()
+  const { width } = useWindowDimensions()
+  const wide = width >= 640
   const [link, setLink] = useState('')
   const [problem, setProblem] = useState<string | null>(null)
   const [addOpen, setAddOpen] = useState(false)
-  const [confirmDelete, setConfirmDelete] = useState<SavedPlaylist | null>(null)
   const [busy, setBusy] = useState(false)
 
   function openLink(): void {
@@ -55,90 +55,162 @@ export function WatchPlaylistsView({
     try {
       await deleteSavedPlaylist(profile.id, playlist.id)
       onChanged()
+    } catch {
+      /* the list refreshes from local state on the next sync */
     } finally {
       setBusy(false)
-      setConfirmDelete(null)
     }
   }
 
   return (
-    <View style={{ gap: 18 }}>
-      <Section title="Saved playlists">
-        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 10 }}>
-          <Button
-            title="Add playlist"
-            small
-            variant="primary"
-            icon={<Plus size={15} weight="bold" />}
-            onPress={() => setAddOpen(true)}
-          />
+    <View style={{ marginTop: 16, gap: 24 }}>
+      <View
+        style={{
+          borderRadius: 16,
+          borderWidth: 1,
+          borderColor: theme.colors.border,
+          backgroundColor: theme.colors.surface,
+          padding: wide ? 20 : 16,
+          shadowColor: '#14161e',
+          shadowOpacity: theme.mode === 'dark' ? 0.25 : 0.05,
+          shadowRadius: 6,
+          shadowOffset: { width: 0, height: 1 },
+          elevation: 1,
+        }}
+      >
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-end', justifyContent: 'space-between', gap: 12 }}>
+          <View style={{ flex: 1, minWidth: 200 }}>
+            <AppText size="xl" weight="700" style={{ letterSpacing: -0.3 }}>
+              Saved playlists
+            </AppText>
+            <AppText size="sm" muted style={{ marginTop: 2 }}>
+              Open any public playlist, then save it here or import selected videos into a group.
+            </AppText>
+          </View>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <View
+              style={{
+                borderRadius: 999,
+                backgroundColor: theme.colors.accentSoft,
+                paddingHorizontal: 10,
+                paddingVertical: 4,
+              }}
+            >
+              <AppText size="xs" weight="700" color={theme.colors.accentStrong}>
+                {`${playlists.length} saved`}
+              </AppText>
+            </View>
+            <Button
+              title="Add playlist"
+              small
+              variant="primary"
+              icon={<Plus size={16} weight="bold" />}
+              onPress={() => setAddOpen(true)}
+            />
+          </View>
         </View>
-        <View style={{ flexDirection: 'row', gap: 8, alignItems: 'flex-start', marginTop: 12 }}>
-          <View style={{ flex: 1 }}>
+        <View style={{ marginTop: 16, flexDirection: wide ? 'row' : 'column', gap: 8, alignItems: wide ? 'flex-start' : 'stretch' }}>
+          <View style={{ flex: 1, minWidth: 0 }}>
             <Input
+              label="Playlist link"
               value={link}
               onChangeText={setLink}
               placeholder="https://www.youtube.com/playlist?list=…"
               autoCapitalize="none"
               autoCorrect={false}
               onSubmitEditing={openLink}
+              style={{ marginBottom: 0 }}
             />
           </View>
           <Button
-            title="Browse"
-            variant="outline"
-            disabled={!link.trim()}
+            title="Browse playlist"
+            variant="primary"
+            icon={<LinkIcon size={17} weight="bold" />}
+            style={wide ? { alignSelf: 'flex-end', marginTop: 24 } : { alignSelf: 'stretch' }}
             onPress={openLink}
           />
         </View>
         {problem ? (
-          <AppText size="sm" color={theme.colors.danger} style={{ marginTop: 4 }}>
+          <AppText size="sm" color={theme.colors.danger} style={{ marginTop: 8 }}>
             {problem}
           </AppText>
         ) : null}
-      </Section>
+      </View>
 
       {error ? (
-        <View style={{ borderRadius: 16, borderWidth: 1, borderColor: theme.colors.danger, padding: 14 }}>
+        <View
+          style={{
+            borderRadius: 16,
+            borderWidth: 1,
+            borderColor: rgba(theme.colors.danger, 0.3),
+            backgroundColor: rgba(theme.colors.dangerSoft, 0.5),
+            padding: 16,
+          }}
+        >
           <AppText size="sm" weight="600">
             Saved playlists could not be loaded.
+          </AppText>
+          <AppText size="sm" muted style={{ marginTop: 2 }}>
+            Check the connection and try again.
           </AppText>
         </View>
       ) : null}
 
       {loading ? (
-        <AppText size="sm" muted>
-          Loading saved playlists…
-        </AppText>
+        <View style={{ gap: 20 }}>
+          {Array.from({ length: 3 }, (_, index) => (
+            <View key={index}>
+              <Pulse
+                style={{
+                  aspectRatio: 16 / 9,
+                  borderRadius: 16,
+                  backgroundColor: theme.colors.surface2,
+                }}
+              />
+              <Pulse
+                style={{
+                  marginTop: 12,
+                  height: 16,
+                  width: '80%',
+                  borderRadius: 4,
+                  backgroundColor: theme.colors.surface2,
+                }}
+              />
+            </View>
+          ))}
+        </View>
       ) : null}
 
       {!loading && !error && playlists.length === 0 ? (
-        <WatchEmpty icon={<List size={28} weight="duotone" />} title="No saved playlists">
-          <View style={{ marginTop: 12 }}>
+        <WatchEmpty
+          icon={<List size={28} weight="duotone" color={theme.colors.accentStrong} />}
+          title="No saved playlists"
+        >
+          <AppText size="sm" muted center>
+            Add a playlist to fetch its photo and keep it here, or browse one above without saving.
+          </AppText>
+          <View style={{ marginTop: 16 }}>
             <Button
               title="Add playlist"
               small
               variant="primary"
-              icon={<Plus size={15} weight="bold" />}
+              icon={<Plus size={16} weight="bold" />}
               onPress={() => setAddOpen(true)}
             />
           </View>
         </WatchEmpty>
       ) : null}
 
-      {playlists.length > 0 ? (
-        <View>
-          <SectionHeader title={`${playlists.length} saved`} />
-          <View style={{ gap: 18 }}>
-            {playlists.map((playlist) => (
-              <PlaylistCard
-                key={playlist.id}
-                playlist={playlist}
-                onOpen={() => onOpenPlaylist(playlist.playlistId)}
-                onDelete={() => setConfirmDelete(playlist)}
-              />
-            ))}
-          </View>
+      {!loading && playlists.length > 0 ? (
+        <View style={{ gap: 20 }}>
+          {playlists.map((playlist) => (
+            <PlaylistCard
+              key={playlist.id}
+              playlist={playlist}
+              onOpen={() => onOpenPlaylist(playlist.playlistId)}
+              onDelete={() => void remove(playlist)}
+            />
+          ))}
         </View>
       ) : null}
 
@@ -149,27 +221,6 @@ export function WatchPlaylistsView({
         groups={groups}
         onSaved={onChanged}
         onOpenPlaylist={onOpenPlaylist}
-      />
-
-      <Dialog
-        visible={confirmDelete !== null}
-        onClose={() => setConfirmDelete(null)}
-        title="Remove playlist?"
-        description="Videos already imported into a group stay there."
-        footer={
-          <>
-            <Button
-              title={busy ? 'Removing…' : 'Remove'}
-              variant="danger"
-              full
-              loading={busy}
-              onPress={() => {
-                if (confirmDelete) void remove(confirmDelete)
-              }}
-            />
-            <Button title="Cancel" variant="ghost" full onPress={() => setConfirmDelete(null)} />
-          </>
-        }
       />
     </View>
   )

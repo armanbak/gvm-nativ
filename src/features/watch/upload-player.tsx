@@ -155,7 +155,11 @@ export function UploadPlayer({
   useEffect(() => {
     if (!seekSignal || seekSignal.nonce === lastSeek.current) return
     lastSeek.current = seekSignal.nonce
+    // Seeking a paused native player can flap it back into playback on
+    // Android; a seek must never undo a pause (web keeps the play state).
+    const wasPlaying = player.playing
     player.currentTime = seekSignal.time
+    if (!wasPlaying && player.status === 'readyToPlay') player.pause()
   }, [player, seekSignal])
   /* eslint-enable react-hooks/immutability */
 

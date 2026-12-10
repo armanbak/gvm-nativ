@@ -5,6 +5,7 @@ import {
   ScrollView,
   StyleSheet,
   TextInput,
+  useWindowDimensions,
   View,
   type StyleProp,
   type TextInputProps,
@@ -18,6 +19,7 @@ import Animated, {
 } from 'react-native-reanimated'
 import { CaretDown, Check, MagnifyingGlass } from 'phosphor-react-native'
 import { useApp } from '@/state/app-provider'
+import { fontFamily as resolveFontFamily } from '@/theme/fonts'
 import { AppText, type TextSize } from './text'
 import { Sheet } from './overlay'
 
@@ -37,13 +39,18 @@ export function FieldShell({ label, error, children, style }: FieldShellProps) {
   return (
     <View style={[{ marginBottom: 12 }, style]}>
       {label ? (
-        <AppText size="sm" weight="600" style={{ marginBottom: 6 }}>
+        <AppText
+          size="xs"
+          weight="700"
+          muted
+          style={{ marginBottom: 6, letterSpacing: 0.9, textTransform: 'uppercase' }}
+        >
           {label}
         </AppText>
       ) : null}
       {children}
       {error ? (
-        <AppText size="sm" color={theme.colors.danger} style={{ marginTop: 4 }}>
+        <AppText size="base" color={theme.colors.danger} style={{ marginTop: 4 }}>
           {error}
         </AppText>
       ) : null}
@@ -110,15 +117,19 @@ export function Input({ label, error, style, right, onFocus, onBlur, ...rest }: 
             onBlur?.(event)
           }}
           placeholderTextColor={withAlpha(theme.colors.textMuted, 0.78)}
+          selectionColor={withAlpha(theme.colors.accent, 0.18)}
           style={{
             flex: 1,
             minWidth: 0,
             color: theme.colors.text,
-            fontSize: Math.round(15 * theme.font.textScale),
+            fontSize: Math.round(15 * theme.font.textScale * theme.font.scale),
             paddingHorizontal: theme.layout.fieldPx,
             paddingVertical: 10,
-            fontFamily: undefined,
-            fontWeight: settings.fontWeight === 'regular' ? '400' : (settings.fontWeight as never),
+            fontFamily: resolveFontFamily(
+              theme.classic ? 'inter' : settings.fontFamily,
+              Number(theme.font.uiWeight),
+            ),
+            fontWeight: undefined,
           }}
         />
         {right ? <View style={{ paddingRight: 8 }}>{right}</View> : null}
@@ -278,7 +289,7 @@ export function Toggle({ label, checked, onChange, disabled }: ToggleProps) {
         })
   }, [checked, progress, reduce])
   const knob = useAnimatedStyle(() => ({
-    transform: [{ translateX: progress.value * 18 }],
+    transform: [{ translateX: progress.value * 20 }],
   }))
   return (
     <Pressable
@@ -290,14 +301,21 @@ export function Toggle({ label, checked, onChange, disabled }: ToggleProps) {
       style={({ pressed }) => ({
         flexDirection: 'row',
         alignItems: 'center',
+        justifyContent: 'space-between',
         gap: 12,
-        minHeight: 40,
-        opacity: disabled ? 0.5 : pressed ? 0.8 : 1,
+        width: '100%',
+        paddingHorizontal: 12,
+        paddingVertical: 10,
+        borderWidth: 1,
+        borderColor: theme.colors.border,
+        borderRadius: theme.radius.control,
+        backgroundColor: theme.colors.surface,
+        opacity: disabled ? 0.5 : pressed ? 0.85 : 1,
       })}
     >
       <View style={{ flex: 1, minWidth: 0 }}>
         {label ? (
-          <AppText size="base" weight="500">
+          <AppText size="md" weight={theme.font.uiWeight}>
             {label}
           </AppText>
         ) : null}
@@ -305,19 +323,26 @@ export function Toggle({ label, checked, onChange, disabled }: ToggleProps) {
       <View
         style={{
           width: 44,
-          height: 26,
+          height: 24,
           borderRadius: 999,
-          padding: 3,
-          backgroundColor: checked ? theme.colors.accent : theme.colors.borderStrong,
+          backgroundColor: checked ? theme.colors.accent : theme.colors.border,
         }}
       >
         <Animated.View
           style={[
             {
+              position: 'absolute',
+              left: 2,
+              top: 2,
               width: 20,
               height: 20,
               borderRadius: 999,
-              backgroundColor: checked ? theme.colors.onAccent : theme.colors.surface,
+              backgroundColor: '#ffffff',
+              shadowColor: '#000',
+              shadowOpacity: 0.18,
+              shadowRadius: 2,
+              shadowOffset: { width: 0, height: 1 },
+              elevation: 1,
             },
             knob,
           ]}
@@ -327,23 +352,38 @@ export function Toggle({ label, checked, onChange, disabled }: ToggleProps) {
   )
 }
 
+export interface SegmentOptionItem {
+  value: string
+  label: string
+  icon?: ReactNode
+}
+
 interface SegmentedProps {
-  options: { value: string; label: string }[]
+  options: SegmentOptionItem[]
   value: string
   onChange: (value: string) => void
   /** Horizontal scrolling for long option sets. */
   scroll?: boolean
   label?: string
+  /**
+   * `accent` is the web SegmentedControl (accent pill, on-accent text).
+   * `surface` is the quiet watch search-type switch (surface pill on surface-2).
+   */
+  variant?: 'accent' | 'surface'
 }
 
 function SegmentOption({
   option,
   active,
   onPress,
+  variant,
+  paddingHorizontal,
 }: {
-  option: { value: string; label: string }
+  option: SegmentOptionItem
   active: boolean
   onPress: () => void
+  variant: 'accent' | 'surface'
+  paddingHorizontal: number
 }) {
   const { theme } = useApp()
   const progress = useSharedValue(active ? 1 : 0)
@@ -359,15 +399,33 @@ function SegmentOption({
     opacity: progress.value,
     transform: [{ scale: 0.92 + progress.value * 0.08 }],
   }))
+  const radius = theme.classic ? 9 : 999
+  const pillBg = theme.classic
+    ? theme.colors.surface
+    : variant === 'accent'
+      ? theme.colors.accent
+      : theme.colors.surface
+  const textColor = theme.classic
+    ? active
+      ? theme.colors.accentStrong
+      : theme.colors.textMuted
+    : variant === 'accent'
+      ? active
+        ? theme.colors.onAccent
+        : theme.colors.textMuted
+      : active
+        ? theme.colors.text
+        : theme.colors.textMuted
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityState={{ selected: active }}
       onPress={onPress}
       style={{
-        paddingHorizontal: 12,
-        paddingVertical: 7,
-        borderRadius: Math.max(6, theme.radius.control - 4),
+        minHeight: 36,
+        paddingHorizontal,
+        justifyContent: 'center',
+        borderRadius: radius,
       }}
     >
       {active ? (
@@ -376,10 +434,10 @@ function SegmentOption({
           style={[
             StyleSheet.absoluteFill,
             {
-              borderRadius: Math.max(6, theme.radius.control - 4),
-              backgroundColor: theme.colors.surface,
+              borderRadius: radius,
+              backgroundColor: pillBg,
               shadowColor: '#000',
-              shadowOpacity: 0.06,
+              shadowOpacity: 0.08,
               shadowRadius: 4,
               shadowOffset: { width: 0, height: 1 },
             },
@@ -387,38 +445,63 @@ function SegmentOption({
           ]}
         />
       ) : null}
-      <AppText
-        size="sm"
-        weight={active ? '600' : '500'}
-        color={active ? theme.colors.text : theme.colors.textMuted}
-      >
-        {option.label}
-      </AppText>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+        {option.icon}
+        <AppText size="sm" weight="600" color={textColor}>
+          {option.label}
+        </AppText>
+      </View>
     </Pressable>
   )
 }
 
-export function SegmentedControl({ options, value, onChange, scroll = true, label }: SegmentedProps) {
+export function SegmentedControl({
+  options,
+  value,
+  onChange,
+  scroll = true,
+  label,
+  variant = 'accent',
+}: SegmentedProps) {
   const { theme } = useApp()
+  const { width } = useWindowDimensions()
+  const paddingHorizontal = width >= 640 ? 14 : 10
   const content = options.map((option) => (
     <SegmentOption
       key={option.value}
       option={option}
       active={option.value === value}
       onPress={() => onChange(option.value)}
+      variant={variant}
+      paddingHorizontal={paddingHorizontal}
     />
   ))
+  const containerStyle = theme.classic
+    ? {
+        borderRadius: theme.radius.control,
+        borderColor: theme.colors.border,
+        backgroundColor: theme.colors.surface2,
+      }
+    : variant === 'accent'
+      ? {
+          borderRadius: 999,
+          borderColor: withAlpha(theme.colors.border, 0.8),
+          backgroundColor: withAlpha(theme.colors.surface2, 0.7),
+        }
+      : {
+          borderRadius: 999,
+          borderColor: theme.colors.border,
+          backgroundColor: theme.colors.surface2,
+        }
   return (
     <View
       accessibilityLabel={label}
       style={{
         alignSelf: 'flex-start',
         maxWidth: '100%',
-        borderRadius: theme.radius.control,
         borderWidth: 1,
-        borderColor: theme.colors.border,
-        backgroundColor: theme.colors.surface2,
         overflow: 'hidden',
+        ...containerStyle,
       }}
     >
       {scroll ? (
@@ -426,7 +509,7 @@ export function SegmentedControl({ options, value, onChange, scroll = true, labe
           horizontal
           showsHorizontalScrollIndicator={false}
           style={{ flexGrow: 0 }}
-          contentContainerStyle={{ flexDirection: 'row', alignItems: 'center', gap: 2, padding: 3 }}
+          contentContainerStyle={{ flexDirection: 'row', alignItems: 'center', gap: 4, padding: 4 }}
         >
           {content}
         </ScrollView>
@@ -436,13 +519,85 @@ export function SegmentedControl({ options, value, onChange, scroll = true, labe
             flexDirection: 'row',
             alignItems: 'center',
             flexWrap: 'wrap',
-            gap: 2,
-            padding: 3,
+            gap: 4,
+            padding: 4,
           }}
         >
           {content}
         </View>
       )}
+    </View>
+  )
+}
+
+interface SliderProps {
+  label?: string
+  value: number
+  min: number
+  max: number
+  step?: number
+  onChange: (value: number) => void
+}
+
+/** Web-style range slider (accent fill, round thumb) for settings values. */
+export function Slider({ label, value, min, max, step = 1, onChange }: SliderProps) {
+  const { theme } = useApp()
+  const [trackWidth, setTrackWidth] = useState(0)
+  const progress = Math.min(1, Math.max(0, (value - min) / (max - min || 1)))
+  const commit = (x: number) => {
+    if (trackWidth <= 0) return
+    const ratio = Math.min(1, Math.max(0, x / trackWidth))
+    const raw = min + ratio * (max - min)
+    const snapped = Math.round(raw / step) * step
+    onChange(Math.min(max, Math.max(min, snapped)))
+  }
+  return (
+    <View
+      accessibilityRole="adjustable"
+      accessibilityLabel={label}
+      accessibilityValue={{ min, max, now: value }}
+      onLayout={(event) => setTrackWidth(event.nativeEvent.layout.width)}
+      // A plain responder keeps this inside scrolling sheets without extra deps.
+      onStartShouldSetResponder={() => true}
+      onMoveShouldSetResponder={() => true}
+      onResponderGrant={(event) => commit(event.nativeEvent.locationX)}
+      onResponderMove={(event) => commit(event.nativeEvent.locationX)}
+      style={{ height: 28, justifyContent: 'center' }}
+    >
+      <View
+        style={{
+          height: 4,
+          borderRadius: 999,
+          backgroundColor: withAlpha(theme.colors.text, 0.14),
+        }}
+      >
+        <View
+          style={{
+            height: '100%',
+            width: `${progress * 100}%`,
+            borderRadius: 999,
+            backgroundColor: theme.colors.accent,
+          }}
+        />
+      </View>
+      <View
+        pointerEvents="none"
+        style={{
+          position: 'absolute',
+          left: progress * trackWidth - 7,
+          width: 14,
+          height: 14,
+          borderRadius: 999,
+          backgroundColor: theme.colors.surface,
+          borderWidth: 2,
+          borderColor: theme.colors.accent,
+          shadowColor: '#000',
+          shadowOpacity: 0.2,
+          shadowRadius: 3,
+          shadowOffset: { width: 0, height: 1 },
+          elevation: 2,
+        }}
+      />
     </View>
   )
 }

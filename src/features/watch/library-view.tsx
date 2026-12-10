@@ -1,21 +1,25 @@
-import { useState } from 'react'
-import { Pressable, View } from 'react-native'
+import { useEffect, useState } from 'react'
+import { ActivityIndicator, Pressable, useWindowDimensions, View } from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import {
   CaretDown,
-  CaretRight,
+  Check,
   FolderPlus,
+  MagnifyingGlass,
   PencilSimple,
   Plus,
   Trash,
   VideoCamera,
+  X,
 } from 'phosphor-react-native'
 import type { LibraryVideo, VideoGroup } from '@wortschatz/shared'
 import { useApp } from '@/state/app-provider'
+import { rgba } from '@/theme/tokens'
 import { AppText } from '@/components/ui/text'
-import { Button } from '@/components/ui/button'
+import { Button, IconButton } from '@/components/ui/button'
 import { Input, Select } from '@/components/ui/field'
 import { Dialog } from '@/components/ui/overlay'
-import { Section } from '@/components/ui/layout'
+import { tabBarHeight } from '@/theme/chrome'
 import {
   createLibraryVideo,
   createVideoGroup,
@@ -27,7 +31,93 @@ import {
   type VideoGroupWithVideos,
 } from '@/lib/videos'
 import { formatSeconds, parseVideoLink } from './helpers'
-import { Thumbnail, WatchEmpty } from './watch-ui'
+import { Thumbnail } from './watch-ui'
+
+export interface LibraryFabActions {
+  onAddGroup: () => void
+  onAddVideo: () => void
+}
+
+/** Floating add menu (web LibraryFab): accent circle + Add group/video pills. */
+export function LibraryFab({ onAddGroup, onAddVideo }: LibraryFabActions) {
+  const { theme } = useApp()
+  const insets = useSafeAreaInsets()
+  const [open, setOpen] = useState(false)
+  const bottom = tabBarHeight(insets.bottom) + 24
+
+  function pill(label: string, Icon: typeof FolderPlus, action: () => void): React.ReactNode {
+    return (
+      <Pressable
+        key={label}
+        accessibilityRole="button"
+        onPress={() => {
+          setOpen(false)
+          action()
+        }}
+        style={({ pressed }) => ({
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 8,
+          borderRadius: 999,
+          borderWidth: 1,
+          borderColor: theme.colors.border,
+          backgroundColor: theme.colors.surface,
+          paddingVertical: 10,
+          paddingLeft: 16,
+          paddingRight: 20,
+          shadowColor: '#14161e',
+          shadowOpacity: theme.mode === 'dark' ? 0.35 : 0.14,
+          shadowRadius: 16,
+          shadowOffset: { width: 0, height: 6 },
+          elevation: 4,
+          opacity: pressed ? 0.85 : 1,
+        })}
+      >
+        <Icon size={20} weight="bold" color={theme.colors.text} />
+        <AppText size="md" weight="600">
+          {label}
+        </AppText>
+      </Pressable>
+    )
+  }
+
+  return (
+    <View
+      pointerEvents="box-none"
+      style={{ position: 'absolute', right: 16, bottom, zIndex: 30, alignItems: 'flex-end', gap: 8 }}
+    >
+      {open ? pill('Add group', FolderPlus, onAddGroup) : null}
+      {open ? pill('Add video', VideoCamera, onAddVideo) : null}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={open ? 'Close add menu' : 'Add to library'}
+        accessibilityState={{ expanded: open }}
+        onPress={() => setOpen((value) => !value)}
+        style={({ pressed }) => ({
+          width: 56,
+          height: 56,
+          borderRadius: 999,
+          backgroundColor: theme.colors.accent,
+          alignItems: 'center',
+          justifyContent: 'center',
+          shadowColor: theme.colors.accent,
+          shadowOpacity: 0.35,
+          shadowRadius: 14,
+          shadowOffset: { width: 0, height: 6 },
+          elevation: 6,
+          opacity: pressed ? 0.9 : 1,
+        })}
+      >
+        <Plus
+          size={26}
+          weight="bold"
+          color={theme.colors.onAccent}
+          style={{ transform: [{ rotate: open ? '45deg' : '0deg' }] }}
+        />
+      </Pressable>
+    </View>
+  )
+}
 
 export function WatchLibraryView({
   library,
@@ -35,19 +125,29 @@ export function WatchLibraryView({
   error,
   onPlay,
   onChanged,
+  onOpenSearch,
+  onRegisterFab,
 }: {
   library: VideoGroupWithVideos[]
   loading: boolean
   error: boolean
   onPlay: (video: LibraryVideo) => void
   onChanged: () => void
+  onOpenSearch?: () => void
+  onRegisterFab?: (actions: LibraryFabActions) => void
 }) {
   const { theme, profile } = useApp()
-  const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
+  const { width } = useWindowDimensions()
+  const wide = width >= 640
+  // null = not yet initialized: every group starts collapsed (web default).
+  const [collapsed, setCollapsed] = useState<Set<string> | null>(null)
+  const [formOpen, setFormOpen] = useState<'group' | 'video' | null>(null)
   const [newGroupName, setNewGroupName] = useState('')
   const [groupError, setGroupError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [readingDetails, setReadingDetails] = useState(false)
   const [editingGroup, setEditingGroup] = useState<{ id: string; name: string } | null>(null)
+  const [movingVideo, setMovingVideo] = useState<{ id: string; groupId: string } | null>(null)
   const [deletingGroup, setDeletingGroup] = useState<VideoGroup | null>(null)
   const [deletingVideo, setDeletingVideo] = useState<LibraryVideo | null>(null)
   const [editingVideo, setEditingVideo] = useState<{ id: string; title: string } | null>(null)
@@ -56,11 +156,30 @@ export function WatchLibraryView({
   const [videoTitle, setVideoTitle] = useState('')
   const [videoError, setVideoError] = useState<string | null>(null)
 
+  useEffect(() => {
+    onRegisterFab?.({
+      onAddGroup: () => setFormOpen('group'),
+      onAddVideo: () => setFormOpen('video'),
+    })
+  }, [onRegisterFab])
+
+  function isCollapsed(id: string): boolean {
+    return collapsed === null ? true : collapsed.has(id)
+  }
+
   function toggleGroup(id: string): void {
     setCollapsed((current) => {
-      const next = new Set(current)
+      const next = new Set(current ?? library.map((group) => group.id))
       if (next.has(id)) next.delete(id)
       else next.add(id)
+      return next
+    })
+  }
+
+  function expandGroup(id: string): void {
+    setCollapsed((current) => {
+      const next = new Set(current ?? library.map((group) => group.id))
+      next.delete(id)
       return next
     })
   }
@@ -72,11 +191,8 @@ export function WatchLibraryView({
     try {
       const group = await createVideoGroup(profile.id, newGroupName.trim())
       setNewGroupName('')
-      setCollapsed((current) => {
-        const next = new Set(current)
-        next.delete(group.id)
-        return next
-      })
+      setFormOpen(null)
+      expandGroup(group.id)
       onChanged()
     } catch {
       setGroupError('That group could not be created. Try again.')
@@ -98,6 +214,7 @@ export function WatchLibraryView({
     }
     setBusy(true)
     setVideoError(null)
+    setReadingDetails(true)
     try {
       let title = videoTitle.trim()
       let thumbnailUrl: string | undefined
@@ -120,6 +237,8 @@ export function WatchLibraryView({
           setVideoError('No German captions were found. Type a name, then save again.')
           return
         }
+      } finally {
+        setReadingDetails(false)
       }
       const row = await createLibraryVideo(profile.id, {
         groupId: addVideoGroupId,
@@ -136,38 +255,60 @@ export function WatchLibraryView({
       }
       setLink('')
       setVideoTitle('')
-      setCollapsed((current) => {
-        const next = new Set(current)
-        next.delete(addVideoGroupId)
-        return next
-      })
+      setFormOpen(null)
+      expandGroup(addVideoGroupId)
       onChanged()
     } catch {
       setVideoError('That video could not be added. Check the link and try again.')
     } finally {
       setBusy(false)
+      setReadingDetails(false)
     }
   }
 
-  async function renameGroup(): Promise<void> {
-    if (!profile || !editingGroup || !editingGroup.name.trim() || busy) return
+  async function saveGroupName(group: VideoGroupWithVideos): Promise<void> {
+    if (!profile || !editingGroup) return
+    const name = editingGroup.name.trim()
+    setEditingGroup(null)
+    if (!name || name === group.name || busy) return
     setBusy(true)
     try {
-      await renameVideoGroup(profile.id, editingGroup.id, editingGroup.name.trim())
-      setEditingGroup(null)
+      await renameVideoGroup(profile.id, group.id, name)
       onChanged()
+    } catch {
+      /* the name reverts on refresh */
     } finally {
       setBusy(false)
     }
   }
 
-  async function renameVideo(): Promise<void> {
-    if (!profile || !editingVideo || !editingVideo.title.trim() || busy) return
+  async function saveVideoTitle(video: LibraryVideo): Promise<void> {
+    if (!profile || !editingVideo) return
+    const title = editingVideo.title.trim()
+    setEditingVideo(null)
+    if (!title || title === video.title || busy) return
     setBusy(true)
     try {
-      await updateLibraryVideo(profile.id, editingVideo.id, { title: editingVideo.title.trim() })
-      setEditingVideo(null)
+      await updateLibraryVideo(profile.id, video.id, { title })
       onChanged()
+    } catch {
+      /* the title reverts on refresh */
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function saveVideoMove(video: LibraryVideo): Promise<void> {
+    if (!profile || !movingVideo) return
+    const target = movingVideo.groupId
+    setMovingVideo(null)
+    if (!target || target === video.groupId || busy) return
+    setBusy(true)
+    try {
+      await updateLibraryVideo(profile.id, video.id, { groupId: target })
+      onChanged()
+    } catch {
+      /* the row reverts on refresh */
     } finally {
       setBusy(false)
     }
@@ -197,257 +338,438 @@ export function WatchLibraryView({
     }
   }
 
+  if (loading) {
+    return (
+      <View
+        style={{
+          marginTop: 12,
+          borderRadius: theme.radius.card,
+          borderWidth: 1,
+          borderColor: theme.colors.border,
+          backgroundColor: theme.colors.surface,
+          padding: 16,
+          paddingVertical: 40,
+          alignItems: 'center',
+        }}
+      >
+        <ActivityIndicator size="large" color={theme.colors.accent} />
+      </View>
+    )
+  }
+
   return (
-    <View style={{ gap: 18 }}>
-      <Section title="Video groups">
-        <View style={{ flexDirection: 'row', gap: 8, alignItems: 'flex-start' }}>
-          <View style={{ flex: 1 }}>
+    <View>
+      <View
+        style={{
+          marginTop: 16,
+          marginBottom: 12,
+          flexDirection: 'row',
+          flexWrap: 'wrap',
+          alignItems: 'flex-end',
+          justifyContent: 'space-between',
+          gap: 8,
+        }}
+      >
+        <View>
+          <AppText size="xl" weight="700" style={{ letterSpacing: -0.3 }}>
+            My videos
+          </AppText>
+          <AppText size="sm" muted style={{ marginTop: 2 }}>
+            Saved videos and groups. Learned words file into the group you choose.
+          </AppText>
+        </View>
+        {onOpenSearch ? (
+          <Button
+            title="Find a video"
+            variant="outline"
+            small
+            icon={<MagnifyingGlass size={16} weight="bold" />}
+            onPress={onOpenSearch}
+          />
+        ) : null}
+      </View>
+
+      <View style={{ marginTop: 12, gap: 12, paddingBottom: 96 }}>
+        {error ? (
+          <View
+            style={{
+              borderRadius: theme.radius.card,
+              borderWidth: 1,
+              borderColor: theme.colors.border,
+              backgroundColor: theme.colors.surface,
+              padding: 16,
+            }}
+          >
+            <AppText size="md" weight="600">
+              Your videos could not be loaded.
+            </AppText>
+            <AppText size="base" muted style={{ marginTop: 4 }}>
+              Check your connection and try again — you can still create groups with the + button.
+            </AppText>
+          </View>
+        ) : null}
+
+        {!error && library.length === 0 && formOpen === null ? (
+          <AppText size="base" muted>
+            No groups yet. Tap + to create a group, then save videos into it.
+          </AppText>
+        ) : null}
+
+        {library.map((group) => {
+          const collapsedGroup = isCollapsed(group.id)
+          return (
+            <View
+              key={group.id}
+              style={{
+                borderWidth: 1,
+                borderColor: theme.colors.border,
+                borderRadius: theme.radius.card,
+                backgroundColor: theme.colors.surface,
+                padding: 16,
+                shadowColor: '#14161e',
+                shadowOpacity: theme.mode === 'dark' ? 0.3 : 0.06,
+                shadowRadius: 12,
+                shadowOffset: { width: 0, height: 3 },
+                elevation: 1,
+              }}
+            >
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                {editingGroup?.id === group.id ? (
+                  <>
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Input
+                        label="Group name"
+                        value={editingGroup.name}
+                        onChangeText={(name) => setEditingGroup({ id: group.id, name })}
+                        maxLength={60}
+                        style={{ marginBottom: 0 }}
+                      />
+                    </View>
+                    <IconButton
+                      size={36}
+                      accessibilityLabel="Save group name"
+                      icon={<Check size={18} weight="bold" color={theme.colors.text} />}
+                      style={{ alignSelf: 'flex-end', opacity: editingGroup.name.trim() ? 1 : 0.45 }}
+                      onPress={() => void saveGroupName(group)}
+                    />
+                    <IconButton
+                      size={36}
+                      accessibilityLabel="Cancel rename"
+                      icon={<X size={18} color={theme.colors.text} />}
+                      style={{ alignSelf: 'flex-end' }}
+                      onPress={() => setEditingGroup(null)}
+                    />
+                  </>
+                ) : (
+                  <>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityState={{ expanded: !collapsedGroup }}
+                      accessibilityLabel={`${collapsedGroup ? 'Show' : 'Hide'} videos of ${group.name}`}
+                      onPress={() => toggleGroup(group.id)}
+                      style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1, minWidth: 0 }}
+                    >
+                      <CaretDown
+                        size={18}
+                        weight="bold"
+                        color={theme.colors.text}
+                        style={{ transform: [{ rotate: collapsedGroup ? '-90deg' : '0deg' }] }}
+                      />
+                      <AppText size="lg" weight="700" numberOfLines={1} style={{ flex: 1 }}>
+                        {group.name}
+                      </AppText>
+                    </Pressable>
+                    <AppText
+                      size="xs"
+                      weight="700"
+                      muted
+                      style={{ letterSpacing: 0.9, textTransform: 'uppercase', flexShrink: 0 }}
+                    >
+                      {`${group.videos.length} ${group.videos.length === 1 ? 'video' : 'videos'}`}
+                    </AppText>
+                    <IconButton
+                      size={36}
+                      accessibilityLabel={`Rename group ${group.name}`}
+                      icon={<PencilSimple size={16} color={theme.colors.textMuted} />}
+                      onPress={() => setEditingGroup({ id: group.id, name: group.name })}
+                    />
+                    <IconButton
+                      size={36}
+                      accessibilityLabel={`Delete group ${group.name}`}
+                      icon={<Trash size={16} color={theme.colors.textMuted} />}
+                      onPress={() => setDeletingGroup(group)}
+                    />
+                  </>
+                )}
+              </View>
+
+              {!collapsedGroup && group.videos.length > 0 ? (
+                <View style={{ marginTop: 12, gap: 8 }}>
+                  {group.videos.map((video) =>
+                    movingVideo?.id === video.id ? (
+                      <View
+                        key={video.id}
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          gap: 8,
+                          borderRadius: theme.radius.control,
+                          borderWidth: 1,
+                          borderColor: theme.colors.border,
+                          backgroundColor: theme.colors.surface2,
+                          paddingHorizontal: 12,
+                          paddingVertical: 8,
+                        }}
+                      >
+                        <View style={{ flex: 1, minWidth: 0 }}>
+                          <Select
+                            label={`Move ${video.title} to`}
+                            value={movingVideo.groupId}
+                            options={library.map((target) => ({ value: target.id, label: target.name }))}
+                            onChange={(groupId) => setMovingVideo({ id: video.id, groupId })}
+                            style={{ marginBottom: 0 }}
+                          />
+                        </View>
+                        <IconButton
+                          size={36}
+                          accessibilityLabel={`Confirm move of ${video.title}`}
+                          icon={<Check size={18} weight="bold" color={theme.colors.text} />}
+                          style={{ alignSelf: 'flex-end' }}
+                          onPress={() => void saveVideoMove(video)}
+                        />
+                        <IconButton
+                          size={36}
+                          accessibilityLabel="Cancel move"
+                          icon={<X size={18} color={theme.colors.text} />}
+                          style={{ alignSelf: 'flex-end' }}
+                          onPress={() => setMovingVideo(null)}
+                        />
+                      </View>
+                    ) : editingVideo?.id === video.id ? (
+                      <View
+                        key={video.id}
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          gap: 8,
+                          borderRadius: theme.radius.control,
+                          borderWidth: 1,
+                          borderColor: theme.colors.border,
+                          backgroundColor: theme.colors.surface2,
+                          paddingHorizontal: 12,
+                          paddingVertical: 8,
+                        }}
+                      >
+                        <View style={{ flex: 1, minWidth: 0 }}>
+                          <Input
+                            label="Video name"
+                            value={editingVideo.title}
+                            onChangeText={(title) => setEditingVideo({ id: video.id, title })}
+                            maxLength={120}
+                            style={{ marginBottom: 0 }}
+                          />
+                        </View>
+                        <IconButton
+                          size={36}
+                          accessibilityLabel="Save video name"
+                          icon={<Check size={18} weight="bold" color={theme.colors.text} />}
+                          style={{ alignSelf: 'flex-end', opacity: editingVideo.title.trim() ? 1 : 0.45 }}
+                          onPress={() => void saveVideoTitle(video)}
+                        />
+                        <IconButton
+                          size={36}
+                          accessibilityLabel="Cancel rename"
+                          icon={<X size={18} color={theme.colors.text} />}
+                          style={{ alignSelf: 'flex-end' }}
+                          onPress={() => setEditingVideo(null)}
+                        />
+                      </View>
+                    ) : (
+                      <View
+                        key={video.id}
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          gap: 12,
+                          borderRadius: 16,
+                          borderWidth: 1,
+                          borderColor: theme.colors.border,
+                          backgroundColor: rgba(theme.colors.surface2, 0.6),
+                          padding: 8,
+                        }}
+                      >
+                        <Pressable
+                          onPress={() => onPlay(video)}
+                          accessibilityLabel={`Play ${video.title}`}
+                          style={{ width: wide ? 168 : 132, flexShrink: 0 }}
+                        >
+                          <Thumbnail
+                            uri={
+                              video.thumbnailUrl ??
+                              `https://i.ytimg.com/vi/${video.videoId}/hqdefault.jpg`
+                            }
+                            duration={video.durationText}
+                            radius={12}
+                            durationSize={10}
+                          />
+                        </Pressable>
+                        <View style={{ flex: 1, minWidth: 0 }}>
+                          <Pressable onPress={() => onPlay(video)}>
+                            <AppText size="sm" weight="600" leading={1.375} numberOfLines={2}>
+                              {video.title}
+                            </AppText>
+                          </Pressable>
+                          <AppText size="xs" muted numberOfLines={1} style={{ marginTop: 4 }}>
+                            {video.channelTitle || 'Saved YouTube video'}
+                          </AppText>
+                        </View>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2, flexShrink: 0 }}>
+                          <Button
+                            title="Move"
+                            small
+                            variant="ghost"
+                            onPress={() => setMovingVideo({ id: video.id, groupId: group.id })}
+                          />
+                          <IconButton
+                            size={36}
+                            accessibilityLabel={`Rename ${video.title}`}
+                            icon={<PencilSimple size={16} color={theme.colors.textMuted} />}
+                            onPress={() => setEditingVideo({ id: video.id, title: video.title })}
+                          />
+                          <IconButton
+                            size={36}
+                            accessibilityLabel={`Remove ${video.title}`}
+                            icon={<Trash size={16} color={theme.colors.textMuted} />}
+                            onPress={() => setDeletingVideo(video)}
+                          />
+                        </View>
+                      </View>
+                    ),
+                  )}
+                </View>
+              ) : null}
+            </View>
+          )
+        })}
+      </View>
+
+      <Dialog
+        visible={formOpen === 'group'}
+        onClose={() => {
+          setFormOpen(null)
+          setGroupError(null)
+        }}
+        title="New group"
+        description="Creating a group also creates a matching category — learned words file into it automatically."
+      >
+        <View style={{ marginTop: 16, flexDirection: 'row', gap: 8, alignItems: 'flex-start' }}>
+          <View style={{ flex: 1, minWidth: 0 }}>
             <Input
+              label="Group name"
               value={newGroupName}
               onChangeText={setNewGroupName}
-              placeholder="New group name"
+              placeholder="e.g. Nachrichten"
               maxLength={60}
-              onSubmitEditing={() => void addGroup()}
+              style={{ marginBottom: 0 }}
             />
           </View>
           <Button
-            title="Create"
-            variant="primary"
-            icon={<FolderPlus size={16} weight="bold" />}
+            title="Add"
+            variant="outline"
+            icon={<Plus size={18} weight="bold" />}
             disabled={!newGroupName.trim() || busy}
+            style={{ alignSelf: 'flex-end' }}
             onPress={() => void addGroup()}
           />
         </View>
         {groupError ? (
-          <AppText size="sm" color={theme.colors.danger}>
+          <AppText size="base" color={theme.colors.danger} style={{ marginTop: 8 }}>
             {groupError}
           </AppText>
         ) : null}
-      </Section>
-
-      {library.length > 0 ? (
-        <Section title="Add a video">
-          <View style={{ gap: 8 }}>
-            <Input
-              label="YouTube link"
-              value={link}
-              onChangeText={setLink}
-              placeholder="https://www.youtube.com/watch?v=…"
-              autoCapitalize="none"
-              autoCorrect={false}
-            />
-            <Select
-              label="Video group"
-              value={addVideoGroupId || library[0]?.id || ''}
-              options={library.map((group) => ({ value: group.id, label: group.name }))}
-              onChange={setAddVideoGroupId}
-            />
-            <Input
-              label="Title (optional)"
-              value={videoTitle}
-              onChangeText={setVideoTitle}
-              placeholder="Fetched from the video when empty"
-              maxLength={120}
-            />
-            <Button
-              title={busy ? 'Adding…' : 'Add video'}
-              variant="primary"
-              small
-              icon={<Plus size={15} weight="bold" />}
-              loading={busy}
-              disabled={!link.trim()}
-              onPress={() => void addVideo()}
-            />
-            {videoError ? (
-              <AppText size="sm" color={theme.colors.danger}>
-                {videoError}
-              </AppText>
-            ) : null}
-          </View>
-        </Section>
-      ) : null}
-
-      {error ? (
-        <View style={{ borderRadius: 16, borderWidth: 1, borderColor: theme.colors.danger, padding: 14 }}>
-          <AppText size="sm" weight="600">
-            Your videos could not be loaded.
-          </AppText>
-        </View>
-      ) : null}
-
-      {loading ? (
-        <AppText size="sm" muted>
-          Loading your video library…
-        </AppText>
-      ) : null}
-
-      {!loading && !error && library.length === 0 ? (
-        <WatchEmpty icon={<VideoCamera size={28} weight="duotone" />} title="No video groups yet" />
-      ) : null}
-
-      {library.map((group) => {
-        const open = !collapsed.has(group.id)
-        return (
-          <View
-            key={group.id}
-            style={{
-              borderWidth: 1,
-              borderColor: theme.colors.border,
-              borderRadius: theme.radius.card,
-              backgroundColor: theme.colors.surface,
-              overflow: 'hidden',
-            }}
-          >
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`${open ? 'Collapse' : 'Expand'} ${group.name}`}
-              onPress={() => toggleGroup(group.id)}
-              style={{ flexDirection: 'row', alignItems: 'center', gap: 8, padding: 12 }}
-            >
-              {open ? (
-                <CaretDown size={16} weight="bold" color={theme.colors.textMuted} />
-              ) : (
-                <CaretRight size={16} weight="bold" color={theme.colors.textMuted} />
-              )}
-              <View style={{ flex: 1, minWidth: 0 }}>
-                <AppText size="base" weight="700" numberOfLines={1}>
-                  {group.name}
-                </AppText>
-                <AppText size="xs" muted numberOfLines={1}>
-                  {group.videos.length} video{group.videos.length === 1 ? '' : 's'}
-                </AppText>
-              </View>
-              <Button
-                title="Rename"
-                small
-                variant="ghost"
-                icon={<PencilSimple size={14} weight="bold" />}
-                onPress={() => setEditingGroup({ id: group.id, name: group.name })}
-              />
-              <Button
-                title="Delete"
-                small
-                variant="ghost"
-                icon={<Trash size={14} weight="bold" />}
-                onPress={() => setDeletingGroup(group)}
-              />
-            </Pressable>
-            {open ? (
-              <View style={{ paddingHorizontal: 12, paddingBottom: 12, gap: 12 }}>
-                {group.videos.length === 0 ? (
-                  <AppText size="sm" muted>
-                    No videos.
-                  </AppText>
-                ) : (
-                  group.videos.map((video) => (
-                    <View key={video.id} style={{ flexDirection: 'row', gap: 10, alignItems: 'center' }}>
-                      <Pressable onPress={() => onPlay(video)} style={{ width: 118 }}>
-                        <Thumbnail
-                          uri={
-                            video.thumbnailUrl ??
-                            `https://i.ytimg.com/vi/${video.videoId}/hqdefault.jpg`
-                          }
-                          duration={video.durationText}
-                        />
-                      </Pressable>
-                      <Pressable onPress={() => onPlay(video)} style={{ flex: 1, minWidth: 0 }}>
-                        <AppText size="sm" weight="600" numberOfLines={2}>
-                          {video.title}
-                        </AppText>
-                        <AppText size="xs" muted numberOfLines={1}>
-                          {video.channelTitle ?? 'YouTube'}
-                        </AppText>
-                      </Pressable>
-                      <Button
-                        title="Edit"
-                        small
-                        variant="ghost"
-                        onPress={() => setEditingVideo({ id: video.id, title: video.title })}
-                      />
-                      <Button
-                        title="Remove"
-                        small
-                        variant="ghost"
-                        onPress={() => setDeletingVideo(video)}
-                      />
-                    </View>
-                  ))
-                )}
-              </View>
-            ) : null}
-          </View>
-        )
-      })}
-
-      <Dialog
-        visible={editingGroup !== null}
-        onClose={() => setEditingGroup(null)}
-        title="Rename group"
-        footer={
-          <>
-            <Button
-              title={busy ? 'Saving…' : 'Save name'}
-              variant="primary"
-              full
-              loading={busy}
-              onPress={() => void renameGroup()}
-            />
-            <Button title="Cancel" variant="ghost" full onPress={() => setEditingGroup(null)} />
-          </>
-        }
-      >
-        <Input
-          value={editingGroup?.name ?? ''}
-          onChangeText={(value) =>
-            setEditingGroup((current) => (current ? { ...current, name: value } : current))
-          }
-          maxLength={60}
-        />
       </Dialog>
 
       <Dialog
-        visible={editingVideo !== null}
-        onClose={() => setEditingVideo(null)}
-        title="Rename video"
-        footer={
-          <>
-            <Button
-              title={busy ? 'Saving…' : 'Save title'}
-              variant="primary"
-              full
-              loading={busy}
-              onPress={() => void renameVideo()}
-            />
-            <Button title="Cancel" variant="ghost" full onPress={() => setEditingVideo(null)} />
-          </>
-        }
+        visible={formOpen === 'video'}
+        onClose={() => {
+          setFormOpen(null)
+          setVideoError(null)
+        }}
+        title="New video"
+        description="Save a YouTube video into one of your groups."
       >
-        <Input
-          value={editingVideo?.title ?? ''}
-          onChangeText={(value) =>
-            setEditingVideo((current) => (current ? { ...current, title: value } : current))
-          }
-          maxLength={120}
-        />
+        <View style={{ marginTop: 16, gap: 8 }}>
+          <Input
+            label="YouTube link"
+            value={link}
+            onChangeText={setLink}
+            placeholder="Paste a video URL…"
+            autoCapitalize="none"
+            autoCorrect={false}
+            style={{ marginBottom: 0 }}
+          />
+          <View style={{ flexDirection: wide ? 'row' : 'column', gap: 8 }}>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Select
+                label="Group"
+                value={addVideoGroupId}
+                options={[
+                  { value: '', label: library.length > 0 ? 'Pick a group' : 'Create a group first' },
+                  ...library.map((group) => ({ value: group.id, label: group.name })),
+                ]}
+                onChange={setAddVideoGroupId}
+                style={{ marginBottom: 0 }}
+              />
+            </View>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Input
+                label="Name (optional)"
+                value={videoTitle}
+                onChangeText={setVideoTitle}
+                maxLength={120}
+                placeholder="Defaults to the YouTube title"
+                style={{ marginBottom: 0 }}
+              />
+            </View>
+          </View>
+          <Button
+            title={readingDetails ? 'Reading video details…' : 'Save video'}
+            variant="primary"
+            full
+            icon={<Plus size={18} weight="bold" />}
+            disabled={busy || !link.trim()}
+            onPress={() => void addVideo()}
+          />
+        </View>
+        {videoError ? (
+          <AppText size="base" color={theme.colors.danger} style={{ marginTop: 8 }}>
+            {videoError}
+          </AppText>
+        ) : null}
       </Dialog>
 
       <Dialog
         visible={deletingGroup !== null}
         onClose={() => setDeletingGroup(null)}
-        title="Delete group?"
-        description="The group and its words are deleted."
+        title={deletingGroup ? `Delete group ${deletingGroup.name}?` : 'Delete group?'}
+        description="Its category goes away too; learned words stay in your library."
+        rowFooter
         footer={
           <>
-            <Button
-              title={busy ? 'Deleting…' : 'Delete group'}
-              variant="danger"
-              full
-              loading={busy}
-              onPress={() => {
-                if (deletingGroup) void removeGroup(deletingGroup)
-              }}
-            />
-            <Button title="Cancel" variant="ghost" full onPress={() => setDeletingGroup(null)} />
+            <View style={{ flex: 1 }}>
+              <Button title="Cancel" variant="outline" full onPress={() => setDeletingGroup(null)} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Button
+                title={busy ? 'Working…' : 'Delete'}
+                variant="danger"
+                full
+                disabled={busy}
+                onPress={() => {
+                  if (deletingGroup) void removeGroup(deletingGroup)
+                }}
+              />
+            </View>
           </>
         }
       />
@@ -455,20 +777,25 @@ export function WatchLibraryView({
       <Dialog
         visible={deletingVideo !== null}
         onClose={() => setDeletingVideo(null)}
-        title="Remove video?"
-        description="Words already learned stay in your library."
+        title={deletingVideo ? `Remove ${deletingVideo.title}?` : 'Remove video?'}
+        description="The video leaves your library. Words you learned from it stay."
+        rowFooter
         footer={
           <>
-            <Button
-              title={busy ? 'Removing…' : 'Remove video'}
-              variant="danger"
-              full
-              loading={busy}
-              onPress={() => {
-                if (deletingVideo) void removeVideo(deletingVideo)
-              }}
-            />
-            <Button title="Cancel" variant="ghost" full onPress={() => setDeletingVideo(null)} />
+            <View style={{ flex: 1 }}>
+              <Button title="Cancel" variant="outline" full onPress={() => setDeletingVideo(null)} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Button
+                title={busy ? 'Working…' : 'Remove'}
+                variant="danger"
+                full
+                disabled={busy}
+                onPress={() => {
+                  if (deletingVideo) void removeVideo(deletingVideo)
+                }}
+              />
+            </View>
           </>
         }
       />

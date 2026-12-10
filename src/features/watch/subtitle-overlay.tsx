@@ -257,7 +257,7 @@ export function SubtitleOverlay({
     stage.width > 0
       ? Math.max(
           60,
-          Math.min(stage.width - 16, (stage.width * widthPercent) / 100),
+          Math.min(stage.width - 16, (stage.width * widthPercent) / 100, 896),
         )
       : undefined
   const height = box.height
@@ -336,6 +336,10 @@ export function SubtitleOverlay({
           }}
           style={styles.bubble}
         >
+          <View
+            pointerEvents="none"
+            style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.75)' }]}
+          />
           {blur ? (
             <BlurView
               pointerEvents="none"
@@ -344,10 +348,6 @@ export function SubtitleOverlay({
               style={StyleSheet.absoluteFill}
             />
           ) : null}
-          <View
-            pointerEvents="none"
-            style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.75)' }]}
-          />
           {indexes.map((index) => {
             const cue = cues[index]
             if (!cue) return null

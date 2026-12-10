@@ -37,6 +37,8 @@ export interface WordListQuery {
 export interface WordPage {
   words: StoredWord[]
   nextCursor: string | null
+  /** Every word matching the query, loaded or not — the library's count badge. */
+  total: number
 }
 
 interface WordRow {
@@ -330,9 +332,14 @@ export async function listWords(
     offset,
   )
   const page = rows.slice(0, limit)
+  const totalRow = await db.getFirstAsync<{ total: number }>(
+    `SELECT COUNT(*) AS total FROM words w WHERE ${where.sql}`,
+    ...where.params,
+  )
   return {
     words: await hydrate(userId, page),
     nextCursor: rows.length > limit ? String(offset + limit) : null,
+    total: totalRow?.total ?? page.length,
   }
 }
 

@@ -20,6 +20,8 @@ interface ButtonProps {
   onPress?: () => void
   variant?: ButtonVariant
   icon?: ReactNode
+  /** Render the icon after the label (web text-links like "Manage →"). */
+  iconAfter?: boolean
   disabled?: boolean
   loading?: boolean
   full?: boolean
@@ -37,6 +39,7 @@ export function Button({
   onPress,
   variant = 'outline',
   icon,
+  iconAfter = false,
   disabled = false,
   loading = false,
   full = false,
@@ -57,7 +60,7 @@ export function Button({
     },
     soft: {
       background: theme.colors.accentSoft,
-      border: withAlpha(theme.colors.accent, 0.2),
+      border: withAlpha(theme.colors.accent, 0.14),
       color: theme.colors.accentStrong,
     },
     outline: {
@@ -73,7 +76,7 @@ export function Button({
     danger: {
       background: theme.colors.dangerStrong,
       border: theme.colors.dangerStrong,
-      color: theme.mode === 'dark' ? '#1a1115' : '#ffffff',
+      color: '#ffffff',
     },
   }[variant]
   const height = small ? Math.max(32, theme.layout.controlH - 8) : theme.layout.controlH
@@ -140,8 +143,17 @@ export function Button({
       ) : (
         <IconContext.Provider value={{ ...iconContext, color: palette.color }}>
           <View style={styles.inner}>
-            {icon}
-            {content}
+            {iconAfter ? (
+              <>
+                {content}
+                {icon}
+              </>
+            ) : (
+              <>
+                {icon}
+                {content}
+              </>
+            )}
           </View>
         </IconContext.Provider>
       )}
@@ -200,6 +212,7 @@ export function Chip({
   color,
   icon,
   accessibilityLabel,
+  large = false,
 }: {
   label: ReactNode
   active?: boolean
@@ -207,6 +220,8 @@ export function Chip({
   color?: string
   icon?: ReactNode
   accessibilityLabel?: string
+  /** Scope-rail size (web chipClass): 36px tall, 14px text, surface ground. */
+  large?: boolean
 }) {
   const { theme } = useApp()
   const iconContext = useContext(IconContext)
@@ -219,24 +234,36 @@ export function Chip({
       style={({ pressed }) => ({
         flexDirection: 'row',
         alignItems: 'center',
-        gap: 4,
-        minHeight: 24,
-        paddingHorizontal: 10,
-        paddingVertical: 2,
+        gap: large ? 8 : 4,
+        minHeight: large ? 36 : 24,
+        paddingHorizontal: large ? 12 : 10,
+        paddingVertical: large ? 7 : 2,
         borderRadius: 999,
         borderWidth: 1,
-        borderColor: active ? withAlpha(color ?? theme.colors.accent, 0.35) : theme.colors.border,
+        borderColor: active
+          ? large
+            ? 'transparent'
+            : withAlpha(color ?? theme.colors.accent, 0.35)
+          : theme.colors.border,
         backgroundColor: active
           ? withAlpha(color ?? theme.colors.accent, theme.mode === 'dark' ? 0.18 : 0.12)
-          : theme.colors.surface2,
+          : large
+            ? theme.colors.surface
+            : theme.colors.surface2,
         opacity: pressed ? 0.75 : 1,
       })}
     >
       <IconContext.Provider value={{ ...iconContext, color: foreground }}>
         {icon}
-        <AppText size="xs" weight="600" color={foreground}>
-          {label}
-        </AppText>
+        {typeof label === 'string' || typeof label === 'number' ? (
+          <AppText size={large ? 'sm' : 'xs'} weight="600" color={foreground}>
+            {label}
+          </AppText>
+        ) : (
+          // A View label (dot + name) must not be wrapped in Text: on Android
+          // a View inside Text does not lay out, so the chip rendered empty.
+          label
+        )}
       </IconContext.Provider>
     </Pressable>
   )

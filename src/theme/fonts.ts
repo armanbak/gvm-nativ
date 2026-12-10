@@ -33,6 +33,10 @@ export const FONT_LABELS: Record<string, string> = {
 export function fontFamily(font: string, weight = 400): string | undefined {
   if (font === 'system') return undefined
   const w = weight >= 700 ? 700 : weight >= 600 ? 600 : weight >= 500 ? 500 : weight >= 400 ? 400 : 300
+  // Lora ships no 300 face in the bundled assets; fall back to its 400 cut.
+  if (font === 'lora' && w === 300) return 'lora-400'
+  // Same for Vazirmatn (assets start at 400); Persian is never set light.
+  if (font === 'vazirmatn' && w === 300) return 'vazirmatn-400'
   return `${font}-${w}`
 }
 

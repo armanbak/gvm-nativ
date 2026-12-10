@@ -1,22 +1,26 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { ActivityIndicator, Image, Pressable, StyleSheet, View } from 'react-native'
+import { Image, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native'
+import { LinearGradient } from 'expo-linear-gradient'
 import {
   BookmarkSimple,
+  CaretDown,
   Check,
+  CheckCircle,
   Funnel,
   FolderSimple,
   List,
+  MagnifyingGlass,
   Plus,
 } from 'phosphor-react-native'
 import type { FollowedChannel } from '@wortschatz/shared'
 import { useApp } from '@/state/app-provider'
+import { rgba } from '@/theme/tokens'
 import { AppText } from '@/components/ui/text'
-import { Button, Chip } from '@/components/ui/button'
+import { Button } from '@/components/ui/button'
 import { Input, Select } from '@/components/ui/field'
-import { Sheet } from '@/components/ui/overlay'
+import { Dialog } from '@/components/ui/overlay'
 import {
   createLibraryVideo,
-  createVideoGroup,
   fetchPlaylistPage,
   savePlaylist,
   type VideoGroupWithVideos,
@@ -58,17 +62,37 @@ export function LatestChannelPicker({
 
   return (
     <View style={{ marginBottom: 12 }}>
-      <Button
-        title={
-          allSelected || chosen.length === channels.length
-            ? `All ${channels.length} channel${channels.length === 1 ? '' : 's'}`
-            : `${chosen.length} of ${channels.length} channels`
-        }
-        small
-        variant="outline"
-        icon={<Funnel size={14} weight="bold" />}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
         onPress={() => setOpen((value) => !value)}
-      />
+        style={({ pressed }) => ({
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 6,
+          alignSelf: 'flex-start',
+          minHeight: 32,
+          paddingHorizontal: 12,
+          borderRadius: 999,
+          borderWidth: 1,
+          borderColor: theme.colors.border,
+          backgroundColor: theme.colors.surface,
+          opacity: pressed ? 0.85 : 1,
+        })}
+      >
+        <Funnel size={14} weight="bold" color={theme.colors.textMuted} />
+        <AppText size="xs" weight="600" muted>
+          {allSelected || chosen.length === channels.length
+            ? `All ${channels.length} channel${channels.length === 1 ? '' : 's'}`
+            : `${chosen.length} of ${channels.length} channels`}
+        </AppText>
+        <CaretDown
+          size={12}
+          weight="bold"
+          color={theme.colors.textMuted}
+          style={{ transform: [{ rotate: open ? '180deg' : '0deg' }] }}
+        />
+      </Pressable>
       {open ? (
         <View
           style={{
@@ -76,35 +100,103 @@ export function LatestChannelPicker({
             borderRadius: 16,
             borderWidth: 1,
             borderColor: theme.colors.border,
+            backgroundColor: rgba(theme.colors.surface2, 0.6),
             padding: 12,
-            gap: 8,
           }}
         >
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            <Button
-              title="Select all"
-              small
-              variant="ghost"
+          <View
+            style={{
+              marginBottom: 8,
+              flexDirection: 'row',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 8,
+            }}
+          >
+            <AppText size="xs" weight="600" muted>
+              One newest video from each selected channel.
+            </AppText>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ disabled: allSelected }}
               disabled={allSelected}
               onPress={() => onChange([])}
-            />
+            >
+              <AppText
+                size="xs"
+                weight="600"
+                color={allSelected ? theme.colors.textMuted : theme.colors.accentStrong}
+              >
+                Select all
+              </AppText>
+            </Pressable>
           </View>
-          {channels.length > 0 ? (
+          {channels.length === 0 ? (
+            <AppText size="xs" muted>
+              Follow channels to choose a feed.
+            </AppText>
+          ) : (
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
               {channels.map((channel) => {
                 const included = allSelected || selected.has(channel.channelId)
                 return (
-                  <Chip
+                  <Pressable
                     key={channel.channelId}
-                    label={channel.title}
-                    active={included}
-                    icon={included ? <Check size={12} weight="bold" /> : undefined}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: included }}
+                    accessibilityLabel={`${included ? 'Hide' : 'Show'} latest video from ${channel.title}`}
                     onPress={() => toggle(channel.channelId)}
-                  />
+                    style={({ pressed }) => ({
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 6,
+                      minHeight: 32,
+                      maxWidth: '100%',
+                      paddingHorizontal: 10,
+                      borderRadius: 999,
+                      borderWidth: 1,
+                      borderColor: included ? rgba(theme.colors.accent, 0.4) : theme.colors.border,
+                      backgroundColor: included ? theme.colors.accentSoft : theme.colors.surface,
+                      opacity: pressed ? 0.85 : 1,
+                    })}
+                  >
+                    {included ? (
+                      <Check size={13} weight="bold" color={theme.colors.accentStrong} />
+                    ) : channel.avatarUrl ? (
+                      <Image
+                        source={{ uri: channel.avatarUrl }}
+                        style={{ width: 20, height: 20, borderRadius: 999, backgroundColor: theme.colors.surface2 }}
+                      />
+                    ) : (
+                      <View
+                        style={{
+                          width: 20,
+                          height: 20,
+                          borderRadius: 999,
+                          backgroundColor: theme.colors.surface2,
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        }}
+                      >
+                        <AppText size="xs" weight="700" muted style={{ fontSize: 9, lineHeight: 12 }}>
+                          {channel.title.slice(0, 1).toUpperCase()}
+                        </AppText>
+                      </View>
+                    )}
+                    <AppText
+                      size="xs"
+                      weight="600"
+                      numberOfLines={1}
+                      color={included ? theme.colors.accentStrong : theme.colors.textMuted}
+                    >
+                      {channel.title}
+                    </AppText>
+                  </Pressable>
                 )
               })}
             </View>
-          ) : null}
+          )}
         </View>
       ) : null}
     </View>
@@ -140,7 +232,6 @@ export function SaveVideoSheet({
   const { profile, theme } = useApp()
   const [title, setTitle] = useState('')
   const [groupId, setGroupId] = useState('')
-  const [newGroup, setNewGroup] = useState('')
   const [busy, setBusy] = useState(false)
   const [status, setStatus] = useState<string | null>(null)
 
@@ -149,28 +240,18 @@ export function SaveVideoSheet({
     const timer = setTimeout(() => {
       setTitle(video?.title.slice(0, 120) ?? '')
       setStatus(null)
-      setNewGroup('')
-      setGroupId(groups[0]?.id ?? '')
+      setGroupId((current) => current || groups[0]?.id || '')
     }, 0)
     return () => clearTimeout(timer)
   }, [visible, video, groups])
 
   async function save(): Promise<void> {
-    if (!profile || !video || !title.trim() || busy) return
+    if (!profile || !video || !groupId || !title.trim() || busy) return
     setBusy(true)
     setStatus(null)
     try {
-      let target = groupId
-      if (!target && newGroup.trim()) {
-        const created = await createVideoGroup(profile.id, newGroup.trim())
-        target = created.id
-      }
-      if (!target) {
-        setStatus('Choose a group or name a new one.')
-        return
-      }
       const saved = await createLibraryVideo(profile.id, {
-        groupId: target,
+        groupId,
         videoId: video.videoId,
         title: title.trim(),
         thumbnailUrl: video.thumbnailUrl,
@@ -192,54 +273,42 @@ export function SaveVideoSheet({
   }
 
   return (
-    <Sheet
+    <Dialog
       visible={visible}
       onClose={onClose}
       title="Save to library"
-      height={78}
-      footer={
-        groups.length > 0 || newGroup.trim() ? (
-          <Button
-            title={busy ? 'Saving…' : 'Save video'}
-            variant="primary"
-            full
-            icon={<BookmarkSimple size={17} weight="bold" />}
-            loading={busy}
-            disabled={!title.trim()}
-            onPress={() => void save()}
-          />
-        ) : undefined
-      }
+      titleIcon={<BookmarkSimple size={20} weight="bold" color={theme.colors.text} />}
+      description="The video gets a real library row. Learned words from it file under the title you choose here."
+      radius={24}
+      maxWidth={480}
+      showClose
     >
-      <View style={{ gap: 12 }}>
+      <View style={{ marginTop: 16, gap: 12 }}>
         {groups.length === 0 ? (
           <View
             style={{
               borderWidth: 1,
               borderStyle: 'dashed',
-              borderColor: theme.colors.borderStrong,
-              borderRadius: 14,
-              padding: 14,
-              gap: 8,
+              borderColor: theme.colors.border,
+              backgroundColor: theme.colors.surface2,
+              borderRadius: 16,
+              padding: 16,
             }}
           >
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
-              <FolderSimple size={18} weight="duotone" />
-              <AppText size="base" weight="600">
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <FolderSimple size={18} weight="duotone" color={theme.colors.text} />
+              <AppText size="sm" weight="600">
                 No video groups yet
               </AppText>
             </View>
-            <Input
-              label="New group name"
-              value={newGroup}
-              onChangeText={setNewGroup}
-              placeholder="e.g. Tagesschau"
-              maxLength={60}
-            />
+            <AppText size="sm" muted style={{ marginTop: 4 }}>
+              Create a group in the Library first, then save videos into it.
+            </AppText>
             <Button
               title="Open Library"
+              variant="primary"
               small
-              variant="outline"
+              style={{ marginTop: 12, alignSelf: 'flex-start' }}
               onPress={() => {
                 onClose()
                 onOpenLibrary()
@@ -252,28 +321,32 @@ export function SaveVideoSheet({
               label="Video title"
               value={title}
               onChangeText={(value) => setTitle(value.slice(0, 120))}
+              style={{ marginBottom: 0 }}
             />
             <Select
               label="Video group"
               value={groupId}
               options={groups.map((group) => ({ value: group.id, label: group.name }))}
               onChange={setGroupId}
+              style={{ marginBottom: 0 }}
             />
-            <Input
-              label="Or create a new group"
-              value={newGroup}
-              onChangeText={setNewGroup}
-              maxLength={60}
+            <Button
+              title={busy ? 'Saving…' : 'Save video'}
+              variant="primary"
+              full
+              icon={<BookmarkSimple size={18} weight="bold" />}
+              disabled={busy || !groupId || !title.trim()}
+              onPress={() => void save()}
             />
           </>
         )}
         {status ? (
-          <AppText size="sm" color={theme.colors.danger}>
+          <AppText size="sm" color={theme.colors.danger} style={{ marginTop: 12 }}>
             {status}
           </AppText>
         ) : null}
       </View>
-    </Sheet>
+    </Dialog>
   )
 }
 
@@ -376,105 +449,166 @@ export function AddPlaylistSheet({
     }
   }
 
+  const { width } = useWindowDimensions()
+  const wide = width >= 640
   return (
-    <Sheet
+    <Dialog
       visible={visible}
       onClose={onClose}
       title="Add a playlist"
-      height={84}
+      titleIcon={<List size={20} weight="bold" color={theme.colors.text} />}
+      description="Paste a public YouTube playlist. We fetch its photo, title, channel and video count before saving it to your library."
+      radius={24}
+      maxWidth={560}
+      showClose
       footer={
-        preview ? (
-          <Button
-            title={alreadySaved ? 'Already saved' : busy ? 'Saving…' : 'Save playlist'}
-            variant="primary"
-            full
-            icon={<BookmarkSimple size={17} weight="bold" />}
-            loading={busy}
-            disabled={alreadySaved}
-            onPress={() => void save()}
-          />
-        ) : (
-          <Button
-            title={busy ? 'Reading…' : 'Preview playlist'}
-            variant="primary"
-            full
-            loading={busy}
-            disabled={!link.trim()}
-            onPress={() => void previewPlaylist()}
-          />
-        )
+        <View
+          style={{
+            flexDirection: wide ? 'row' : 'column-reverse',
+            gap: 8,
+            justifyContent: 'flex-end',
+          }}
+        >
+          <Button title="Cancel" variant="outline" onPress={onClose} />
+          {preview && alreadySaved ? (
+            <Button
+              title="Open saved playlist"
+              variant="primary"
+              onPress={() => {
+                onClose()
+                onOpenPlaylist(preview.playlistId)
+              }}
+            />
+          ) : (
+            <Button
+              title={busy && preview ? 'Saving…' : 'Save playlist'}
+              variant="primary"
+              icon={<Plus size={17} weight="bold" />}
+              disabled={!preview || busy}
+              onPress={() => void save()}
+            />
+          )}
+        </View>
       }
     >
-      <View style={{ gap: 12 }}>
-        <Input
-          label="Playlist link"
-          value={link}
-          onChangeText={setLink}
-          placeholder="https://www.youtube.com/playlist?list=…"
-          autoCapitalize="none"
-          autoCorrect={false}
-        />
+      <View style={{ marginTop: 16 }}>
+        <View style={{ flexDirection: wide ? 'row' : 'column', gap: 8, alignItems: wide ? 'flex-start' : 'stretch' }}>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Input
+              value={link}
+              onChangeText={setLink}
+              placeholder="https://youtube.com/playlist?list=PL…"
+              autoCapitalize="none"
+              autoCorrect={false}
+              accessibilityLabel="Playlist link"
+              onSubmitEditing={() => void previewPlaylist()}
+              style={{ marginBottom: 0 }}
+            />
+          </View>
+          <Button
+            title={busy && !preview ? 'Reading…' : 'Preview'}
+            variant="primary"
+            icon={busy && !preview ? undefined : <MagnifyingGlass size={16} weight="bold" />}
+            disabled={busy || !link.trim()}
+            onPress={() => void previewPlaylist()}
+          />
+        </View>
+
         {preview ? (
           <View
             style={{
+              marginTop: 16,
               borderWidth: 1,
               borderColor: theme.colors.border,
               borderRadius: 16,
+              backgroundColor: theme.colors.surface,
               overflow: 'hidden',
+              shadowColor: '#14161e',
+              shadowOpacity: theme.mode === 'dark' ? 0.25 : 0.05,
+              shadowRadius: 6,
+              shadowOffset: { width: 0, height: 1 },
+              elevation: 1,
             }}
           >
-            <View style={{ aspectRatio: 16 / 9, backgroundColor: '#111' }}>
+            <View style={{ aspectRatio: 16 / 9, backgroundColor: theme.colors.surface2 }}>
               {preview.thumbnailUrl ? (
                 <Image
                   source={{ uri: preview.thumbnailUrl }}
                   style={{ width: '100%', height: '100%' }}
+                  resizeMode="cover"
                 />
               ) : (
                 <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
-                  <List size={34} color="#fff" />
+                  <List size={42} weight="duotone" color={theme.colors.textMuted} />
                 </View>
               )}
+              <LinearGradient
+                colors={['rgba(0,0,0,0)', 'rgba(0,0,0,0.1)', 'rgba(0,0,0,0.85)']}
+                style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 }}
+              />
+              <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, padding: 16 }}>
+                <AppText size="md" weight="700" color="#fff" leading={1.375} numberOfLines={2}>
+                  {preview.title}
+                </AppText>
+                <AppText
+                  size="xs"
+                  color="rgba(255,255,255,0.75)"
+                  numberOfLines={1}
+                  style={{ marginTop: 4 }}
+                >
+                  {[preview.channelTitle, preview.videoCountText].filter(Boolean).join(' · ') ||
+                    'Public YouTube playlist'}
+                </AppText>
+              </View>
+              {alreadySaved ? (
+                <View
+                  style={{
+                    position: 'absolute',
+                    right: 12,
+                    top: 12,
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 4,
+                    borderRadius: 999,
+                    backgroundColor: 'rgba(255,255,255,0.9)',
+                    paddingHorizontal: 10,
+                    paddingVertical: 4,
+                  }}
+                >
+                  <CheckCircle size={13} weight="fill" color="#047857" />
+                  <AppText size="xs" weight="700" color="#047857" style={{ fontSize: 11, lineHeight: 14 }}>
+                    Saved
+                  </AppText>
+                </View>
+              ) : null}
             </View>
-            <View style={{ padding: 12, gap: 3 }}>
-              <AppText size="base" weight="700" numberOfLines={2}>
-                {preview.title}
-              </AppText>
-              <AppText size="sm" muted numberOfLines={1}>
-                {[preview.channelTitle, preview.videoCountText].filter(Boolean).join(' · ') ||
-                  'YouTube playlist'}
+            <View style={{ padding: 14, gap: 12 }}>
+              <Select
+                label="Library group"
+                value={groupId}
+                options={[
+                  { value: '', label: 'Create a new group for this playlist' },
+                  ...groups.map((group) => ({ value: group.id, label: group.name })),
+                ]}
+                onChange={setGroupId}
+                style={{ marginBottom: 0 }}
+              />
+              <AppText size="xs" muted>
+                {groupId
+                  ? 'The playlist is linked to the selected group.'
+                  : 'A new library group named after the playlist is created automatically.'}
               </AppText>
             </View>
           </View>
         ) : null}
-        {groups.length > 0 ? (
-          <Select
-            label="Video group"
-            value={groupId}
-            options={[
-              { value: '', label: 'Create a group from the title' },
-              ...groups.map((group) => ({ value: group.id, label: group.name })),
-            ]}
-            onChange={setGroupId}
-          />
-        ) : null}
+
         {status ? (
-          <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 6 }}>
-            <Plus size={15} color={theme.colors.textMuted} style={{ marginTop: 3 }} />
-            <AppText size="sm" muted style={{ flex: 1 }}>
-              {status}
-            </AppText>
-          </View>
-        ) : null}
-        {alreadySaved ? (
-          <AppText size="sm" muted>
-            This playlist is already in your saved list.
+          <AppText size="sm" color={theme.colors.danger} style={{ marginTop: 12 }}>
+            {status}
           </AppText>
         ) : null}
-        {busy && !preview ? (
-          <ActivityIndicator size="small" />
-        ) : null}
       </View>
-    </Sheet>
+    </Dialog>
   )
 }
 

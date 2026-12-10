@@ -22,7 +22,12 @@ export function OptionRow({
 }) {
   return (
     <View style={{ gap: 6, marginBottom: 12 }}>
-      <AppText size="sm" weight="600">
+      <AppText
+        size="xs"
+        weight="700"
+        muted
+        style={{ letterSpacing: 0.9, textTransform: 'uppercase' }}
+      >
         {label}
       </AppText>
       <SegmentedControl

@@ -21,10 +21,27 @@ interface SheetProps {
   /** Percent of screen height the sheet may occupy. */
   height?: number
   footer?: ReactNode
+  /** Icon tile shown before the title (web player-settings sheet). */
+  headerIcon?: ReactNode
+  /** Overrides the theme scrim (web player sheet uses black/65). */
+  scrimColor?: string
+  /** 12px description under the title (web player sheet). */
+  compactHeader?: boolean
 }
 
 /** Bottom sheet used for pickers, dialogs and quick forms. */
-export function Sheet({ visible, onClose, title, description, children, height = 72, footer }: SheetProps) {
+export function Sheet({
+  visible,
+  onClose,
+  title,
+  description,
+  children,
+  height = 72,
+  footer,
+  headerIcon,
+  scrimColor,
+  compactHeader = false,
+}: SheetProps) {
   const { theme } = useApp()
   const insets = useSafeAreaInsets()
   // The scrim fades in place while only the sheet panel slides up. The Modal's
@@ -65,7 +82,7 @@ export function Sheet({ visible, onClose, title, description, children, height =
       <KeyboardAvoidingView behavior="padding" style={styles.fill}>
         <View style={styles.fill}>
           <Animated.View
-            style={[styles.scrim, { backgroundColor: theme.colors.scrim }, scrimStyle]}
+            style={[styles.scrim, { backgroundColor: scrimColor ?? theme.colors.scrim }, scrimStyle]}
           >
             <Pressable style={styles.fill} onPress={onClose} accessibilityLabel="Close sheet" />
           </Animated.View>
@@ -77,29 +94,31 @@ export function Sheet({ visible, onClose, title, description, children, height =
                 borderColor: theme.colors.border,
                 maxHeight: `${height}%` as never,
                 paddingBottom: Math.max(insets.bottom, 14),
-                borderTopLeftRadius: theme.radius.card + 6,
-                borderTopRightRadius: theme.radius.card + 6,
+                borderTopLeftRadius: theme.radius.card + 8,
+                borderTopRightRadius: theme.radius.card + 8,
               },
               sheetStyle,
             ]}
           >
             <View style={styles.grabberWrap}>
-              <View style={[styles.grabber, { backgroundColor: theme.colors.borderStrong }]} />
+              <View style={[styles.grabber, { backgroundColor: theme.colors.border }]} />
             </View>
             {title ? (
               <View style={styles.head}>
+                {headerIcon}
                 <View style={{ flex: 1, minWidth: 0 }}>
                   <AppText size="lg" weight="700">
                     {title}
                   </AppText>
                   {description ? (
-                    <AppText size="sm" muted style={{ marginTop: 2 }}>
+                    <AppText size={compactHeader ? 'xs' : 'sm'} muted style={{ marginTop: 2 }}>
                       {description}
                     </AppText>
                   ) : null}
                 </View>
                 <IconButton
-                  icon={<X size={20} color={theme.colors.textMuted} />}
+                  size={36}
+                  icon={<X size={17} weight="bold" color={theme.colors.textMuted} />}
                   accessibilityLabel="Close"
                   onPress={onClose}
                 />
@@ -107,7 +126,7 @@ export function Sheet({ visible, onClose, title, description, children, height =
             ) : null}
             <ScrollView
               style={{ flexGrow: 0, flexShrink: 1 }}
-              contentContainerStyle={{ paddingHorizontal: 18, paddingTop: title ? 4 : 18, paddingBottom: 12 }}
+              contentContainerStyle={{ paddingHorizontal: 16, paddingTop: title ? 4 : 18, paddingBottom: 12 }}
               keyboardShouldPersistTaps="always"
               keyboardDismissMode="none"
               showsVerticalScrollIndicator={false}
@@ -131,10 +150,31 @@ interface DialogProps {
   description?: string
   children?: ReactNode
   footer?: ReactNode
+  /** Side-by-side flex-1 footer buttons (web ConfirmDialog). */
+  rowFooter?: boolean
+  /** Fixed corner radius override (web watch dialogs use 24px). */
+  radius?: number
+  maxWidth?: number
+  /** Show the 36px close button in the header (web Radix dialogs). */
+  showClose?: boolean
+  /** Icon rendered before the title. */
+  titleIcon?: ReactNode
 }
 
 /** Small centred confirmation dialog. */
-export function Dialog({ visible, onClose, title, description, children, footer }: DialogProps) {
+export function Dialog({
+  visible,
+  onClose,
+  title,
+  description,
+  children,
+  footer,
+  rowFooter = false,
+  radius,
+  maxWidth = 420,
+  showClose = false,
+  titleIcon,
+}: DialogProps) {
   const { theme } = useApp()
   return (
     <Modal
@@ -156,24 +196,45 @@ export function Dialog({ visible, onClose, title, description, children, footer 
         <View
           style={{
             width: '100%',
-            maxWidth: 420,
+            maxWidth,
             backgroundColor: theme.colors.surface,
             borderColor: theme.colors.border,
             borderWidth: 1,
-            borderRadius: theme.radius.card,
+            borderRadius: radius ?? theme.radius.card,
             padding: theme.layout.cardPadLg,
           }}
         >
-          <AppText size="lg" weight="700">
-            {title}
-          </AppText>
+          <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 16 }}>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                {titleIcon}
+                <AppText size="lg" weight="700">
+                  {title}
+                </AppText>
+              </View>
+            </View>
+            {showClose ? (
+              <IconButton
+                size={36}
+                icon={<X size={18} weight="bold" color={theme.colors.textMuted} />}
+                accessibilityLabel="Close"
+                onPress={onClose}
+              />
+            ) : null}
+          </View>
           {description ? (
-            <AppText size="base" muted style={{ marginTop: 6 }}>
+            <AppText size="base" muted style={{ marginTop: 8 }}>
               {description}
             </AppText>
           ) : null}
           {children}
-          {footer ? <View style={{ marginTop: 16, gap: 8 }}>{footer}</View> : null}
+          {footer ? (
+            rowFooter ? (
+              <View style={{ marginTop: 20, flexDirection: 'row', gap: 8 }}>{footer}</View>
+            ) : (
+              <View style={{ marginTop: 16, gap: 8 }}>{footer}</View>
+            )
+          ) : null}
         </View>
       </View>
     </Modal>
@@ -196,10 +257,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'flex-start',
     gap: 8,
-    paddingHorizontal: 18,
+    paddingHorizontal: 16,
     paddingTop: 8,
     paddingBottom: 6,
   },
-  footer: { gap: 8, paddingHorizontal: 18, paddingTop: 12, borderTopWidth: 1 },
+  footer: { gap: 8, paddingHorizontal: 16, paddingTop: 12, borderTopWidth: 1 },
   dialogFill: { alignItems: 'center', justifyContent: 'center', padding: 20 },
 })

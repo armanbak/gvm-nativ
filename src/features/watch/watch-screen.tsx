@@ -1,5 +1,16 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { View } from 'react-native'
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react'
+import { Pressable, ScrollView, useWindowDimensions, View } from 'react-native'
+import {
+  ClockCounterClockwise,
+  DownloadSimple,
+  FolderSimple,
+  House,
+  List,
+  MagnifyingGlass,
+  PlayCircle,
+  Users,
+  X,
+} from 'phosphor-react-native'
 import type {
   FollowedChannel,
   SavedPlaylist,
@@ -12,7 +23,8 @@ import { useApp } from '@/state/app-provider'
 import { useRefreshAfterSync } from '@/state/use-refresh-after-sync'
 import { Page, PageHeader } from '@/components/ui/layout'
 import { AppText } from '@/components/ui/text'
-import { SegmentedControl } from '@/components/ui/field'
+import { rgba } from '@/theme/tokens'
+import { WatchSearchBar } from './watch-ui'
 import type { VideoDownload } from '@/lib/downloads'
 import {
   clearWatchHistory,
@@ -41,7 +53,7 @@ import { WatchChannelsView } from './channels-view'
 import { WatchChannelView } from './channel-view'
 import { WatchPlaylistsView } from './playlists-view'
 import { WatchPlaylistView } from './playlist-view'
-import { WatchLibraryView } from './library-view'
+import { LibraryFab, WatchLibraryView, type LibraryFabActions } from './library-view'
 import { WatchDownloadsView } from './downloads-view'
 import { WatchPlayerView, type PlayerTarget } from './player-view'
 
@@ -57,15 +69,16 @@ type WatchView =
   | 'downloads'
   | 'player'
 
-const NAV_ITEMS: { value: WatchView; label: string }[] = [
-  { value: 'home', label: 'Home' },
-  { value: 'search', label: 'Search' },
-  { value: 'history', label: 'History' },
-  { value: 'channels', label: 'Channels' },
-  { value: 'playlists', label: 'Playlists' },
-  { value: 'library', label: 'Library' },
-  { value: 'downloads', label: 'Downloads' },
-  { value: 'player', label: 'Player' },
+const NAV_ITEMS: { value: WatchView; label: string; Icon: typeof House }[] = [
+  { value: 'home', label: 'Home', Icon: House },
+  { value: 'search', label: 'Search', Icon: MagnifyingGlass },
+  { value: 'history', label: 'History', Icon: ClockCounterClockwise },
+  { value: 'channels', label: 'Channels', Icon: Users },
+  { value: 'playlists', label: 'Playlists', Icon: List },
+  { value: 'library', label: 'Library', Icon: FolderSimple },
+  // Native-only: offline downloads have no web counterpart; kept per request.
+  { value: 'downloads', label: 'Downloads', Icon: DownloadSimple },
+  { value: 'player', label: 'Player', Icon: PlayCircle },
 ]
 
 function navValue(view: WatchView): WatchView {
@@ -95,6 +108,9 @@ export function WatchScreen() {
   const { profile, settings, theme, updateSettings } = useApp()
   const [view, setView] = useState<WatchView>('home')
   const [searchQuery, setSearchQuery] = useState('')
+  const [searchInput, setSearchInput] = useState('')
+  const { width: viewportWidth } = useWindowDimensions()
+  const wide = viewportWidth >= 640
   const [channelId, setChannelId] = useState<string | null>(null)
   const [playlistId, setPlaylistId] = useState<string | null>(null)
   const [playerTarget, setPlayerTarget] = useState<PlayerTarget | null>(null)
@@ -107,6 +123,10 @@ export function WatchScreen() {
   const [homeRefreshing, setHomeRefreshing] = useState(false)
   const [channels, setChannels] = useState<FollowedChannel[]>([])
   const [channelsLoading, setChannelsLoading] = useState(true)
+  const [channelsError, setChannelsError] = useState(false)
+  const pageScrollRef = useRef<ComponentRef<typeof ScrollView>>(null)
+  const pageScrollOffset = useRef(0)
+  const [fabActions, setFabActions] = useState<LibraryFabActions | null>(null)
   const [playlists, setPlaylists] = useState<SavedPlaylist[]>([])
   const [playlistsLoading, setPlaylistsLoading] = useState(true)
   const [playlistsError, setPlaylistsError] = useState(false)
@@ -135,12 +155,17 @@ export function WatchScreen() {
 
   const loadLocal = useCallback(async () => {
     if (!profile) return
+    const channelsPromise = listFollowedChannels(profile.id).catch(() => {
+      setChannelsError(true)
+      return [] as FollowedChannel[]
+    })
     const [nextChannels, nextPlaylists, nextLibrary, nextHistory] = await Promise.all([
-      listFollowedChannels(profile.id),
+      channelsPromise,
       listSavedPlaylists(profile.id),
       listLibrary(profile.id),
       listWatchHistory(profile.id),
     ])
+    setChannelsError(false)
     setChannels(nextChannels)
     setPlaylists(nextPlaylists)
     setLibrary(nextLibrary)
@@ -272,10 +297,15 @@ export function WatchScreen() {
     [view],
   )
 
-  const openSearch = useCallback((query?: string) => {
-    if (query !== undefined) setSearchQuery(query)
-    setView('search')
-  }, [])
+  const openSearch = useCallback(
+    (query?: string) => {
+      const next = query ?? searchQuery
+      if (query !== undefined) setSearchQuery(query)
+      setSearchInput(next)
+      setView('search')
+    },
+    [searchQuery],
+  )
 
   const openChannel = useCallback((id: string) => {
     setChannelId(id)
@@ -421,9 +451,9 @@ export function WatchScreen() {
       await followStarterPack(profile.id)
       setChannels(await listFollowedChannels(profile.id))
       await refreshHome(true)
-      setNotice('Starter channels added.')
+      setNotice('The starter pack is now in your channels.')
     } catch {
-      setNotice('The starter pack could not be added. Link your server profile first.')
+      setNotice('The starter pack could not be followed. Try again.')
     } finally {
       setFollowingStarterBusy(false)
     }
@@ -442,9 +472,9 @@ export function WatchScreen() {
           videoCountText: playlist.videoCountText,
         })
         await reloadPlaylists()
-        setNotice(`Saved “${playlist.title}”.`)
+        setNotice(`“${playlist.title}” was saved with its photo.`)
       } catch {
-        setNotice('That playlist could not be saved.')
+        setNotice('That playlist could not be saved. Try again.')
       }
     },
     [profile, reloadPlaylists],
@@ -477,34 +507,114 @@ export function WatchScreen() {
     )
   }
 
-  return (
-    <Page>
+  const pageContent = (
+    <Page
+      background
+      scrollRef={pageScrollRef}
+      onScroll={(event) => {
+        pageScrollOffset.current = event.nativeEvent.contentOffset.y
+      }}
+    >
       <PageHeader title="Watch" />
 
-      <View style={{ marginBottom: 14 }}>
-        <SegmentedControl
-          options={NAV_ITEMS}
-          value={activeNav}
-          onChange={(value) => {
-            setNotice(null)
-            setView(value as WatchView)
-          }}
+      <View
+        style={{
+          borderRadius: 16,
+          borderWidth: 1,
+          borderColor: theme.colors.border,
+          backgroundColor: theme.colors.surface,
+          padding: 8,
+          shadowColor: '#14161e',
+          shadowOpacity: theme.mode === 'dark' ? 0.25 : 0.05,
+          shadowRadius: 6,
+          shadowOffset: { width: 0, height: 1 },
+          elevation: 1,
+          zIndex: 10,
+        }}
+      >
+        <WatchSearchBar
+          profileId={profile?.id ?? null}
+          value={searchInput}
+          onChange={setSearchInput}
+          onSubmit={(query) => openSearch(query)}
         />
       </View>
+
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        style={{ flexGrow: 0, marginHorizontal: -4, marginTop: 12 }}
+        contentContainerStyle={{ gap: 6, paddingHorizontal: 4, paddingBottom: 4 }}
+      >
+        {NAV_ITEMS.map((item) => {
+          const active = item.value === activeNav
+          const Icon = item.Icon
+          const color = active ? theme.colors.accentStrong : theme.colors.textMuted
+          return (
+            <Pressable
+              key={item.value}
+              accessibilityRole="button"
+              accessibilityState={{ selected: active }}
+              onPress={() => {
+                setNotice(null)
+                if (item.value === 'player') {
+                  setPlayerReturn(view)
+                }
+                setView(item.value)
+              }}
+              style={({ pressed }) => ({
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 6,
+                minHeight: 36,
+                paddingHorizontal: wide ? 14 : 10,
+                borderRadius: 999,
+                borderWidth: 1,
+                borderColor: active ? rgba(theme.colors.accent, 0.4) : theme.colors.border,
+                backgroundColor: active ? theme.colors.accentSoft : theme.colors.surface,
+                opacity: pressed ? 0.8 : 1,
+              })}
+            >
+              <Icon size={16} weight={active ? 'fill' : 'bold'} color={color} />
+              <AppText
+                size="sm"
+                weight="600"
+                color={color}
+                style={wide ? undefined : { fontSize: 13, lineHeight: 18 }}
+              >
+                {item.label}
+              </AppText>
+            </Pressable>
+          )
+        })}
+      </ScrollView>
 
       {notice ? (
         <View
           style={{
-            borderRadius: 12,
-            backgroundColor: theme.colors.surface2,
-            paddingHorizontal: 12,
-            paddingVertical: 8,
-            marginBottom: 12,
+            marginTop: 12,
+            flexDirection: 'row',
+            alignItems: 'flex-start',
+            gap: 12,
+            borderRadius: 16,
+            borderWidth: 1,
+            borderColor: rgba(theme.colors.accent, 0.3),
+            backgroundColor: rgba(theme.colors.accentSoft, 0.6),
+            paddingHorizontal: 16,
+            paddingVertical: 12,
           }}
         >
-          <AppText size="sm" muted>
+          <AppText size="sm" color={theme.colors.accentStrong} style={{ flex: 1, minWidth: 0 }}>
             {notice}
           </AppText>
+          <Pressable
+            accessibilityLabel="Dismiss message"
+            onPress={() => setNotice(null)}
+            style={{ width: 32, height: 32, alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}
+          >
+            <X size={15} weight="bold" color={theme.colors.accentStrong} />
+          </Pressable>
         </View>
       ) : null}
 
@@ -535,12 +645,13 @@ export function WatchScreen() {
           query={searchQuery}
           followedIds={followedIds}
           savedPlaylistIds={savedPlaylistIds}
-          onSearch={(query) => setSearchQuery(query)}
+          onSearch={openSearch}
           onPlay={handlePlayVideo}
           onOpenChannel={openChannel}
           onOpenPlaylist={openPlaylist}
           onOpenChannels={() => setView('channels')}
           onSavePlaylist={(playlist) => void handleSavePlaylist(playlist)}
+          onFollowChannel={handleFollowChannel}
         />
       ) : null}
 
@@ -560,6 +671,7 @@ export function WatchScreen() {
         <WatchChannelsView
           channels={channels}
           loading={channelsLoading}
+          error={channelsError}
           followedIds={followedIds}
           ignoredIds={ignoredIds}
           followingStarterBusy={followingStarterBusy}
@@ -571,6 +683,12 @@ export function WatchScreen() {
           onIgnoreChannel={handleIgnoreChannel}
           onRestoreChannel={handleRestoreChannel}
           onHideStarterSuggestions={() => updateSettings({ showStarterSuggestions: false })}
+          onScrollToNode={(node) => {
+            node?.measureInWindow((_x, y) => {
+              const target = Math.max(0, pageScrollOffset.current + y - 8)
+              pageScrollRef.current?.scrollTo({ y: target, animated: true })
+            })
+          }}
         />
       ) : null}
 
@@ -623,6 +741,8 @@ export function WatchScreen() {
             void reloadLibrary()
             void reloadPlaylists()
           }}
+          onOpenSearch={() => openSearch()}
+          onRegisterFab={setFabActions}
         />
       ) : null}
 
@@ -640,4 +760,14 @@ export function WatchScreen() {
       ) : null}
     </Page>
   )
+
+  if (view === 'library' && fabActions) {
+    return (
+      <View style={{ flex: 1 }}>
+        {pageContent}
+        <LibraryFab onAddGroup={fabActions.onAddGroup} onAddVideo={fabActions.onAddVideo} />
+      </View>
+    )
+  }
+  return pageContent
 }
