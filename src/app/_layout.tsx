@@ -1,6 +1,6 @@
 import { Stack, DarkTheme, DefaultTheme, ThemeProvider } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
-import { useRef, type ReactNode } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import {
   ActivityIndicator,
   Platform,
@@ -18,6 +18,7 @@ import { SyncProvider } from '@/state/sync-provider'
 import { ImmersiveProvider, useImmersiveChrome } from '@/state/immersive'
 import { MiniPlayerProvider } from '@/state/miniplayer'
 import { MiniPlayerOverlay } from '@/features/watch/miniplayer-view'
+import { loadDownloadQueue } from '@/features/watch/download-manager'
 import { AccountGate } from '@/features/account/account-gate'
 import { rgba } from '@/theme/tokens'
 
@@ -98,6 +99,12 @@ function AppFrame({ children }: { children: ReactNode }) {
 
 function Root() {
   const { ready, profile, theme, themeMode } = useApp()
+  // Resume the persisted download queue as soon as a profile exists, even
+  // when the app lands on another tab: queued jobs pump immediately and
+  // interrupted ones surface as resumable instead of waiting for a Watch visit.
+  useEffect(() => {
+    if (profile) void loadDownloadQueue()
+  }, [profile])
   const { immersive } = useImmersiveChrome()
   const icons = {
     color: theme.colors.text,

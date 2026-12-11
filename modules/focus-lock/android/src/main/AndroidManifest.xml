@@ -8,6 +8,11 @@
   <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/>
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
+  <!-- Guard/watchdog alerts and media notifications on Android 13+. -->
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+  <!-- Lets the reader exempt Wortschatz from battery savers that kill the
+       accessibility service during long locks. -->
+  <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
 
   <application>
     <service
@@ -45,6 +50,10 @@
 
     <receiver
       android:name="expo.modules.focuslock.FocusLockExpiryReceiver"
+      android:exported="false"/>
+
+    <receiver
+      android:name="expo.modules.focuslock.FocusWatchdogReceiver"
       android:exported="false"/>
 
     <receiver

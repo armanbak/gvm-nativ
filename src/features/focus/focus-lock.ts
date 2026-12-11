@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
-import { AppState } from 'react-native'
+import { AppState, PermissionsAndroid, Platform } from 'react-native'
 import {
   focusLockAvailable,
   getFocusLockStatus,
@@ -116,11 +116,33 @@ export async function refreshFocusLock(): Promise<void> {
   }
 }
 
+/**
+ * Android 13+ hides notifications (guard/watchdog alerts, media controls)
+ * until POST_NOTIFICATIONS is granted; ask once when a lock starts, which
+ * is when the reader is present to answer. Best-effort: denial never blocks
+ * the lock itself.
+ */
+async function requestFocusNotificationPermission(): Promise<void> {
+  try {
+    if (Platform.OS !== 'android') return
+    if (typeof Platform.Version === 'number' && Platform.Version < 33) return
+    const granted = await PermissionsAndroid.check(
+      PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS,
+    )
+    if (!granted) {
+      await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS)
+    }
+  } catch {
+    /* the prompt is best-effort */
+  }
+}
+
 export async function startFocusLockSession(
   durationMinutes: number,
   packages: string[],
   options?: StartFocusLockOptions,
 ): Promise<FocusLockStatus> {
+  void requestFocusNotificationPermission()
   const status = await startFocusLock(durationMinutes, packages, options)
   publish({ status, loading: false, error: null })
   return status

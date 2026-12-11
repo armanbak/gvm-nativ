@@ -12,6 +12,8 @@ interface FocusLockNativeModule extends NativeModule<Record<string, never>> {
   isAccessibilityEnabled(): boolean
   isServiceConnected(): boolean
   canScheduleExactAlarms(): boolean
+  isIgnoringBatteryOptimizations(): boolean
+  openBatteryOptimizationSettings(): void
   openAccessibilitySettings(): void
   openAppSettings(): void
   openExactAlarmSettings(): void
@@ -119,6 +121,23 @@ export function isFocusServiceConnected(): boolean {
   } catch {
     return false
   }
+}
+
+/** True when battery savers are told to leave Wortschatz alone. */
+export function isFocusIgnoringBatteryOptimizations(): boolean {
+  if (!nativeModule) return false
+  try {
+    return nativeModule.isIgnoringBatteryOptimizations()
+  } catch {
+    return false
+  }
+}
+
+export function openFocusBatteryOptimizationSettings(): void {
+  if (!nativeModule) {
+    throw new Error('The focus lock needs the installed Android app.')
+  }
+  nativeModule.openBatteryOptimizationSettings()
 }
 
 export function canScheduleExactFocusAlarms(): boolean {

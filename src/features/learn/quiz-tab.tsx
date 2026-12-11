@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from 'react'
-import { ActivityIndicator, Pressable, View } from 'react-native'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { ActivityIndicator, BackHandler, Pressable, View } from 'react-native'
+import { useFocusEffect } from 'expo-router'
 import { ArrowLeft, ArrowRight, CheckCircle, List, Play, XCircle } from 'phosphor-react-native'
 import {
   buildArticleQuestions,
@@ -187,6 +188,19 @@ export function QuizTab({
   const [current, setCurrent] = useState(0)
   const [picked, setPicked] = useState<string | null>(null)
   const [score, setScore] = useState(0)
+
+  // Hardware back returns from a running/finished quiz to mode select,
+  // matching the on-screen Back / Other mode buttons.
+  useFocusEffect(
+    useCallback(() => {
+      if (!mode) return undefined
+      const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+        setMode(null)
+        return true
+      })
+      return () => subscription.remove()
+    }, [mode]),
+  )
 
   const nounCount = useMemo(() => words.filter((word) => word.type === 'noun').length, [words])
   const prepCount = useMemo(() => verbPrepSources(words).length, [words])

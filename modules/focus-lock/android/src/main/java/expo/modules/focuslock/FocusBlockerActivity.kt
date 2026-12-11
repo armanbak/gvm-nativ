@@ -38,26 +38,47 @@ class FocusBlockerActivity : Activity() {
 
   private val ticker = object : Runnable {
     override fun run() {
-      val snapshot = FocusLockStore.snapshot(this@FocusBlockerActivity)
-      if (!snapshot.active) {
-        finishAndRemoveTask()
-        return
+      // Unguarded, a ticker throw would crash the shared process and Android
+      // would disable the accessibility service with it. Keep ticking instead.
+      try {
+        val snapshot = FocusLockStore.snapshot(this@FocusBlockerActivity)
+        if (!snapshot.active) {
+          finishAndRemoveTask()
+          return
+        }
+        ui.updateCountdown(snapshot.endsAt)
+      } catch (_: Throwable) {
+        // Fall through to the repost below.
       }
-      ui.updateCountdown(snapshot.endsAt)
       handler.postDelayed(this, 1_000L)
+    }
+  }
+
+  /** A failed Toast must never crash the blocker (and the a11y service). */
+  private fun safeToast(message: String, length: Int = Toast.LENGTH_LONG) {
+    try {
+      Toast.makeText(this, message, length).show()
+    } catch (_: Throwable) {
+      // The watchdog retries the underlying action anyway.
     }
   }
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
-    if (!FocusLockStore.snapshot(this).active) {
+    // This activity shares its process with the accessibility service: a
+    // crash here would disable the service too. Fail closed (finish) instead.
+    try {
+      if (!FocusLockStore.snapshot(this).active) {
+        finish()
+        return
+      }
+      ui = FocusBlockerUi(this, { openWortschatz() }, { freeMemory() }, { openDialer() }, { openApp(it) })
+      setContentView(ui.root)
+      configureWindow()
+      applyIntent(intent)
+    } catch (_: Throwable) {
       finish()
-      return
     }
-    ui = FocusBlockerUi(this, { openWortschatz() }, { freeMemory() }, { openDialer() }, { openApp(it) })
-    setContentView(ui.root)
-    configureWindow()
-    applyIntent(intent)
   }
 
   override fun onNewIntent(intent: Intent?) {
@@ -70,16 +91,20 @@ class FocusBlockerActivity : Activity() {
 
   override fun onResume() {
     super.onResume()
-    val snapshot = FocusLockStore.snapshot(this)
-    if (!snapshot.active) {
-      finishAndRemoveTask()
-      return
+    try {
+      val snapshot = FocusLockStore.snapshot(this)
+      if (!snapshot.active) {
+        finishAndRemoveTask()
+        return
+      }
+      if (!::ui.isInitialized) return
+      isShowing = true
+      ui.showCountdown(snapshot.endsAt)
+      handler.removeCallbacks(ticker)
+      handler.post(ticker)
+    } catch (_: Throwable) {
+      // Never crash the shared process from a lifecycle callback.
     }
-    if (!::ui.isInitialized) return
-    isShowing = true
-    ui.showCountdown(snapshot.endsAt)
-    handler.removeCallbacks(ticker)
-    handler.post(ticker)
   }
 
   override fun onPause() {
@@ -136,7 +161,7 @@ class FocusBlockerActivity : Activity() {
   private fun openWortschatz() {
     val launch = packageManager.getLaunchIntentForPackage(packageName)
     if (launch == null) {
-      Toast.makeText(this, "Open Wortschatz from the app drawer.", Toast.LENGTH_LONG).show()
+      safeToast("Open Wortschatz from the app drawer.")
       return
     }
     FocusLockService.allowTransition(packageName, false)
@@ -146,7 +171,7 @@ class FocusBlockerActivity : Activity() {
       finishAndRemoveTask()
     } catch (_: Exception) {
       FocusLockService.clearTransition()
-      Toast.makeText(this, "Wortschatz could not be opened.", Toast.LENGTH_LONG).show()
+      safeToast("Wortschatz could not be opened.")
     }
   }
 
@@ -158,11 +183,10 @@ class FocusBlockerActivity : Activity() {
     Thread {
       val closed = FocusMemory.freeBackgroundProcesses(applicationContext)
       runOnUiThread {
-        Toast.makeText(
-          this,
+        safeToast(
           if (closed > 0) "Background apps closed." else "Nothing else was running.",
           Toast.LENGTH_SHORT,
-        ).show()
+        )
         openWortschatz()
       }
     }.start()
@@ -171,7 +195,7 @@ class FocusBlockerActivity : Activity() {
   private fun openApp(packageName: String) {
     val launch = packageManager.getLaunchIntentForPackage(packageName)
     if (launch == null) {
-      Toast.makeText(this, "This app could not be opened.", Toast.LENGTH_LONG).show()
+      safeToast("This app could not be opened.")
       return
     }
     FocusLockService.allowTransition(packageName, false)
@@ -181,7 +205,7 @@ class FocusBlockerActivity : Activity() {
       finishAndRemoveTask()
     } catch (_: Exception) {
       FocusLockService.clearTransition()
-      Toast.makeText(this, "This app could not be opened.", Toast.LENGTH_LONG).show()
+      safeToast("This app could not be opened.")
     }
   }
 
@@ -194,7 +218,7 @@ class FocusBlockerActivity : Activity() {
       )
     } catch (_: Exception) {
       FocusLockService.clearTransition()
-      Toast.makeText(this, "No phone app is available.", Toast.LENGTH_LONG).show()
+      safeToast("No phone app is available.")
     }
   }
 }

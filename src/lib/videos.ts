@@ -284,7 +284,25 @@ export async function deleteVideoGroup(userId: string, id: string): Promise<bool
  * (without a second category) when the category has none yet. This is how a
  * plain word category becomes a Watch/Locals category: one category, one group.
  */
+const groupForCategoryInFlight = new Map<string, Promise<VideoGroup | null>>()
+
 export async function ensureVideoGroupForCategory(
+  userId: string,
+  categoryId: string,
+): Promise<VideoGroup | null> {
+  // List-then-insert races under concurrent callers (import + first word
+  // save): share one flight per category so only one group row is created.
+  const flightKey = `${userId}:${categoryId}`
+  const existing = groupForCategoryInFlight.get(flightKey)
+  if (existing) return existing
+  const flight = ensureVideoGroupForCategoryInner(userId, categoryId).finally(() => {
+    groupForCategoryInFlight.delete(flightKey)
+  })
+  groupForCategoryInFlight.set(flightKey, flight)
+  return flight
+}
+
+async function ensureVideoGroupForCategoryInner(
   userId: string,
   categoryId: string,
 ): Promise<VideoGroup | null> {
@@ -787,7 +805,25 @@ export interface VideoDestination {
  * category is read back. Dangling ids (a deleted category/group) degrade
  * to the My Videos fallback instead of filing into a tombstone.
  */
+const resolveSectionInFlight = new Map<string, Promise<VideoDestination | null>>()
+
 export async function resolveVideoSection(
+  userId: string,
+  shelf: { groupId: string | null; categoryId: string | null; title: string },
+): Promise<VideoDestination | null> {
+  // Concurrent resolutions for the same shelf (local import racing a first
+  // word save) must not both list-then-create the same section.
+  const flightKey = `${userId}:${shelf.groupId ?? ''}:${shelf.categoryId ?? ''}:${shelf.title.trim().toLowerCase().slice(0, 60)}`
+  const existing = resolveSectionInFlight.get(flightKey)
+  if (existing) return existing
+  const flight = resolveVideoSectionInner(userId, shelf).finally(() => {
+    resolveSectionInFlight.delete(flightKey)
+  })
+  resolveSectionInFlight.set(flightKey, flight)
+  return flight
+}
+
+async function resolveVideoSectionInner(
   userId: string,
   shelf: { groupId: string | null; categoryId: string | null; title: string },
 ): Promise<VideoDestination | null> {

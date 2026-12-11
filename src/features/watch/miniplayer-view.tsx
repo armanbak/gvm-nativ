@@ -1,14 +1,20 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  PanResponder,
+  Image,
   Pressable,
   StyleSheet,
   useWindowDimensions,
   View,
 } from 'react-native'
+import { Gesture, GestureDetector } from 'react-native-gesture-handler'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { router } from 'expo-router'
-import { Pause, Play, X } from 'phosphor-react-native'
+import {
+  setAudioModeAsync,
+  useAudioPlayer,
+  useAudioPlayerStatus,
+} from 'expo-audio'
+import { MusicNote, Pause, Play, X } from 'phosphor-react-native'
 import { useApp } from '@/state/app-provider'
 import { useMiniPlayer, type MiniPlayerSession } from '@/state/miniplayer'
 import { updateVideoDownloadPosition } from '@/lib/downloads'
@@ -62,13 +68,16 @@ function MiniPlayerCard({ session }: { session: MiniPlayerSession }) {
   )
 
   const current = position ?? defaultPosition
-  const clamped = {
-    x: Math.min(Math.max(8, current.x), Math.max(8, screenWidth - width - 8)),
-    y: Math.min(
-      Math.max(insets.top + 8, current.y),
-      Math.max(insets.top + 8, screenHeight - height - 8),
-    ),
-  }
+  const clamped = useMemo(
+    () => ({
+      x: Math.min(Math.max(8, current.x), Math.max(8, screenWidth - width - 8)),
+      y: Math.min(
+        Math.max(insets.top + 8, current.y),
+        Math.max(insets.top + 8, screenHeight - height - 8),
+      ),
+    }),
+    [current.x, current.y, screenWidth, screenHeight, width, height, insets.top],
+  )
 
   // Mount the YouTube WebView right away (it starts behind a facade otherwise).
   useEffect(() => {
@@ -78,34 +87,47 @@ function MiniPlayerCard({ session }: { session: MiniPlayerSession }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per session
   }, [])
 
-  // The handlers only run on touch events (after render), never during it.
-  // eslint-disable-next-line react-hooks/refs
-  const panResponder = PanResponder.create({
-    onStartShouldSetPanResponder: () => false,
-    onMoveShouldSetPanResponder: (_event, gesture) =>
-      Math.abs(gesture.dx) > 6 || Math.abs(gesture.dy) > 6,
-    onPanResponderGrant: () => {
-      movedRef.current = false
-      dragBase.current = clamped
-    },
-    onPanResponderMove: (_event, gesture) => {
-      movedRef.current = true
-      setPosition({
-        x: dragBase.current.x + gesture.dx,
-        y: dragBase.current.y + gesture.dy,
-      })
-    },
-    onPanResponderRelease: () => {
-      // Let the tap that ends here be ignored by the expand handler.
-      setTimeout(() => {
-        movedRef.current = false
-      }, 50)
-    },
-  })
+  // Gesture-handler Pan (not RN PanResponder): the card's inner Pressables
+  // and the expo-video surface win the RN responder negotiation, which left
+  // the cast immovable when a drag started on the picture (verified on
+  // device). The pan activates only past the offset, so plain taps still
+  // reach the expand/title Pressables inside the card.
+  const clampedRef = useRef(clamped)
+  useEffect(() => {
+    clampedRef.current = clamped
+  }, [clamped])
+  /* eslint-disable react-hooks/refs -- gesture callbacks run on touch events, never during render */
+  const panGesture = useMemo(
+    () =>
+      Gesture.Pan()
+        .runOnJS(true)
+        .activeOffsetX([-8, 8])
+        .activeOffsetY([-8, 8])
+        .onBegin(() => {
+          movedRef.current = false
+          dragBase.current = clampedRef.current
+        })
+        .onUpdate((event) => {
+          movedRef.current = true
+          setPosition({
+            x: dragBase.current.x + event.translationX,
+            y: dragBase.current.y + event.translationY,
+          })
+        })
+        .onEnd(() => {
+          // Let the tap that ends here be ignored by the expand handler.
+          setTimeout(() => {
+            movedRef.current = false
+          }, 50)
+        }),
+    [],
+  )
+  /* eslint-enable react-hooks/refs */
+
 
   function flushPosition(): number {
     const time = session.positionRef.current
-    if (profile && session.kind === 'file') {
+    if (profile && (session.kind === 'file' || session.kind === 'audio')) {
       const duration = session.durationRef.current
       void updateVideoDownloadPosition(
         profile.id,
@@ -117,11 +139,38 @@ function MiniPlayerCard({ session }: { session: MiniPlayerSession }) {
     return time
   }
 
+  // A long cast (or an app kill) must not lose everything played since the
+  // handoff: persist file/audio position periodically while it runs.
+  useEffect(() => {
+    if (!playing || (session.kind !== 'file' && session.kind !== 'audio')) return
+    const timer = setInterval(() => flushPosition(), 15_000)
+    return () => clearInterval(timer)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- session/profile read at tick time via closure identity of this mount
+  }, [playing, session.kind, profile?.id])
+
   function handleExpand(): void {
     if (movedRef.current) return
     flushPosition()
     mini.expand()
-    router.navigate('/watch')
+    // Deferred + guarded: expanding unmounts this card and rebinds the
+    // router bridge in the same commit, and calling the imperative router
+    // synchronously inside the tap crashed the app with "imperative router
+    // is unavailable before the first render has finished" on device.
+    // The Watch screen consumes the expand request either way; this only
+    // brings its tab to the front.
+    setTimeout(() => {
+      try {
+        router.navigate('/watch')
+      } catch {
+        setTimeout(() => {
+          try {
+            router.navigate('/watch')
+          } catch {
+            /* the pending expand still opens the player on the Watch tab */
+          }
+        }, 100)
+      }
+    }, 0)
   }
 
   function handleClose(): void {
@@ -136,8 +185,8 @@ function MiniPlayerCard({ session }: { session: MiniPlayerSession }) {
   }
 
   return (
+    <GestureDetector gesture={panGesture}>
     <View
-      {...panResponder.panHandlers}
       style={[
         styles.card,
         {
@@ -157,7 +206,17 @@ function MiniPlayerCard({ session }: { session: MiniPlayerSession }) {
         onPress={handleExpand}
         style={{ width: '100%', height: videoHeight, backgroundColor: '#000' }}
       >
-        {session.kind === 'youtube' ? (
+        {session.kind === 'audio' ? (
+          <MiniAudioBody
+            session={session}
+            playing={playing}
+            height={videoHeight}
+            onPlayingChange={(next) => {
+              setPlaying(next)
+              mini.setPlaying(next)
+            }}
+          />
+        ) : session.kind === 'youtube' ? (
           <YouTubePlayer
             videoId={session.videoId}
             seekSignal={null}
@@ -243,6 +302,127 @@ function MiniPlayerCard({ session }: { session: MiniPlayerSession }) {
           icon={<X size={16} color={theme.colors.textMuted} />}
           onPress={handleClose}
         />
+      </View>
+    </View>
+    </GestureDetector>
+  )
+}
+
+/**
+ * The audio cast body: a background-capable player (lock-screen controls,
+ * keeps playing when the app is minimized) with the download's artwork.
+ * Position flows back through the session refs like the video casts.
+ */
+function MiniAudioBody({
+  session,
+  playing,
+  height,
+  onPlayingChange,
+}: {
+  session: MiniPlayerSession
+  playing: boolean
+  height: number
+  onPlayingChange: (playing: boolean) => void
+}) {
+  const { theme } = useApp()
+  const player = useAudioPlayer(session.fileUri ?? '')
+  const status = useAudioPlayerStatus(player)
+  const startedRef = useRef(false)
+  const playingRef = useRef(playing)
+  useEffect(() => {
+    playingRef.current = playing
+  }, [playing])
+
+  useEffect(() => {
+    void setAudioModeAsync({
+      playsInSilentMode: true,
+      shouldPlayInBackground: true,
+      interruptionMode: 'doNotMix',
+      allowsRecording: false,
+    }).catch(() => undefined)
+    return () => {
+      try {
+        player.pause()
+      } catch {
+        /* already stopped */
+      }
+      try {
+        player.clearLockScreenControls()
+      } catch {
+        /* already cleared */
+      }
+      void setAudioModeAsync({
+        playsInSilentMode: true,
+        shouldPlayInBackground: false,
+        allowsRecording: false,
+      }).catch(() => undefined)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per mount
+  }, [])
+
+  useEffect(() => {
+    if (!status.isLoaded || startedRef.current) return
+    startedRef.current = true
+    try {
+      player.setActiveForLockScreen(true, {
+        title: session.title,
+        artist: session.download?.channelTitle || undefined,
+        artworkUrl: session.download?.thumbnailUrl || undefined,
+      })
+    } catch {
+      /* lock-screen controls are best-effort */
+    }
+    if (session.startSeconds > 5) {
+      void player.seekTo(session.startSeconds).catch(() => undefined)
+    }
+    if (playingRef.current) player.play()
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- on load only
+  }, [status.isLoaded])
+
+  useEffect(() => {
+    if (!startedRef.current) return
+    if (playing) player.play()
+    else player.pause()
+  }, [playing, player])
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/immutability -- position refs are mutable by design
+    session.positionRef.current = status.currentTime
+    if (status.duration > 0) session.durationRef.current = status.duration
+    if (status.isLoaded) onPlayingChange(status.playing)
+  }, [status.currentTime, status.duration, status.playing, status.isLoaded, session, onPlayingChange])
+
+  const artwork = session.download?.thumbnailUrl
+  return (
+    <View
+      style={{
+        width: '100%',
+        height,
+        backgroundColor: theme.colors.surface2,
+        alignItems: 'center',
+        justifyContent: 'center',
+        overflow: 'hidden',
+      }}
+    >
+      {artwork ? (
+        <Image source={{ uri: artwork }} style={StyleSheet.absoluteFill} resizeMode="cover" />
+      ) : (
+        <MusicNote size={40} weight="fill" color={theme.colors.textMuted} />
+      )}
+      <View
+        style={{
+          position: 'absolute',
+          right: 8,
+          bottom: 8,
+          paddingHorizontal: 7,
+          paddingVertical: 2,
+          borderRadius: 999,
+          backgroundColor: 'rgba(0,0,0,0.62)',
+        }}
+      >
+        <AppText size="xs" weight="700" color="#fff">
+          Audio
+        </AppText>
       </View>
     </View>
   )

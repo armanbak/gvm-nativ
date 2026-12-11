@@ -16,6 +16,7 @@ import {
   copyIntoDownloads,
   deleteVideoDownload,
   downloadDestination,
+  downloadsDirectory,
   fileSizeOf,
   getVideoDownload,
   removeVideoDownloadIfFile,
@@ -1317,10 +1318,17 @@ async function runLocalJob(key: string, controller: AbortController): Promise<vo
   const source = job0.localSource
   try {
     updateJob(key, { phase: 'saving', error: null })
-    // A copy finished by an earlier run is reused, not copied again.
+    // A copy finished by an earlier run is reused, not copied again. So is a
+    // source already staged in the downloads folder at pick time (its cache
+    // URI would not have survived a kill, the documents copy does).
     let copied: File | null = job0.destinationUri ? new File(job0.destinationUri) : null
     if (!copied || !copied.exists || (fileSizeOf(copied) ?? 0) === 0) {
-      copied = await copyIntoDownloads(source.uri, source.name)
+      const sourceFile = new File(source.uri)
+      const alreadyStaged =
+        sourceFile.exists &&
+        (fileSizeOf(sourceFile) ?? 0) > 0 &&
+        sourceFile.uri.startsWith(downloadsDirectory().uri)
+      copied = alreadyStaged ? sourceFile : await copyIntoDownloads(source.uri, source.name)
       updateJob(key, { destinationUri: copied.uri })
       persistJobNow(key)
     }
@@ -1330,6 +1338,7 @@ async function runLocalJob(key: string, controller: AbortController): Promise<vo
     }
     if (pauseRequested.has(key)) throw new Error('Download cancelled.')
     const size = fileSizeOf(copied)
+    if (size) updateJob(key, { bytesWritten: size, totalBytes: size })
     await saveVideoDownload({
       userId: profileId,
       kind: 'local',

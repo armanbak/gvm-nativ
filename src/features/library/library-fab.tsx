@@ -11,7 +11,7 @@ import Animated, {
   withSpring,
   withTiming,
 } from 'react-native-reanimated'
-import { Plus, Sparkle, SquaresFour } from 'phosphor-react-native'
+import { PencilSimple, Plus, Sparkle, SquaresFour } from 'phosphor-react-native'
 import { useApp } from '@/state/app-provider'
 import { AppText } from '@/components/ui/text'
 import { kvGet, kvSet } from '@/lib/db'
@@ -67,10 +67,13 @@ const AnimatedPressable = Animated.createAnimatedComponent(Pressable)
 export function LibraryFab({
   hasWords,
   onAddAi,
+  onAddManual,
   onSelect,
 }: {
   hasWords: boolean
   onAddAi: () => void
+  /** Manual entry (the word editor); the route existed but was unreachable. */
+  onAddManual?: () => void
   onSelect: () => void
 }) {
   const { theme, settings } = useApp()
@@ -315,6 +318,28 @@ export function LibraryFab({
                 </AppText>
               </Pressable>
             </Animated.View>
+            {onAddManual ? (
+              <Animated.View style={selectStyle}>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => runAction(onAddManual)}
+                  style={({ pressed }) => [
+                    styles.action,
+                    {
+                      backgroundColor: theme.colors.surface,
+                      borderColor: theme.colors.border,
+                      shadowColor: theme.mode === 'dark' ? '#000000' : '#14161e',
+                      opacity: pressed ? 0.86 : 1,
+                    },
+                  ]}
+                >
+                  <PencilSimple size={20} color={theme.colors.text} />
+                  <AppText size="base" weight="600">
+                    Add a word
+                  </AppText>
+                </Pressable>
+              </Animated.View>
+            ) : null}
             {hasWords ? (
               <Animated.View style={selectStyle}>
                 <Pressable

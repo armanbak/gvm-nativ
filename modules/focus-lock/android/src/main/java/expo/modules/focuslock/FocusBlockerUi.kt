@@ -221,6 +221,20 @@ class FocusBlockerUi(
   private fun refreshAllowedApps(callback: ((String) -> Unit)? = openApp) {
     if (callback != null) openApp = callback
     val snapshot = FocusLockStore.snapshot(context)
+    // Signature FIRST, from raw package names only: apply() runs on every
+    // watchdog evaluation (several times a second for hours), and labelling
+    // every allowed app via PackageManager before the cache check wasted
+    // main-thread IPC on each pass and invited OEM kills.
+    val signature = if (snapshot.mode == FocusLockStore.MODE_BLOCKED) {
+      "<blocked-mode>"
+    } else {
+      snapshot.allowed
+        .filter { it != context.packageName }
+        .sorted()
+        .joinToString("|")
+    }
+    if (signature == lastAllowed) return
+    lastAllowed = signature
     // In selective mode the stored set is the blocked list, never shortcuts.
     val allowed = if (snapshot.mode == FocusLockStore.MODE_BLOCKED) {
       emptyList()
@@ -229,13 +243,6 @@ class FocusBlockerUi(
         .filter { it != context.packageName }
         .sortedBy { appLabel(it).lowercase(Locale.getDefault()) }
     }
-    val signature = if (snapshot.mode == FocusLockStore.MODE_BLOCKED) {
-      "<blocked-mode>"
-    } else {
-      allowed.joinToString("|")
-    }
-    if (signature == lastAllowed) return
-    lastAllowed = signature
     allowedList.removeAllViews()
     if (allowed.isEmpty()) {
       allowedSection.visibility = View.GONE

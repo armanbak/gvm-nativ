@@ -71,6 +71,15 @@ class FocusGuardService : Service() {
         }
         val beat = FocusLockStore.heartbeat(this@FocusGuardService)
         val stale = beat == 0L || System.currentTimeMillis() - beat > STALE_MS
+        if (stale) {
+          // If the service is still bound, restart its watchdog; if it is
+          // not bound this is a no-op and the alert below is the signal.
+          try {
+            FocusLockService.ensureRunning()
+          } catch (_: Throwable) {
+            // The alert still goes out.
+          }
+        }
         if (stale && !alerted) {
           alerted = true
           showAlert()
@@ -104,7 +113,12 @@ class FocusGuardService : Service() {
         startForeground(NOTIFICATION_ID, notification)
       }
     } catch (_: Exception) {
-      // A rejected foreground start must not crash the guard loop.
+      // Swallowing this is fatal: the system kills an FGS that never calls
+      // startForeground within seconds (and crashes the process on Android
+      // 12+). Stop promptly instead — the watchdog alarm / next foreground
+      // will restart the guard.
+      stopSelf()
+      return START_NOT_STICKY
     }
     handler.removeCallbacks(poll)
     handler.postDelayed(poll, POLL_MS)
@@ -117,16 +131,20 @@ class FocusGuardService : Service() {
   }
 
   private fun ensureChannel() {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
-    val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
-    if (manager.getNotificationChannel(CHANNEL_ID) == null) {
-      manager.createNotificationChannel(
-        NotificationChannel(
-          CHANNEL_ID,
-          CHANNEL_NAME,
-          NotificationManager.IMPORTANCE_LOW,
-        ),
-      )
+    try {
+      if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+      val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+      if (manager.getNotificationChannel(CHANNEL_ID) == null) {
+        manager.createNotificationChannel(
+          NotificationChannel(
+            CHANNEL_ID,
+            CHANNEL_NAME,
+            NotificationManager.IMPORTANCE_LOW,
+          ),
+        )
+      }
+    } catch (_: Throwable) {
+      // A channel failure must never crash the guard's onStartCommand.
     }
   }
 

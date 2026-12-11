@@ -14,9 +14,11 @@ import {
 } from 'phosphor-react-native'
 import {
   canScheduleExactFocusAlarms,
+  isFocusIgnoringBatteryOptimizations,
   listFocusApps,
   openFocusAccessibilitySettings,
   openFocusAppSettings,
+  openFocusBatteryOptimizationSettings,
   openFocusExactAlarmSettings,
   type FocusLockApp,
   type FocusLockStatus,
@@ -91,6 +93,9 @@ export function FocusScreen() {
   const [exactAlarmsAllowed, setExactAlarmsAllowed] = useState(() =>
     canScheduleExactFocusAlarms(),
   )
+  const [batteryIgnored, setBatteryIgnored] = useState(() =>
+    isFocusIgnoringBatteryOptimizations(),
+  )
   const [createPresetOpen, setCreatePresetOpen] = useState(false)
   const [newPresetName, setNewPresetName] = useState('')
   const [editingPresetId, setEditingPresetId] = useState<string | null>(null)
@@ -123,6 +128,7 @@ export function FocusScreen() {
     useCallback(() => {
       refreshAccessibility()
       setExactAlarmsAllowed(canScheduleExactFocusAlarms())
+      setBatteryIgnored(isFocusIgnoringBatteryOptimizations())
       void refreshFocusLock()
       void reloadSchedules()
       void reloadPresets()
@@ -393,15 +399,18 @@ export function FocusScreen() {
           <AccessibilitySetup
             enabled={enabled}
             connected={connected}
+            batteryIgnored={batteryIgnored}
             error={setupError}
             onRefresh={() => {
               refreshAccessibility()
               setExactAlarmsAllowed(canScheduleExactFocusAlarms())
+              setBatteryIgnored(isFocusIgnoringBatteryOptimizations())
             }}
             onOpenAccessibility={() =>
               openSettings(openFocusAccessibilitySettings)
             }
             onOpenAppInfo={() => openSettings(openFocusAppSettings)}
+            onOpenBattery={() => openSettings(openFocusBatteryOptimizationSettings)}
           />
 
           <Section title="Lock modes">
@@ -868,44 +877,65 @@ export function FocusScreen() {
 function AccessibilitySetup({
   enabled,
   connected,
+  batteryIgnored,
   error,
   onRefresh,
   onOpenAccessibility,
   onOpenAppInfo,
+  onOpenBattery,
 }: {
   enabled: boolean
   connected: boolean
+  batteryIgnored: boolean
   error: string | null
   onRefresh: () => void
   onOpenAccessibility: () => void
   onOpenAppInfo: () => void
+  onOpenBattery: () => void
 }) {
   const { theme } = useApp()
 
+  const batteryHint = enabled && !batteryIgnored ? (
+    <Section title="Battery optimisation">
+      <View style={{ gap: 9 }}>
+        <AppText size="sm" muted>
+          Some phones kill long-running locks to save battery, which silently
+          pauses blocking. Exempt Wortschatz from battery optimisation so a
+          lock keeps protecting until its timer ends.
+        </AppText>
+        <Button title="Allow background running" small variant="outline" onPress={onOpenBattery} />
+      </View>
+    </Section>
+  ) : null
+
   if (enabled && connected) {
     return (
-      <Section title="Accessibility service">
-        <View style={{ gap: 9 }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 9 }}>
-            <CheckCircle
-              size={21}
-              weight="fill"
-              color={theme.colors.successStrong}
-            />
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <AppText size="sm" weight="600">
-                Focus Lock is ready
-              </AppText>
+      <>
+        <Section title="Accessibility service">
+          <View style={{ gap: 9 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 9 }}>
+              <CheckCircle
+                size={21}
+                weight="fill"
+                color={theme.colors.successStrong}
+              />
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <AppText size="sm" weight="600">
+                  Focus Lock is ready
+                </AppText>
+              </View>
             </View>
+            <Button title="Check again" small variant="ghost" onPress={onRefresh} />
           </View>
-          <Button title="Check again" small variant="ghost" onPress={onRefresh} />
-        </View>
-      </Section>
+        </Section>
+        {batteryHint}
+      </>
     )
   }
 
   if (enabled && !connected) {
     return (
+      <>
       <Section title="Service not connected">
         <View style={{ gap: 10 }}>
           <View style={{ flexDirection: 'row', gap: 9, alignItems: 'flex-start' }}>
@@ -928,6 +958,11 @@ function AccessibilitySetup({
             />
             <Button title="Check again" small variant="outline" onPress={onRefresh} />
           </View>
+          <AppText size="xs" muted>
+            If the service stays disconnected after a long lock, turn
+            Wortschatz off and on again in Accessibility settings, then come
+            back and tap “Check again”.
+          </AppText>
           {error ? (
             <AppText size="xs" color={theme.colors.dangerStrong}>
               {error}
@@ -935,6 +970,8 @@ function AccessibilitySetup({
           ) : null}
         </View>
       </Section>
+      {batteryHint}
+      </>
     )
   }
 
@@ -1058,6 +1095,12 @@ function ActiveLock({
                   : 'The accessibility service is off.'}
               </AppText>
             </View>
+            {accessibilityEnabled ? (
+              <AppText size="xs" muted>
+                If this keeps happening after a long lock, turn Wortschatz off
+                and on again in Accessibility settings.
+              </AppText>
+            ) : null}
             <Button
               title="Open accessibility settings"
               small

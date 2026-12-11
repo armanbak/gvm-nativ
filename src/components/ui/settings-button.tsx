@@ -16,7 +16,21 @@ export function SettingsButton({ size = 40 }: { size?: number }) {
       accessibilityRole="button"
       accessibilityLabel="Settings"
       hitSlop={8}
-      onPress={() => router.push('/settings')}
+      onPress={() => {
+        // Guarded like StackPage: the imperative router can be momentarily
+        // unbound while Expo Router rebinds between navigations.
+        try {
+          router.push('/settings')
+        } catch {
+          setTimeout(() => {
+            try {
+              router.push('/settings')
+            } catch {
+              /* a later tap will work once the bridge has rebound */
+            }
+          }, 50)
+        }
+      }}
       style={({ pressed }) => [
         styles.base,
         {

@@ -2,12 +2,14 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
   type RefObject,
 } from 'react'
-import type { YoutubeVideoSummary } from '@wortschatz/shared'
+import type { CaptionCue, YoutubeVideoSummary } from '@wortschatz/shared'
 import type { VideoDownload } from '@/lib/downloads'
 
 /**
@@ -18,7 +20,7 @@ import type { VideoDownload } from '@/lib/downloads'
  * back to the Watch screen, which reopens the full player there.
  */
 export interface MiniPlayerSession {
-  kind: 'youtube' | 'file'
+  kind: 'youtube' | 'file' | 'audio'
   /** YouTube video id (kind=youtube) or download videoId (kind=file). */
   videoId: string
   title: string
@@ -28,6 +30,8 @@ export interface MiniPlayerSession {
   fileUri?: string | null
   /** Offline row snapshot, so expanding can restore shelf/resume/download. */
   download?: VideoDownload | null
+  /** Subtitle cues for a picked-file cast with no downloads row. */
+  cues?: CaptionCue[]
   startSeconds: number
   playing: boolean
   nonce: number
@@ -58,6 +62,13 @@ const MiniPlayerContext = createContext<MiniPlayerContextValue | null>(null)
 export function MiniPlayerProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<MiniPlayerSession | null>(null)
   const [pendingExpand, setPendingExpand] = useState<MiniPlayerExpandRequest | null>(null)
+  // Mirrors `session` for use inside callbacks: reading it must never happen
+  // inside a state updater (updaters can run twice / be discarded, which used
+  // to lose or duplicate the expand request after the session was cleared).
+  const sessionRef = useRef<MiniPlayerSession | null>(null)
+  useEffect(() => {
+    sessionRef.current = session
+  }, [session])
 
   const minimize = useCallback(
     (next: Omit<MiniPlayerSession, 'positionRef' | 'durationRef'>) => {
@@ -71,16 +82,14 @@ export function MiniPlayerProvider({ children }: { children: ReactNode }) {
   )
 
   const expand = useCallback(() => {
-    setSession((current) => {
-      if (current) {
-        setPendingExpand({
-          session: current,
-          startSeconds: current.positionRef.current,
-          nonce: Date.now(),
-        })
-      }
-      return null
+    const current = sessionRef.current
+    if (!current) return
+    setPendingExpand({
+      session: current,
+      startSeconds: current.positionRef.current,
+      nonce: Date.now(),
     })
+    setSession(null)
   }, [])
 
   const close = useCallback(() => {

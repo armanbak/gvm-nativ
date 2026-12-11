@@ -202,47 +202,75 @@ class FocusLockService : AccessibilityService() {
   }
 
   private fun setupConnected() {
-    instance = this
-    foregroundPackage = null
-    foregroundClass = null
-    foregroundWindowId = -1
-    blockerWindowId = -1
-    blockerLaunchedAt = 0L
-    evaluationDueAt = 0L
-    transitionUntil = 0L
-    transitionTarget = null
-    transitionAllowCall = false
-    // Callbacks from a previous binding were removed in onUnbind; never let a
-    // stale `true` suppress the watchdog restart below.
-    watchdogRunning = false
-    if (overlay == null) {
-      // A crash here would make Android disable the accessibility service and
-      // force the reader to toggle it. Fall back to the activity blocker.
-      overlay = try {
-        FocusBlockerOverlay(
-          this,
-          { openWortschatz() },
-          { freeMemory() },
-          { openDialer() },
-          { openAppInternal(it) },
-        )
+    // A throw out of onServiceConnected/onRebind makes Android disable the
+    // accessibility service until the reader toggles it off and on — the
+    // exact failure this hardening exists to prevent. Nothing here may escape.
+    try {
+      instance = this
+      foregroundPackage = null
+      foregroundClass = null
+      foregroundWindowId = -1
+      blockerWindowId = -1
+      blockerLaunchedAt = 0L
+      evaluationDueAt = 0L
+      transitionUntil = 0L
+      transitionTarget = null
+      transitionAllowCall = false
+      // Callbacks from a previous binding were removed in onUnbind; never let a
+      // stale `true` suppress the watchdog restart below.
+      watchdogRunning = false
+      // A transient overlay rejection earlier in this process must not stick
+      // forever: every (re)connect retries the overlay before the activity.
+      useOverlay = true
+      if (overlay == null) {
+        overlay = try {
+          FocusBlockerOverlay(
+            this,
+            { openWortschatz() },
+            { freeMemory() },
+            { openDialer() },
+            { openAppInternal(it) },
+          )
+        } catch (_: Throwable) {
+          useOverlay = false
+          null
+        }
+      }
+      // Re-arm the deadline (and any schedule alarms) in case the process was
+      // recreated between the start and the original expiry alarm.
+      try {
+        FocusLockStore.restore(this)
       } catch (_: Throwable) {
-        useOverlay = false
-        null
+        // The next status poll or boot restores it again.
+      }
+      try {
+        FocusScheduleStore.restore(this)
+      } catch (_: Throwable) {
+        // The next status poll or boot restores it again.
+      }
+      ensureWatchdog()
+      // Block as soon as the service is connected. The first window list can be
+      // empty while the accessibility stack settles, so retry once shortly after.
+      scheduleEvaluation(0L)
+      handler.postDelayed({ scheduleEvaluation(0L) }, STARTUP_DELAY_MS)
+    } catch (_: Throwable) {
+      try {
+        instance = this
+        ensureWatchdog()
+        scheduleEvaluation(0L)
+      } catch (_: Throwable) {
+        // Last resort: the next event/poll re-runs ensureWatchdog.
       }
     }
-    // Re-arm the deadline in case the process was recreated between the start
-    // and the original expiry alarm.
+  }
+
+  /** A failed Toast must never take the accessibility service down with it. */
+  private fun safeToast(message: String, length: Int = Toast.LENGTH_LONG) {
     try {
-      FocusLockStore.restore(this)
+      Toast.makeText(this, message, length).show()
     } catch (_: Throwable) {
-      // The next status poll or boot restores it again.
+      // The blocker watchdog retries the underlying action anyway.
     }
-    ensureWatchdog()
-    // Block as soon as the service is connected. The first window list can be
-    // empty while the accessibility stack settles, so retry once shortly after.
-    scheduleEvaluation(0L)
-    handler.postDelayed({ scheduleEvaluation(0L) }, STARTUP_DELAY_MS)
   }
 
   override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -737,7 +765,7 @@ class FocusLockService : AccessibilityService() {
   private fun openWortschatz() {
     val launch = packageManager.getLaunchIntentForPackage(packageName)
     if (launch == null) {
-      Toast.makeText(this, "Open Wortschatz from the app drawer.", Toast.LENGTH_LONG).show()
+      safeToast("Open Wortschatz from the app drawer.")
       return
     }
     allowTransitionInternal(packageName, false)
@@ -747,7 +775,7 @@ class FocusLockService : AccessibilityService() {
       // The overlay stays until Wortschatz is actually in front.
     } catch (_: Exception) {
       clearTransitionInternal()
-      Toast.makeText(this, "Wortschatz could not be opened.", Toast.LENGTH_LONG).show()
+      safeToast("Wortschatz could not be opened.")
     }
   }
 
@@ -759,11 +787,10 @@ class FocusLockService : AccessibilityService() {
     Thread {
       val closed = FocusMemory.freeBackgroundProcesses(applicationContext)
       handler.post {
-        Toast.makeText(
-          this,
+        safeToast(
           if (closed > 0) "Background apps closed." else "Nothing else was running.",
           Toast.LENGTH_SHORT,
-        ).show()
+        )
         openWortschatz()
       }
     }.start()
@@ -772,7 +799,7 @@ class FocusLockService : AccessibilityService() {
   private fun openAppInternal(packageName: String) {
     val launch = packageManager.getLaunchIntentForPackage(packageName)
     if (launch == null) {
-      Toast.makeText(this, "This app could not be opened.", Toast.LENGTH_LONG).show()
+      safeToast("This app could not be opened.")
       return
     }
     allowTransitionInternal(packageName, false)
@@ -782,7 +809,7 @@ class FocusLockService : AccessibilityService() {
       // The overlay stays until the allowed app is actually in front.
     } catch (_: Exception) {
       clearTransitionInternal()
-      Toast.makeText(this, "This app could not be opened.", Toast.LENGTH_LONG).show()
+      safeToast("This app could not be opened.")
     }
   }
 
@@ -796,7 +823,7 @@ class FocusLockService : AccessibilityService() {
       // The overlay stays until the dialer is actually in front.
     } catch (_: Exception) {
       clearTransitionInternal()
-      Toast.makeText(this, "No phone app is available.", Toast.LENGTH_LONG).show()
+      safeToast("No phone app is available.")
     }
   }
 

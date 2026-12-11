@@ -37,6 +37,11 @@ function newScheduleId(): string {
     .slice(2, 8)}`
 }
 
+function goBackToFocus(): void {
+  if (router.canGoBack()) router.back()
+  else router.replace('/focus')
+}
+
 /** Create or edit one recurring focus window. */
 export function FocusScheduleEditor({ id }: { id?: string }) {
   const { theme } = useApp()
@@ -147,7 +152,7 @@ export function FocusScheduleEditor({ id }: { id?: string }) {
         ? schedules.map((item) => (item.id === id ? schedule : item))
         : [...schedules, schedule]
       await save(next)
-      router.back()
+      goBackToFocus()
     } catch (reason) {
       setSaveError(
         reason instanceof Error
@@ -192,7 +197,7 @@ export function FocusScheduleEditor({ id }: { id?: string }) {
             <AppText size="sm" muted>
               This schedule was deleted.
             </AppText>
-            <Button title="Back to focus" variant="primary" onPress={() => router.back()} />
+            <Button title="Back to focus" variant="primary" onPress={goBackToFocus} />
           </View>
         </Section>
       </StackPage>
@@ -372,14 +377,23 @@ export function FocusScheduleEditor({ id }: { id?: string }) {
           </AppText>
         ) : null}
 
-        <Button
-          title={id ? 'Save schedule' : 'Add schedule'}
-          variant="primary"
-          full
-          loading={saving}
-          disabled={days.length === 0}
-          onPress={() => void submit()}
-        />
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          <Button
+            title="Cancel"
+            variant="outline"
+            style={{ flex: 1 }}
+            disabled={saving}
+            onPress={goBackToFocus}
+          />
+          <Button
+            title={id ? 'Save schedule' : 'Add schedule'}
+            variant="primary"
+            style={{ flex: 1 }}
+            loading={saving}
+            disabled={days.length === 0}
+            onPress={() => void submit()}
+          />
+        </View>
       </View>
 
       <FocusAppPicker

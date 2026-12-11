@@ -61,7 +61,7 @@ import { AudioPlayerView } from './audio-player-view'
 import { WatchPlayerView, type PlayerTarget } from './player-view'
 import { jobPercent, useDownloadJobs } from './download-manager'
 import { useMiniPlayer } from '@/state/miniplayer'
-import { getVideoDownload } from '@/lib/downloads'
+import { getVideoDownload, updateVideoDownloadPosition } from '@/lib/downloads'
 
 type WatchView =
   | 'home'
@@ -127,6 +127,9 @@ export function WatchScreen() {
   const [playerNonce, setPlayerNonce] = useState(0)
   /** The tab view that opened the player, so Back returns there. */
   const [playerReturn, setPlayerReturn] = useState<WatchView>('home')
+  /** Where channel/playlist sub-views return to (their origin, not a fixed list). */
+  const [channelReturn, setChannelReturn] = useState<WatchView>('channels')
+  const [playlistReturn, setPlaylistReturn] = useState<WatchView>('playlists')
 
   const [home, setHome] = useState<YoutubeHome | null>(null)
   const [homeError, setHomeError] = useState(false)
@@ -165,7 +168,9 @@ export function WatchScreen() {
 
   const loadLocal = useCallback(async () => {
     if (!profile) return
+    let channelsOk = true
     const channelsPromise = listFollowedChannels(profile.id).catch(() => {
+      channelsOk = false
       setChannelsError(true)
       return [] as FollowedChannel[]
     })
@@ -175,7 +180,8 @@ export function WatchScreen() {
       listLibrary(profile.id),
       listWatchHistory(profile.id),
     ])
-    setChannelsError(false)
+    // Only a successful read clears the error; the catch already set it.
+    if (channelsOk) setChannelsError(false)
     setChannels(nextChannels)
     setPlaylists(nextPlaylists)
     setLibrary(nextLibrary)
@@ -283,6 +289,14 @@ export function WatchScreen() {
     return () => clearTimeout(timer)
   }, [view, reloadHistory])
 
+  // The library can change in the Local tab (new category/group) during the
+  // same session; refresh it when its view is shown again.
+  useEffect(() => {
+    if (view !== 'library') return
+    const timer = setTimeout(() => void reloadLibrary(), 0)
+    return () => clearTimeout(timer)
+  }, [view, reloadLibrary])
+
   useEffect(() => {
     if (!home || homeError) return
     if (home.feed.length > 0 || home.followed.length === 0) {
@@ -305,11 +319,11 @@ export function WatchScreen() {
       const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
         if (view === 'player') return false
         if (view === 'channel') {
-          setView('channels')
+          setView(channelReturn)
           return true
         }
         if (view === 'playlist') {
-          setView('playlists')
+          setView(playlistReturn)
           return true
         }
         if (view === 'audio') {
@@ -324,19 +338,36 @@ export function WatchScreen() {
         return false
       })
       return () => subscription.remove()
-    }, [view]),
+    }, [view, channelReturn, playlistReturn]),
   )
+
+  /** Flushes a file/audio cast's position before the session is dropped. */
+  const flushMiniPosition = useCallback(() => {
+    const session = mini.session
+    if (!session || !profile) return
+    if (session.kind === 'file' || session.kind === 'audio') {
+      const duration = session.durationRef.current
+      void updateVideoDownloadPosition(
+        profile.id,
+        session.videoId,
+        session.positionRef.current,
+        duration > 0 ? duration : null,
+      ).catch(() => undefined)
+    }
+  }, [mini.session, profile])
 
   const openPlayer = useCallback(
     (target: PlayerTarget) => {
-      // The full player supersedes any minimized cast (one audio at a time).
+      // The full player supersedes any minimized cast (one audio at a time);
+      // flush its position first so reopening resumes where the cast stopped.
+      flushMiniPosition()
       mini.close()
       setPlayerReturn(view === 'player' ? 'home' : view)
       setPlayerTarget(target)
       setPlayerNonce((value) => value + 1)
       setView('player')
     },
-    [mini, view],
+    [mini, view, flushMiniPosition],
   )
 
   const openSearch = useCallback(
@@ -349,15 +380,31 @@ export function WatchScreen() {
     [searchQuery],
   )
 
-  const openChannel = useCallback((id: string) => {
-    setChannelId(id)
-    setView('channel')
-  }, [])
+  const openChannel = useCallback(
+    (id: string) => {
+      // Remember the origin so Back returns there; opening from the player
+      // keeps the channels list (the player unmounts on view switch and its
+      // exact position cannot be restored by remounting it).
+      if (view !== 'channel' && view !== 'player') setChannelReturn(view)
+      else if (view === 'player') setChannelReturn('channels')
+      setChannelId(id)
+      setView('channel')
+    },
+    [view],
+  )
 
-  const openPlaylist = useCallback((id: string) => {
-    setPlaylistId(id)
-    setView('playlist')
-  }, [])
+  const openPlaylist = useCallback(
+    (id: string) => {
+      if (view === 'channel' || view === 'search' || view === 'home') {
+        setPlaylistReturn(view)
+      } else if (view !== 'playlist') {
+        setPlaylistReturn('playlists')
+      }
+      setPlaylistId(id)
+      setView('playlist')
+    },
+    [view],
+  )
 
   const handlePlayVideo = useCallback(
     (video: YoutubeVideoSummary, resumeSeconds?: number) => {
@@ -458,13 +505,19 @@ export function WatchScreen() {
   )
 
   // Expanding the miniplayer lands back here: reopen the full player at the
-  // position the cast reached, for YouTube and for offline files alike.
+  // position the cast reached, for YouTube, offline files and audio alike.
+  // The request is claimed by nonce instead of a cancellable timer: clearing
+  // it re-renders this screen (new `mini`/`openPlayer` identities), and a
+  // cleanup-cancelled timer used to silently swallow the expand entirely.
   const pendingExpand = mini.pendingExpand
+  const processedExpandRef = useRef(0)
   useEffect(() => {
     if (!pendingExpand || !profile) return
-    mini.clearPendingExpand()
-    const { session, startSeconds } = pendingExpand
-    const timer = setTimeout(() => {
+    if (processedExpandRef.current === pendingExpand.nonce) return
+    processedExpandRef.current = pendingExpand.nonce
+    const { session, startSeconds, nonce } = pendingExpand
+    setTimeout(() => {
+      mini.clearPendingExpand()
       if (session.kind === 'youtube') {
         openPlayer({
           video: session.video ?? minimalVideo(session.videoId, session.title),
@@ -472,18 +525,53 @@ export function WatchScreen() {
         })
         return
       }
+      if (session.kind === 'audio') {
+        void getVideoDownload(profile.id, session.videoId)
+          .catch(() => null)
+          .then((download) => {
+            const row = download ?? session.download
+            if (!row) {
+              setNotice('That audio file is no longer on this phone.')
+              return
+            }
+            setAudioDownload(row)
+            setView('audio')
+          })
+        return
+      }
       void getVideoDownload(profile.id, session.videoId)
         .catch(() => null)
         .then((download) => {
           const row = download ?? session.download
-          if (!row) {
-            setNotice('That video file is no longer on this phone.')
+          if (row) {
+            handlePlayDownload(row, startSeconds)
             return
           }
-          handlePlayDownload(row, startSeconds)
+          if (session.fileUri) {
+            // A picked file with no downloads row: reopen it as an upload.
+            openPlayer({
+              video: {
+                ...minimalVideo(session.videoId, session.title),
+                channelTitle: 'Your file',
+                thumbnailUrl: '',
+              },
+              resumeSeconds: startSeconds,
+              uploadSource: {
+                name: session.title,
+                uri: session.fileUri,
+                cues: session.cues ?? [],
+                videoKey: session.videoId,
+              },
+            })
+            return
+          }
+          setNotice('That video file is no longer on this phone.')
         })
     }, 0)
-    return () => clearTimeout(timer)
+    void nonce
+    // Deliberately no cleanup: cancelling on a dependency identity change in
+    // the same tick would lose the expand (the processed guard above already
+    // prevents a second run).
   }, [pendingExpand, profile, mini, openPlayer, handlePlayDownload])
 
   const handleRemoveHistory = useCallback(
@@ -618,6 +706,11 @@ export function WatchScreen() {
       <AudioPlayerView
         download={audioDownload}
         onBack={() => {
+          setAudioDownload(null)
+          setView('downloads')
+        }}
+        onMinimize={(session) => {
+          mini.minimize(session)
           setAudioDownload(null)
           setView('downloads')
         }}
@@ -916,7 +1009,7 @@ export function WatchScreen() {
           channelId={channelId}
           following={followedIds.has(channelId)}
           savedPlaylistIds={savedPlaylistIds}
-          onBack={() => setView('channels')}
+          onBack={() => setView(channelReturn)}
           onPlay={handlePlayVideo}
           onOpenPlaylist={openPlaylist}
           onSavePlaylist={(playlist) => void handleSavePlaylist(playlist)}
@@ -941,7 +1034,7 @@ export function WatchScreen() {
           playlistId={playlistId}
           saved={savedPlaylist}
           groups={library}
-          onBack={() => setView('playlists')}
+          onBack={() => setView(playlistReturn)}
           onPlay={handlePlayPlaylistVideo}
           onChanged={() => {
             void reloadPlaylists()
@@ -970,6 +1063,7 @@ export function WatchScreen() {
           profileId={profile?.id ?? null}
           onPlay={handlePlayDownload}
           onPlayAudio={(download) => {
+            flushMiniPosition()
             mini.close()
             setAudioDownload(download)
             setView('audio')

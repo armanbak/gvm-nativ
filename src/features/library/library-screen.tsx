@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ActivityIndicator,
+  BackHandler,
   Pressable,
   ScrollView,
   TextInput,
@@ -322,6 +323,20 @@ export function LibraryScreen() {
     useCallback(() => {
       void refreshFolders()
     }, [refreshFolders]),
+  )
+
+  // Hardware back leaves select mode instead of exiting the app (this tab is
+  // first in the stack, so the default would quit with a live selection).
+  useFocusEffect(
+    useCallback(() => {
+      if (!selectMode) return undefined
+      const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+        setSelectMode(false)
+        setSelected(new Set())
+        return true
+      })
+      return () => subscription.remove()
+    }, [selectMode]),
   )
   useRefreshAfterSync(refreshFolders)
 
@@ -709,6 +724,7 @@ export function LibraryScreen() {
         <LibraryFab
           hasWords={pages.words.length > 0}
           onAddAi={() => setAiOpen(true)}
+          onAddManual={() => router.push('/words/new')}
           onSelect={() => setSelectMode(true)}
         />
       ) : null}

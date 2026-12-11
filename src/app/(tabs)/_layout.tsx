@@ -145,6 +145,9 @@ function BottomBar({ state, emitter, navigateToTab }: BottomTabBarProps) {
 export default function TabsLayout() {
   return (
     <Tabs
+      // Explicit: hardware back at a tab root exits instead of jumping to the
+      // first tab (the library) and resurrecting its preserved sub-view.
+      backBehavior="none"
       screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: 'transparent' } }}
       tabBar={(props) => <BottomBar {...props} />}
     >

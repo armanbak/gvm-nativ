@@ -111,10 +111,12 @@ export function WatchDownloadsView({
   }
   const loading = queryKey !== null && loadedKey !== queryKey && transferCount === 0
 
-  // Reload the SQLite rows when no transfer is running. Progress ticks are
-  // frequent, so querying on every one of them would waste the database.
+  // Reload the SQLite rows whenever the revision moves (job start/finish,
+  // pause, cancel). Progress ticks only publish() without bumping the
+  // revision, so this never queries per progress event — and rows no longer
+  // freeze for the whole duration of a long transfer.
   useEffect(() => {
-    if (!profileId || transferCount > 0) return
+    if (!profileId) return
     let cancelled = false
     const requestedKey = `${profileId}:${revision}`
     void listVideoDownloads(profileId)

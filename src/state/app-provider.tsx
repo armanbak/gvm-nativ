@@ -118,12 +118,31 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
   }, [fontsLoaded, fontError, ready])
 
+  // The debounced write remembers whose settings it holds so a profile
+  // switch/unmount flushes it to the right profile instead of dropping it
+  // or firing against a stale/deleted row.
+  const pendingSave = useRef<{ id: string; next: Settings } | null>(null)
+  const flushPendingSave = useCallback(() => {
+    if (saveTimer.current) {
+      clearTimeout(saveTimer.current)
+      saveTimer.current = null
+    }
+    const pending = pendingSave.current
+    pendingSave.current = null
+    if (pending) void saveProfileSettings(pending.id, pending.next)
+  }, [])
+  useEffect(() => flushPendingSave, [flushPendingSave])
+
   const persist = useCallback(
     (next: Settings) => {
       if (!profile) return
+      pendingSave.current = { id: profile.id, next }
       if (saveTimer.current) clearTimeout(saveTimer.current)
       saveTimer.current = setTimeout(() => {
-        void saveProfileSettings(profile.id, next)
+        saveTimer.current = null
+        const pending = pendingSave.current
+        pendingSave.current = null
+        if (pending) void saveProfileSettings(pending.id, pending.next)
       }, 150)
     },
     [profile],
@@ -151,6 +170,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const signIn = useCallback(
     async (id: string) => {
+      flushPendingSave()
       await persistActiveProfile(id)
       const next = await getActiveProfile()
       if (next) {
@@ -159,14 +179,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }
       await refreshProfiles()
     },
-    [refreshProfiles],
+    [refreshProfiles, flushPendingSave],
   )
 
   const signOut = useCallback(async () => {
+    flushPendingSave()
     await clearActiveProfile()
     setProfile(null)
     await refreshProfiles()
-  }, [refreshProfiles])
+  }, [refreshProfiles, flushPendingSave])
 
   const createProfile = useCallback(
     async (name: string) => {
@@ -190,6 +211,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const deleteProfile = useCallback(
     async (id: string) => {
+      // A pending write for the profile being deleted is moot; for any other
+      // profile flush it before the switch below can strand it.
+      flushPendingSave()
       await removeProfile(id)
       if (profile?.id === id) {
         setProfile(null)
@@ -197,7 +221,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }
       await refreshProfiles()
     },
-    [profile, refreshProfiles],
+    [profile, refreshProfiles, flushPendingSave],
   )
 
   const reloadProfile = useCallback(async () => {

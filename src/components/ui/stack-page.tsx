@@ -1,13 +1,17 @@
 import { router } from 'expo-router'
 import type { ReactNode } from 'react'
-import { Pressable, View } from 'react-native'
+import { Pressable, ScrollView, View } from 'react-native'
 import { ArrowLeft } from 'phosphor-react-native'
 import { useApp } from '@/state/app-provider'
 import { Page } from './layout'
 import { AppText } from './text'
 import { SettingsButton } from './settings-button'
 
-/** Page wrapper for stack screens with a compact back header. */
+/**
+ * Page wrapper for stack screens with a compact back header. The header sits
+ * OUTSIDE the scrolling content so the back button stays reachable on long
+ * forms; `onBackPress` lets a screen guard the exit (e.g. unsaved changes).
+ */
 export function StackPage({
   title,
   children,
@@ -15,6 +19,7 @@ export function StackPage({
   scroll = true,
   showSettings = true,
   background = false,
+  onBackPress,
 }: {
   title: string
   children: ReactNode
@@ -23,11 +28,30 @@ export function StackPage({
   showSettings?: boolean
   /** Settings is the only stack screen with the decorative background. */
   background?: boolean
+  /** Overrides the default back navigation (dirty-form guards etc.). */
+  onBackPress?: () => void
 }) {
   const { theme } = useApp()
+  const goBack =
+    onBackPress ??
+    (() => {
+      // The imperative router is briefly unbound while Expo Router rebinds
+      // its bridge between navigations; an unguarded call there throws and
+      // crashes the app. Retry on the next tick instead.
+      const attempt = () => {
+        try {
+          if (router.canGoBack()) router.back()
+          else router.replace('/library')
+          return true
+        } catch {
+          return false
+        }
+      }
+      if (!attempt()) setTimeout(attempt, 50)
+    })
   return (
     <Page
-      scroll={scroll}
+      scroll={false}
       aboveNav={false}
       background={background}
       edges={['top', 'bottom', 'left', 'right']}
@@ -44,10 +68,11 @@ export function StackPage({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Go back"
-          onPress={() => (router.canGoBack() ? router.back() : router.replace('/library'))}
+          onPress={goBack}
+          hitSlop={6}
           style={({ pressed }) => ({
-            width: 38,
-            height: 38,
+            width: 44,
+            height: 44,
             alignItems: 'center',
             justifyContent: 'center',
             borderRadius: theme.radius.control,
@@ -64,7 +89,18 @@ export function StackPage({
         {actions}
         {showSettings ? <SettingsButton size={36} /> : null}
       </View>
-      {children}
+      {scroll ? (
+        <ScrollView
+          style={{ flex: 1 }}
+          contentContainerStyle={{ flexGrow: 1 }}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
+          {children}
+        </ScrollView>
+      ) : (
+        children
+      )}
     </Page>
   )
 }

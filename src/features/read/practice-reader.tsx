@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ActivityIndicator, Pressable, View } from 'react-native'
-import { useRouter } from 'expo-router'
+import { ActivityIndicator, BackHandler, Pressable, View } from 'react-native'
+import { useFocusEffect, useRouter } from 'expo-router'
 import { ArrowLeft, CheckCircle, ListPlus, Sparkle, Trash, X, XCircle } from 'phosphor-react-native'
 import {
   CEFR_LEVELS,
@@ -122,6 +122,19 @@ export function PracticeReader() {
   }, [passage, tokens])
 
   const currentSaved = savedTexts.find((entry) => entry.id === savedId) ?? null
+
+  // Hardware back closes the open passage, matching its Zurück button.
+  useFocusEffect(
+    useCallback(() => {
+      if (!passage) return undefined
+      const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+        setPassage(null)
+        setBubble(null)
+        return true
+      })
+      return () => subscription.remove()
+    }, [passage]),
+  )
 
   useReadingPrefetch({ text: passage?.text ?? null, readingKey, frontier })
 

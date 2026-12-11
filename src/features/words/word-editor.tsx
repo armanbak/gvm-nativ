@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react'
-import { ActivityIndicator, View } from 'react-native'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { ActivityIndicator, BackHandler, View } from 'react-native'
 import { router } from 'expo-router'
 import { Sparkle, Trash } from 'phosphor-react-native'
 import {
@@ -35,14 +35,18 @@ export function WordEditor({ wordId }: { wordId: string | null }) {
   const [attempted, setAttempted] = useState(false)
   const [busy, setBusy] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
+  const [confirmLeave, setConfirmLeave] = useState(false)
+  const [notFound, setNotFound] = useState(false)
   const [aiOpen, setAiOpen] = useState(false)
 
   useEffect(() => {
+    let cancelled = false
     const timer = setTimeout(() => {
       setErrors({})
       setAttempted(false)
       setDraft(newDraft())
       setSaved(null)
+      setNotFound(false)
       if (!profile || isNew || !wordId) {
         setLoading(false)
         return
@@ -50,23 +54,60 @@ export function WordEditor({ wordId }: { wordId: string | null }) {
       setLoading(true)
       void getWord(profile.id, wordId)
         .then((word) => {
-          if (!word) return
+          if (cancelled) return
+          if (!word) {
+            // A deleted/unknown id must not present as an editable blank word.
+            setNotFound(true)
+            return
+          }
           const { id: _id, createdAt: _createdAt, updatedAt: _updatedAt, sectionIds: _s, categoryIds: _c, ...value } = word
           setDraft(value)
           setSaved(value)
         })
-        .finally(() => setLoading(false))
+        .finally(() => {
+          if (!cancelled) setLoading(false)
+        })
     }, 0)
-    return () => clearTimeout(timer)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
   }, [profile, isNew, wordId])
 
   const patch = useCallback((next: WordPatch) => {
     setDraft((current) => (current ? ({ ...current, ...next } as Word) : null))
   }, [])
 
-  const leave = useCallback(() => {
+  const navigateBack = useCallback(() => {
     if (router.canGoBack()) router.back()
     else router.replace('/library')
+  }, [])
+
+  const dirtyRef = useRef(false)
+  // eslint-disable-next-line react-hooks/refs -- latest draft dirtiness for event handlers
+  dirtyRef.current =
+    !notFound &&
+    draft !== null &&
+    (saved !== null
+      ? isDirty(draft, saved)
+      : isNew && JSON.stringify(draft) !== JSON.stringify(newDraft()))
+
+  /** Exit guard: unsaved edits need an explicit discard, from every path. */
+  const leave = useCallback(() => {
+    if (dirtyRef.current) {
+      setConfirmLeave(true)
+      return
+    }
+    navigateBack()
+  }, [navigateBack])
+
+  useEffect(() => {
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (!dirtyRef.current) return false
+      setConfirmLeave(true)
+      return true
+    })
+    return () => subscription.remove()
   }, [])
 
   async function save() {
@@ -88,7 +129,9 @@ export function WordEditor({ wordId }: { wordId: string | null }) {
       } else if (wordId) {
         await updateWord(profile.id, wordId, draft)
       }
-      leave()
+      // A successful save is not a discard: leave without the dirty guard.
+      dirtyRef.current = false
+      navigateBack()
     } catch {
       setErrors({ word: 'Saving failed. Please try again.' })
     } finally {
@@ -102,7 +145,8 @@ export function WordEditor({ wordId }: { wordId: string | null }) {
     try {
       await deleteWord(profile.id, wordId)
       setConfirmDelete(false)
-      leave()
+      dirtyRef.current = false
+      navigateBack()
     } catch {
       setErrors({ word: 'Delete failed. Please try again.' })
     } finally {
@@ -110,9 +154,22 @@ export function WordEditor({ wordId }: { wordId: string | null }) {
     }
   }
 
+  if (notFound) {
+    return (
+      <StackPage title="Edit word" onBackPress={navigateBack}>
+        <View style={{ gap: 12, paddingVertical: 24 }}>
+          <AppText size="sm" muted>
+            This word no longer exists.
+          </AppText>
+          <Button title="Back" variant="primary" onPress={navigateBack} />
+        </View>
+      </StackPage>
+    )
+  }
+
   if (loading || !draft) {
     return (
-      <StackPage title={isNew ? 'Add word' : 'Edit word'}>
+      <StackPage title={isNew ? 'Add word' : 'Edit word'} onBackPress={navigateBack}>
         <View style={{ alignItems: 'center', paddingVertical: 40 }}>
           <ActivityIndicator color={theme.colors.accent} />
         </View>
@@ -125,6 +182,7 @@ export function WordEditor({ wordId }: { wordId: string | null }) {
   return (
     <StackPage
       title={isNew ? 'Add word' : draft.lemma || 'Edit word'}
+      onBackPress={leave}
       actions={
         !isNew ? (
           <IconButton
@@ -290,6 +348,33 @@ export function WordEditor({ wordId }: { wordId: string | null }) {
               variant="danger"
               loading={busy}
               onPress={() => void remove()}
+              style={{ flex: 1 }}
+            />
+          </View>
+        }
+      />
+
+      <Dialog
+        visible={confirmLeave}
+        onClose={() => setConfirmLeave(false)}
+        title="Discard unsaved changes?"
+        description="This word has edits that have not been saved yet."
+        footer={
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            <Button
+              title="Keep editing"
+              variant="outline"
+              onPress={() => setConfirmLeave(false)}
+              style={{ flex: 1 }}
+            />
+            <Button
+              title="Discard"
+              variant="danger"
+              onPress={() => {
+                setConfirmLeave(false)
+                dirtyRef.current = false
+                navigateBack()
+              }}
               style={{ flex: 1 }}
             />
           </View>

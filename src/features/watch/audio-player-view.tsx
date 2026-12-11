@@ -1,20 +1,25 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { Button } from '@/components/ui/button'
 import { Image, Pressable, StyleSheet, View } from 'react-native'
 import {
   setAudioModeAsync,
   useAudioPlayer,
   useAudioPlayerStatus,
 } from 'expo-audio'
+import { useFocusEffect, usePathname } from 'expo-router'
 import {
   ArrowLeft,
   FastForward,
   MusicNote,
   Pause,
+  PictureInPicture,
   Play,
   Rewind,
 } from 'phosphor-react-native'
 import type { VideoDownload } from '@/lib/downloads'
 import { updateVideoDownloadPosition } from '@/lib/downloads'
+import type { MiniPlayerSession } from '@/state/miniplayer'
+import { NAV_ITEMS } from '@/features/navigation/nav-items'
 import { useApp } from '@/state/app-provider'
 import { rgba } from '@/theme/tokens'
 import { Page } from '@/components/ui/layout'
@@ -34,9 +39,12 @@ const RATES = [0.75, 1, 1.25, 1.5, 2]
 export function AudioPlayerView({
   download,
   onBack,
+  onMinimize,
 }: {
   download: VideoDownload
   onBack: () => void
+  /** Hands this audio to the movable miniplayer cast. */
+  onMinimize?: (session: Omit<MiniPlayerSession, 'positionRef' | 'durationRef'>) => void
 }) {
   const { theme, profile, settings } = useApp()
   const player = useAudioPlayer(download.fileUri)
@@ -85,6 +93,11 @@ export function AudioPlayerView({
     return () => {
       flushRef.current(player.currentTime, player.duration)
       try {
+        player.pause()
+      } catch {
+        /* already stopped */
+      }
+      try {
         player.clearLockScreenControls()
       } catch {
         /* already cleared */
@@ -128,6 +141,48 @@ export function AudioPlayerView({
     return () => clearInterval(timer)
   }, [status.playing, player])
 
+  /** Hands the audio to the movable miniplayer cast at the current spot. */
+  const minimizeNow = useCallback(() => {
+    if (!onMinimize) return
+    flushRef.current(player.currentTime, player.duration)
+    onMinimize({
+      kind: 'audio',
+      videoId: download.videoId,
+      title: download.title,
+      fileUri: download.fileUri,
+      download,
+      startSeconds: player.currentTime,
+      playing: status.playing,
+      nonce: Date.now(),
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- player/status read at tap time
+  }, [onMinimize, download])
+  const minimizeRef = useRef(minimizeNow)
+  useEffect(() => {
+    minimizeRef.current = minimizeNow
+  }, [minimizeNow])
+
+  // Leaving the Watch tab mid-playback casts the audio like a video cast, so
+  // it stays controllable instead of playing invisibly behind other tabs.
+  // A pushed stack screen (Settings) only pauses — same rule as the player.
+  const pathname = usePathname()
+  const [focused, setFocused] = useState(true)
+  useFocusEffect(
+    useCallback(() => {
+      setFocused(true)
+      return () => setFocused(false)
+    }, []),
+  )
+  const wasPlayingBeforeBlurRef = useRef(false)
+  useEffect(() => {
+    if (focused) wasPlayingBeforeBlurRef.current = status.playing
+  }, [focused, status.playing])
+  useEffect(() => {
+    if (focused || !wasPlayingBeforeBlurRef.current) return
+    const tabPath = NAV_ITEMS.some((item) => pathname === `/${item.id}`)
+    if (tabPath) minimizeRef.current()
+  }, [focused, pathname])
+
   function togglePlay(): void {
     if (status.playing) {
       player.pause()
@@ -155,6 +210,7 @@ export function AudioPlayerView({
 
   return (
     <Page background>
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Back to downloads"
@@ -174,6 +230,16 @@ export function AudioPlayerView({
           Back
         </AppText>
       </Pressable>
+      {onMinimize ? (
+        <Button
+          title="Miniplayer"
+          small
+          variant="outline"
+          icon={<PictureInPicture size={15} weight="bold" />}
+          onPress={minimizeNow}
+        />
+      ) : null}
+      </View>
 
       <View style={{ gap: 16, marginTop: 8 }}>
         {download.thumbnailUrl ? (
@@ -396,6 +462,9 @@ export function AudioPlayerView({
             </View>
           </View>
         ) : null}
+
+        {/* The top Back scrolls away above a long transcript; repeat it here. */}
+        <Button title="Back to downloads" variant="outline" full onPress={onBack} />
       </View>
     </Page>
   )

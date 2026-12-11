@@ -165,6 +165,7 @@ object FocusLockStore {
       .putLong(KEY_HEARTBEAT, now)
       .commit()
     scheduleExpiry(context, endsAt)
+    scheduleWatchdog(context)
     return Snapshot(
       true,
       now,
@@ -187,6 +188,7 @@ object FocusLockStore {
   fun stop(context: Context) {
     prefs(context).edit().clear().commit()
     cancelExpiry(context)
+    cancelWatchdog(context)
   }
 
   fun isActive(context: Context): Boolean = snapshot(context).active
@@ -197,8 +199,52 @@ object FocusLockStore {
   @Synchronized
   fun restore(context: Context) {
     val snapshot = snapshot(context)
-    if (snapshot.active) scheduleExpiry(context, snapshot.endsAt)
+    if (snapshot.active) {
+      scheduleExpiry(context, snapshot.endsAt)
+      scheduleWatchdog(context)
+    }
   }
+
+  /**
+   * Process-external watchdog: a repeating alarm that survives the app
+   * process being killed (unlike the in-process guard service). Each firing
+   * checks the accessibility heartbeat, restarts the guard, alerts the
+   * reader when blocking has silently died, and chains the next firing.
+   */
+  private const val WATCHDOG_INTERVAL_MS = 5 * 60_000L
+
+  fun scheduleWatchdog(context: Context) {
+    try {
+      val alarm = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+      val pending = watchdogIntent(context)
+      alarm.cancel(pending)
+      val at = System.currentTimeMillis() + WATCHDOG_INTERVAL_MS
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+        alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending)
+      } else {
+        alarm.set(AlarmManager.RTC_WAKEUP, at, pending)
+      }
+    } catch (_: Throwable) {
+      // A failed watchdog arm must never break the lock start/restore path.
+    }
+  }
+
+  fun cancelWatchdog(context: Context) {
+    try {
+      val alarm = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+      alarm.cancel(watchdogIntent(context))
+    } catch (_: Throwable) {
+      // Best effort.
+    }
+  }
+
+  private fun watchdogIntent(context: Context): PendingIntent =
+    PendingIntent.getBroadcast(
+      context.applicationContext,
+      72,
+      Intent(context.applicationContext, FocusWatchdogReceiver::class.java),
+      PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
 
   /**
    * The app itself, system dialogs, the keyboard, emergency calling and the

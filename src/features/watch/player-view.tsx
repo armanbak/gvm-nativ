@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react'
-import { router, useFocusEffect } from 'expo-router'
+import { router, useFocusEffect, usePathname } from 'expo-router'
 import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated'
 import {
   ActivityIndicator,
@@ -63,6 +63,7 @@ import {
 } from '@wortschatz/shared'
 import { useApp } from '@/state/app-provider'
 import { useImmersiveChrome } from '@/state/immersive'
+import { NAV_ITEMS } from '@/features/navigation/nav-items'
 import type { MiniPlayerSession } from '@/state/miniplayer'
 import { AppText } from '@/components/ui/text'
 import { Button, IconButton } from '@/components/ui/button'
@@ -157,6 +158,8 @@ export interface PlayerTarget {
   resumeSeconds?: number
   /** Set when the row tapped in Downloads is played from disk. */
   download?: VideoDownload | null
+  /** A picked file cast back from the miniplayer (no downloads row). */
+  uploadSource?: { name: string; uri: string; cues: CaptionCue[]; videoKey: string } | null
 }
 
 type Source =
@@ -276,6 +279,15 @@ export function WatchPlayerView({
   const { theme, profile, settings, updateSettings } = useApp()
   const { setImmersive } = useImmersiveChrome()
   const [source, setSource] = useState<Source>(() => {
+    if (target?.uploadSource) {
+      return {
+        kind: 'upload',
+        name: target.uploadSource.name,
+        uri: target.uploadSource.uri,
+        cues: target.uploadSource.cues,
+        videoKey: target.uploadSource.videoKey,
+      }
+    }
     if (target?.download) {
       return {
         kind: 'offline',
@@ -617,23 +629,44 @@ export function WatchPlayerView({
         playing: sessionPlaying,
         nonce: Date.now(),
       })
+    } else if (source.kind === 'upload' && source.uri) {
+      onMinimize({
+        kind: 'file',
+        videoId: source.videoKey,
+        title: studyTitle,
+        fileUri: source.uri,
+        download: null,
+        cues: source.cues,
+        startSeconds: timeRef.current,
+        playing: sessionPlaying,
+        nonce: Date.now(),
+      })
     }
   }
   const minimizeRef = useRef(minimizeNow)
   minimizeRef.current = minimizeNow
   const canMinimize =
-    !!onMinimize && (source.kind === 'youtube' || source.kind === 'offline')
+    !!onMinimize &&
+    (source.kind === 'youtube' ||
+      source.kind === 'offline' ||
+      (source.kind === 'upload' && !!source.uri))
 
   // Leaving the Watch tab mid-playback casts the video into the miniplayer
   // instead of just pausing it, so it keeps playing over the other tabs.
   // Remembered while focused, because `paused` flips true the moment blur lands.
+  // Only a TAB switch casts: a pushed stack screen (Settings, word editor)
+  // merely blurs this screen too, and casting there would tear the reader out
+  // of the full player they are about to return to.
+  const pathname = usePathname()
   const wasPlayingBeforeBlurRef = useRef(false)
   useEffect(() => {
     if (focused) wasPlayingBeforeBlurRef.current = playing && !paused
   }, [focused, playing, paused])
   useEffect(() => {
-    if (!focused && wasPlayingBeforeBlurRef.current) minimizeRef.current(true)
-  }, [focused])
+    if (focused || !wasPlayingBeforeBlurRef.current) return
+    const tabPath = NAV_ITEMS.some((item) => pathname === `/${item.id}`)
+    if (tabPath) minimizeRef.current(true)
+  }, [focused, pathname])
 
   // Android back exits fullscreen before it leaves the player. Both handlers
   // are tied to the Watch tab's focus so another tab's back button is free.
@@ -3201,6 +3234,15 @@ export function WatchPlayerView({
             {queuePanel}
           </View>
         )}
+
+        {/* The top Back scrolls away with the stage; a reader who scrolled
+            down to the transcript/queue needs an exit down here too. */}
+        <Button
+          title="Back"
+          variant="outline"
+          icon={<ArrowLeft size={16} weight="bold" />}
+          onPress={onBack}
+        />
       </ScrollView>
 
 

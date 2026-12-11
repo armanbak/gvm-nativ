@@ -138,9 +138,19 @@ export async function downloadWithResume({
       }
     }, WATCHDOG_INTERVAL_MS)
 
+    // Captured before the finally block releases the task: savable() is only
+    // valid while paused, and the release must not come first.
+    let pausedState: DownloadPauseState | null = null
     try {
       const result = resumeState ? await task.resumeAsync() : await task.downloadAsync()
       if (result) return result
+      if (task.state === 'paused') {
+        try {
+          pausedState = task.savable()
+        } catch {
+          pausedState = null
+        }
+      }
     } catch (error) {
       if (signal.aborted) {
         // Paused/cancelled by the caller: hand back the newest resume state
@@ -182,10 +192,19 @@ export async function downloadWithResume({
     // The watchdog paused the transfer, so continue from the bytes on disk.
     resumes += 1
     if (resumes > MAX_RESUMES) {
-      emitPauseState(task)
+      if (pausedState) onPauseState?.(pausedState)
+      else emitPauseState(task)
       throw lastError ?? new Error('The download kept stalling. Try a lower quality.')
     }
-    resumeState = task.savable()
-    onPauseState?.(resumeState)
+    resumeState =
+      pausedState ??
+      (() => {
+        try {
+          return task.state === 'paused' ? task.savable() : null
+        } catch {
+          return null
+        }
+      })()
+    if (resumeState) onPauseState?.(resumeState)
   }
 }

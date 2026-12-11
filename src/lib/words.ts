@@ -1063,15 +1063,27 @@ export async function updateCategory(
   const db = await getDb()
   const current = await getCategory(userId, id)
   if (!current) return null
+  const now = nowIso()
   await db.runAsync(
     'UPDATE categories SET name = ?, color = ?, sort_order = ?, updated_at = ? WHERE id = ? AND user_id = ?',
     patch.name?.trim() ?? current.name,
     patch.color ?? current.color,
     patch.sortOrder ?? current.sortOrder,
-    nowIso(),
+    now,
     id,
     userId,
   )
+  // A video group mirrors its category 1:1, so a rename must reach it too
+  // (renameVideoGroup already renames the category the other way round).
+  if (patch.name?.trim()) {
+    await db.runAsync(
+      'UPDATE video_groups SET name = ?, updated_at = ? WHERE user_id = ? AND category_id = ? AND deleted_at IS NULL',
+      patch.name.trim().slice(0, 60),
+      now,
+      userId,
+      id,
+    )
+  }
   return getCategory(userId, id)
 }
 
@@ -1082,6 +1094,11 @@ export async function deleteCategory(userId: string, id: string): Promise<boolea
   const now = nowIso()
   const sections = await db.getAllAsync<{ id: string }>(
     'SELECT id FROM sections WHERE user_id = ? AND category_id = ? AND deleted_at IS NULL',
+    userId,
+    id,
+  )
+  const videoGroups = await db.getAllAsync<{ id: string }>(
+    'SELECT id FROM video_groups WHERE user_id = ? AND category_id = ? AND deleted_at IS NULL',
     userId,
     id,
   )
@@ -1110,7 +1127,37 @@ export async function deleteCategory(userId: string, id: string): Promise<boolea
         userId,
       )
     }
-    // Video groups belong to the category, so they go with it.
+    // Video groups belong to the category, so they go with it — together
+    // with their library videos and playlist assignments, mirroring
+    // deleteVideoGroup. Device-local downloads pointing at this category
+    // are unfiled instead of left with dangling ids.
+    for (const group of videoGroups) {
+      await db.runAsync(
+        'UPDATE library_videos SET deleted_at = ?, updated_at = ? WHERE user_id = ? AND group_id = ? AND deleted_at IS NULL',
+        now,
+        now,
+        userId,
+        group.id,
+      )
+      await db.runAsync(
+        'UPDATE saved_playlists SET group_id = NULL, updated_at = ? WHERE user_id = ? AND group_id = ? AND deleted_at IS NULL',
+        now,
+        userId,
+        group.id,
+      )
+      await db.runAsync(
+        'UPDATE video_downloads SET group_id = NULL, category_id = NULL, updated_at = ? WHERE user_id = ? AND group_id = ?',
+        now,
+        userId,
+        group.id,
+      )
+    }
+    await db.runAsync(
+      'UPDATE video_downloads SET group_id = NULL, category_id = NULL, updated_at = ? WHERE user_id = ? AND category_id = ?',
+      now,
+      userId,
+      id,
+    )
     await db.runAsync(
       'UPDATE video_groups SET deleted_at = ?, updated_at = ? WHERE user_id = ? AND category_id = ? AND deleted_at IS NULL',
       now,

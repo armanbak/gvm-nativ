@@ -1,5 +1,6 @@
-import { useState } from 'react'
-import { Pressable, View } from 'react-native'
+import { useCallback, useState } from 'react'
+import { BackHandler, Pressable, View } from 'react-native'
+import { useFocusEffect } from 'expo-router'
 import * as Clipboard from 'expo-clipboard'
 import { ArrowCounterClockwise, ArrowLeft, CheckCircle, ClipboardText } from 'phosphor-react-native'
 import type { AiReviewInvalid, AiReviewResponse } from '@wortschatz/shared'
@@ -33,6 +34,17 @@ export function ReviewResult({
 }) {
   const { theme } = useApp()
   const [copied, setCopied] = useState(false)
+
+  // Hardware back returns to the review form, matching the on-screen Back.
+  useFocusEffect(
+    useCallback(() => {
+      const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+        onReset()
+        return true
+      })
+      return () => subscription.remove()
+    }, [onReset]),
+  )
 
   const severityColor = (severity: string) =>
     severity === 'major' ? theme.colors.danger : severity === 'medium' ? theme.colors.warningStrong : theme.colors.textMuted

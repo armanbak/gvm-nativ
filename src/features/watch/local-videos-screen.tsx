@@ -18,6 +18,8 @@ import {
 import type { CaptionCue, Category } from '@wortschatz/shared'
 import type { VideoDownload } from '@/lib/downloads'
 import {
+  copyIntoDownloads,
+  deleteDownloadedFile,
   formatBytes,
   listVideoDownloads,
   updateVideoDownloadCues,
@@ -48,6 +50,7 @@ import {
 } from './helpers'
 import {
   cancelDownload,
+  jobPercent,
   pauseDownload,
   removeDownload,
   resumeDownload,
@@ -111,17 +114,6 @@ export function LocalVideosScreen() {
   const localJobs = profileId
     ? jobs.filter((job) => job.userId === profileId && job.kind === 'local')
     : []
-  const activeJobs = localJobs.filter(
-    (job) =>
-      job.phase === 'queued' ||
-      job.phase === 'preparing' ||
-      job.phase === 'captions' ||
-      job.phase === 'downloading' ||
-      job.phase === 'merging' ||
-      job.phase === 'saving',
-  )
-  const activeCount = activeJobs.length
-
   const reload = useCallback(async () => {
     if (!profileId) return
     try {
@@ -135,7 +127,7 @@ export function LocalVideosScreen() {
   }, [profileId])
 
   useEffect(() => {
-    if (!profileId || activeCount > 0) return
+    if (!profileId) return
     let cancelled = false
     void listVideoDownloads(profileId)
       .then((all) => {
@@ -150,7 +142,7 @@ export function LocalVideosScreen() {
     return () => {
       cancelled = true
     }
-  }, [profileId, revision, activeCount])
+  }, [profileId, revision])
 
   const reloadCategories = useCallback(async () => {
     if (!profileId) return
@@ -310,7 +302,17 @@ export function LocalVideosScreen() {
       setImportTitle(stripExtension(asset.name))
       setImportCategoryId('')
       setImportNewCategory('')
-      setPendingImport({ name: asset.name, uri: asset.uri, size: asset.size ?? null })
+      // Stage a durable copy in documents right away: the picker cache URI
+      // can be swept while an import sits paused in the queue, which would
+      // make a later resume impossible. The queued copy job reuses this file.
+      let stagedUri = asset.uri
+      try {
+        stagedUri = (await copyIntoDownloads(asset.uri, asset.name)).uri
+      } catch {
+        setSheetError('That video file could not be copied onto this phone.')
+        return
+      }
+      setPendingImport({ name: asset.name, uri: stagedUri, size: asset.size ?? null })
       void reloadCategories()
     } catch {
       setSheetError('That video file could not be opened.')
@@ -362,6 +364,8 @@ export function LocalVideosScreen() {
       cues,
       durationSeconds: null,
       sourceKey: uploadKeyFor(pendingImport.name, pendingImport.size, pendingImport.uri),
+    }).catch(() => {
+      setSheetError('This video could not be added to the copy queue.')
     })
     // A filed video gets its word section (named after the video, inside its
     // category) immediately — learned words then land there automatically.
@@ -395,7 +399,12 @@ export function LocalVideosScreen() {
 
   async function applySubtitles(cues: CaptionCue[]): Promise<void> {
     if (!profileId || !subsTarget) return
-    await updateVideoDownloadCues(profileId, subsTarget.videoId, cues)
+    try {
+      await updateVideoDownloadCues(profileId, subsTarget.videoId, cues)
+    } catch {
+      setSheetError('Those subtitles could not be saved with this video.')
+      return
+    }
     setSubsTarget(null)
     setSubsPasting(false)
     setPastedText('')
@@ -581,7 +590,9 @@ export function LocalVideosScreen() {
                     {failed
                       ? (job.error ?? 'Saving failed.')
                       : stopped
-                        ? 'Paused — resume it any time.'
+                        ? job.totalBytes > 0
+                          ? `Paused · ${formatBytes(job.totalBytes)} kept — resume it any time.`
+                          : 'Paused — resume it any time.'
                         : job.phase === 'queued'
                           ? 'In the download queue…'
                           : 'Keeping this file on the phone…'}
@@ -593,6 +604,18 @@ export function LocalVideosScreen() {
                   onPress={() => cancelDownload(job.userId, job.video.videoId)}
                 />
               </View>
+              {job.totalBytes > 0 ? (
+                <View style={{ height: 5, borderRadius: 999, overflow: 'hidden', backgroundColor: theme.colors.surface2 }}>
+                  <View
+                    style={{
+                      height: 5,
+                      borderRadius: 999,
+                      width: `${Math.max(2, Math.round(jobPercent(job) * 100))}%`,
+                      backgroundColor: failed ? theme.colors.warningStrong : theme.colors.accent,
+                    }}
+                  />
+                </View>
+              ) : null}
               {stopped ? (
                 <View style={styles.cardActions}>
                   <Button
@@ -772,6 +795,9 @@ export function LocalVideosScreen() {
       <Sheet
         visible={pendingImport !== null}
         onClose={() => {
+          // Dismissing before the import starts: drop the staged copy so a
+          // cancelled pick never leaves an orphan file behind.
+          if (pendingImport) deleteDownloadedFile(pendingImport.uri)
           setPendingImport(null)
           setImportPasting(false)
           setPastedText('')

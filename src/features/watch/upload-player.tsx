@@ -69,15 +69,29 @@ export function UploadPlayer({
   const [ready, setReady] = useState(player.status === 'readyToPlay')
   const [failure, setFailure] = useState<string | null>(null)
 
+  // Parents pass inline callbacks (new identity every render); keep the
+  // latest in refs so the native listeners subscribe once per player instead
+  // of being torn down and re-added on every parent re-render.
+  const callbacksRef = useRef({ onTime, onDurationChange, onPlayingChange, onEnded, onPlaybackError })
+  useEffect(() => {
+    callbacksRef.current = { onTime, onDurationChange, onPlayingChange, onEnded, onPlaybackError }
+  }, [onTime, onDurationChange, onPlayingChange, onEnded, onPlaybackError])
+  const startSecondsRef = useRef(startSeconds)
+  const autoPlayRef = useRef(autoPlay)
+  useEffect(() => {
+    startSecondsRef.current = startSeconds
+    autoPlayRef.current = autoPlay
+  }, [startSeconds, autoPlay])
+
   useEffect(() => {
     const timeSub = player.addListener('timeUpdate', (event) => {
-      onTime?.(event.currentTime)
-      if (player.duration > 0) onDurationChange?.(player.duration)
+      callbacksRef.current.onTime?.(event.currentTime)
+      if (player.duration > 0) callbacksRef.current.onDurationChange?.(player.duration)
     })
     const playingSub = player.addListener('playingChange', (event) => {
-      onPlayingChange?.(event.isPlaying)
+      callbacksRef.current.onPlayingChange?.(event.isPlaying)
     })
-    const endSub = player.addListener('playToEnd', () => onEnded?.())
+    const endSub = player.addListener('playToEnd', () => callbacksRef.current.onEnded?.())
     const statusSub = player.addListener('statusChange', (event) => {
       const message =
         event.status === 'error'
@@ -85,13 +99,13 @@ export function UploadPlayer({
           : null
       setReady(event.status === 'readyToPlay')
       setFailure(message)
-      onPlaybackError?.(message)
+      callbacksRef.current.onPlaybackError?.(message)
       // `currentTime` set before the native item exists is ignored, which used
       // to restart every offline copy at 0:00 instead of its saved position.
       if (event.status === 'readyToPlay' && !startApplied.current) {
         startApplied.current = true
-        if (startSeconds > 0) player.currentTime = startSeconds
-        if (autoPlay && !pausedRef.current) player.play()
+        if (startSecondsRef.current > 0) player.currentTime = startSecondsRef.current
+        if (autoPlayRef.current && !pausedRef.current) player.play()
       }
     })
     return () => {
@@ -100,16 +114,7 @@ export function UploadPlayer({
       endSub.remove()
       statusSub.remove()
     }
-  }, [
-    player,
-    onTime,
-    onPlayingChange,
-    onDurationChange,
-    onEnded,
-    onPlaybackError,
-    startSeconds,
-    autoPlay,
-  ])
+  }, [player])
 
   function retryPlayback(): void {
     setFailure(null)

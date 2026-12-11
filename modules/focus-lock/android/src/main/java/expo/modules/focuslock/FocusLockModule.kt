@@ -8,6 +8,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
 import android.provider.Settings
 import android.util.Base64
 import android.util.TypedValue
@@ -102,6 +103,23 @@ class FocusLockModule : Module() {
       canScheduleExactAlarms(context)
     }
 
+    /** True when aggressive battery savers are told to leave the lock alone. */
+    Function("isIgnoringBatteryOptimizations") {
+      val power = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+      power?.isIgnoringBatteryOptimizations(context.packageName) ?: true
+    }
+
+    Function("openBatteryOptimizationSettings") {
+      val intent = try {
+        Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+          data = Uri.fromParts("package", context.packageName, null)
+        }
+      } catch (_: Exception) {
+        Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+      }
+      context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
     Function("openAccessibilitySettings") {
       context.startActivity(
         Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
@@ -136,11 +154,17 @@ class FocusLockModule : Module() {
 
     AsyncFunction("getStatusAsync") {
       if (!restoredAlarms) {
-        restoredAlarms = true
         // Re-arm after a force-stop or process restart; alarms are the only
         // thing that ends a lock or starts a schedule when the UI is gone.
-        FocusLockStore.restore(context)
-        FocusScheduleStore.restore(context)
+        // The flag is set only after success so a failed restore retries on
+        // the next poll instead of never again in this process.
+        try {
+          FocusLockStore.restore(context)
+          FocusScheduleStore.restore(context)
+          restoredAlarms = true
+        } catch (_: Throwable) {
+          // Retry on the next status poll.
+        }
       }
       val snapshot = FocusLockStore.snapshot(context)
       // Self-heal a watchdog that was torn down while a lock is still running.
