@@ -1,0 +1,443 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Image, Pressable, StyleSheet, View } from 'react-native'
+import {
+  setAudioModeAsync,
+  useAudioPlayer,
+  useAudioPlayerStatus,
+} from 'expo-audio'
+import {
+  ArrowLeft,
+  FastForward,
+  MusicNote,
+  Pause,
+  Play,
+  Rewind,
+} from 'phosphor-react-native'
+import type { VideoDownload } from '@/lib/downloads'
+import { updateVideoDownloadPosition } from '@/lib/downloads'
+import { useApp } from '@/state/app-provider'
+import { rgba } from '@/theme/tokens'
+import { Page } from '@/components/ui/layout'
+import { AppText } from '@/components/ui/text'
+import { Slider } from '@/components/ui/field'
+import { cueAtTime, formatSeconds } from './helpers'
+
+const RATES = [0.75, 1, 1.25, 1.5, 2]
+
+/**
+ * The special player for audio-only downloads: artwork, transport + seek,
+ * playback rate, the saved German subtitles as a tappable transcript, and
+ * lock-screen/background playback (the app can be minimized or locked and
+ * the audio keeps playing). Position is flushed back to the download row so
+ * reopening resumes where listening stopped.
+ */
+export function AudioPlayerView({
+  download,
+  onBack,
+}: {
+  download: VideoDownload
+  onBack: () => void
+}) {
+  const { theme, profile, settings } = useApp()
+  const player = useAudioPlayer(download.fileUri)
+  const status = useAudioPlayerStatus(player)
+  const [rateIndex, setRateIndex] = useState(() => {
+    let nearest = 1
+    RATES.forEach((rate, index) => {
+      if (Math.abs(rate - settings.playerSpeed) < Math.abs(RATES[nearest]! - settings.playerSpeed)) {
+        nearest = index
+      }
+    })
+    return nearest
+  })
+  const resumeApplied = useRef(false)
+  const flush = useCallback(
+    (time: number, duration: number) => {
+      if (!profile) return
+      void updateVideoDownloadPosition(
+        profile.id,
+        download.videoId,
+        time,
+        duration > 0 ? duration : download.durationSeconds,
+      ).catch(() => undefined)
+    },
+    [profile, download.videoId, download.durationSeconds],
+  )
+  const flushRef = useRef(flush)
+  useEffect(() => {
+    flushRef.current = flush
+  }, [flush])
+
+  const duration = status.duration > 0 ? status.duration : (download.durationSeconds ?? 0)
+  const currentTime = status.currentTime
+  const ended = duration > 0 && currentTime >= duration - 0.15 && !status.playing
+  const activeCue = cueAtTime(download.cues, currentTime)
+  const rate = RATES[rateIndex]!
+
+  // Background-capable audio session + lock-screen controls while mounted.
+  useEffect(() => {
+    void setAudioModeAsync({
+      playsInSilentMode: true,
+      shouldPlayInBackground: true,
+      interruptionMode: 'doNotMix',
+      allowsRecording: false,
+    }).catch(() => undefined)
+    return () => {
+      flushRef.current(player.currentTime, player.duration)
+      try {
+        player.clearLockScreenControls()
+      } catch {
+        /* already cleared */
+      }
+      void setAudioModeAsync({
+        playsInSilentMode: true,
+        shouldPlayInBackground: false,
+        allowsRecording: false,
+      }).catch(() => undefined)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per mount
+  }, [])
+
+  useEffect(() => {
+    if (!status.isLoaded) return
+    try {
+      player.setActiveForLockScreen(true, {
+        title: download.title,
+        artist: download.channelTitle || undefined,
+        artworkUrl: download.thumbnailUrl || undefined,
+      })
+    } catch {
+      /* lock screen controls are best-effort */
+    }
+    if (!resumeApplied.current) {
+      resumeApplied.current = true
+      player.setPlaybackRate(rate)
+      if (download.positionSeconds > 5) {
+        void player.seekTo(download.positionSeconds).catch(() => undefined)
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- on load only
+  }, [status.isLoaded])
+
+  // Flush the listening position periodically so a killed app resumes well.
+  useEffect(() => {
+    if (!status.playing) return
+    const timer = setInterval(() => {
+      flushRef.current(player.currentTime, player.duration)
+    }, 5_000)
+    return () => clearInterval(timer)
+  }, [status.playing, player])
+
+  function togglePlay(): void {
+    if (status.playing) {
+      player.pause()
+      flushRef.current(player.currentTime, player.duration)
+      return
+    }
+    if (ended) void player.seekTo(0).catch(() => undefined)
+    player.play()
+  }
+
+  function seekBy(delta: number): void {
+    const next = Math.min(Math.max(0, currentTime + delta), duration || currentTime + delta)
+    void player.seekTo(next).catch(() => undefined)
+  }
+
+  function cycleRate(): void {
+    const next = (rateIndex + 1) % RATES.length
+    setRateIndex(next)
+    player.setPlaybackRate(RATES[next]!)
+  }
+
+  const prevCue = activeCue > 0 ? download.cues[activeCue - 1] : null
+  const activeCueRow = activeCue >= 0 ? download.cues[activeCue] : null
+  const nextCue = activeCue >= 0 ? (download.cues[activeCue + 1] ?? null) : null
+
+  return (
+    <Page background>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Back to downloads"
+        onPress={onBack}
+        style={({ pressed }) => ({
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 6,
+          alignSelf: 'flex-start',
+          paddingVertical: 6,
+          paddingRight: 12,
+          opacity: pressed ? 0.7 : 1,
+        })}
+      >
+        <ArrowLeft size={18} weight="bold" color={theme.colors.text} />
+        <AppText size="sm" weight="700">
+          Back
+        </AppText>
+      </Pressable>
+
+      <View style={{ gap: 16, marginTop: 8 }}>
+        {download.thumbnailUrl ? (
+          <Image
+            source={{ uri: download.thumbnailUrl }}
+            style={[
+              styles.artwork,
+              { borderRadius: theme.radius.card, borderColor: theme.colors.border },
+            ]}
+            resizeMode="cover"
+          />
+        ) : (
+          <View
+            style={[
+              styles.artwork,
+              styles.artworkFallback,
+              {
+                borderRadius: theme.radius.card,
+                borderColor: theme.colors.border,
+                backgroundColor: theme.colors.surface2,
+              },
+            ]}
+          >
+            <MusicNote size={44} weight="fill" color={theme.colors.textMuted} />
+          </View>
+        )}
+
+        <View style={{ gap: 3 }}>
+          <AppText size="xl" weight="700" leading={1.3}>
+            {download.title}
+          </AppText>
+          <AppText size="sm" muted numberOfLines={1}>
+            {download.channelTitle || 'Audio download'}
+            {download.durationSeconds
+              ? ` · ${formatSeconds(download.durationSeconds)}`
+              : ''}
+          </AppText>
+        </View>
+
+        <View
+          style={[
+            styles.subtitleCard,
+            {
+              backgroundColor: theme.colors.surface,
+              borderColor: theme.colors.border,
+              borderRadius: theme.radius.card,
+            },
+          ]}
+        >
+          {prevCue ? (
+            <AppText size="sm" muted center numberOfLines={2}>
+              {prevCue.text}
+            </AppText>
+          ) : null}
+          <AppText
+            size="lg"
+            weight="700"
+            center
+            leading={1.4}
+            style={{ minHeight: activeCueRow ? undefined : 28 }}
+          >
+            {activeCueRow ? activeCueRow.text : '—'}
+          </AppText>
+          {nextCue ? (
+            <AppText size="sm" muted center numberOfLines={2}>
+              {nextCue.text}
+            </AppText>
+          ) : null}
+          {download.cues.length === 0 ? (
+            <AppText size="sm" muted center>
+              No subtitles were saved with this audio.
+            </AppText>
+          ) : null}
+        </View>
+
+        <View style={{ gap: 4 }}>
+          <Slider
+            label="Seek"
+            value={currentTime}
+            min={0}
+            max={duration}
+            step={0.1}
+            onChange={(value) => void player.seekTo(value).catch(() => undefined)}
+          />
+          <View style={styles.timeRow}>
+            <AppText size="xs" muted style={{ fontVariant: ['tabular-nums'] }}>
+              {formatSeconds(currentTime)}
+            </AppText>
+            <AppText size="xs" muted style={{ fontVariant: ['tabular-nums'] }}>
+              {formatSeconds(duration)}
+            </AppText>
+          </View>
+        </View>
+
+        <View style={styles.transport}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Back 15 seconds"
+            onPress={() => seekBy(-15)}
+            style={({ pressed }) => [styles.skipButton, { opacity: pressed ? 0.65 : 1 }]}
+          >
+            <Rewind size={22} weight="fill" color={theme.colors.text} />
+            <AppText size="xs" weight="700" muted>
+              15
+            </AppText>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={status.playing ? 'Pause' : ended ? 'Play again' : 'Play'}
+            onPress={togglePlay}
+            style={({ pressed }) => [
+              styles.playButton,
+              {
+                backgroundColor: theme.colors.accent,
+                opacity: pressed ? 0.85 : 1,
+                shadowColor: theme.colors.accent,
+              },
+            ]}
+          >
+            {status.playing ? (
+              <Pause size={28} weight="fill" color={theme.colors.onAccent} />
+            ) : (
+              <Play size={28} weight="fill" color={theme.colors.onAccent} />
+            )}
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Forward 15 seconds"
+            onPress={() => seekBy(15)}
+            style={({ pressed }) => [styles.skipButton, { opacity: pressed ? 0.65 : 1 }]}
+          >
+            <FastForward size={22} weight="fill" color={theme.colors.text} />
+            <AppText size="xs" weight="700" muted>
+              15
+            </AppText>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Playback speed ${rate}x`}
+            onPress={cycleRate}
+            style={({ pressed }) => [
+              styles.rateButton,
+              {
+                borderColor: theme.colors.border,
+                backgroundColor: theme.colors.surface,
+                opacity: pressed ? 0.7 : 1,
+              },
+            ]}
+          >
+            <AppText size="sm" weight="700" style={{ fontVariant: ['tabular-nums'] }}>
+              {rate}×
+            </AppText>
+          </Pressable>
+        </View>
+
+        {status.isBuffering ? (
+          <AppText size="xs" muted center>
+            Loading audio…
+          </AppText>
+        ) : null}
+
+        {download.cues.length > 0 ? (
+          <View style={{ gap: 8 }}>
+            <AppText size="xs" weight="700" muted style={{ letterSpacing: 0.9 }}>
+              TRANSCRIPT — TAP A LINE TO JUMP THERE
+            </AppText>
+            <View
+              style={[
+                styles.transcript,
+                {
+                  backgroundColor: theme.colors.surface,
+                  borderColor: theme.colors.border,
+                  borderRadius: theme.radius.card,
+                },
+              ]}
+            >
+              {download.cues.map((cue, index) => {
+                const active = index === activeCue
+                return (
+                  <Pressable
+                    key={`${cue.start}-${index}`}
+                    accessibilityRole="button"
+                    accessibilityLabel={cue.text}
+                    onPress={() => {
+                      void player.seekTo(cue.start + 0.01).catch(() => undefined)
+                      if (!status.playing) player.play()
+                    }}
+                    style={({ pressed }) => ({
+                      flexDirection: 'row',
+                      gap: 12,
+                      paddingVertical: 8,
+                      paddingHorizontal: 12,
+                      borderRadius: 10,
+                      backgroundColor: active
+                        ? rgba(theme.colors.accent, 0.14)
+                        : 'transparent',
+                      opacity: pressed ? 0.75 : 1,
+                    })}
+                  >
+                    <AppText
+                      size="xs"
+                      weight="700"
+                      muted
+                      style={{ fontVariant: ['tabular-nums'], paddingTop: 3, minWidth: 44 }}
+                    >
+                      {formatSeconds(cue.start)}
+                    </AppText>
+                    <AppText
+                      size="base"
+                      content
+                      weight={active ? '700' : '400'}
+                      color={active ? theme.colors.text : undefined}
+                      style={{ flex: 1 }}
+                    >
+                      {cue.text}
+                    </AppText>
+                  </Pressable>
+                )
+              })}
+            </View>
+          </View>
+        ) : null}
+      </View>
+    </Page>
+  )
+}
+
+const styles = StyleSheet.create({
+  artwork: { width: '100%', aspectRatio: 16 / 9, borderWidth: 1 },
+  artworkFallback: { alignItems: 'center', justifyContent: 'center' },
+  subtitleCard: {
+    borderWidth: 1,
+    paddingHorizontal: 18,
+    paddingVertical: 16,
+    gap: 6,
+    alignItems: 'center',
+  },
+  timeRow: { flexDirection: 'row', justifyContent: 'space-between' },
+  transport: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 18,
+  },
+  skipButton: { alignItems: 'center', gap: 1, width: 52, paddingVertical: 6 },
+  playButton: {
+    width: 68,
+    height: 68,
+    borderRadius: 999,
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowOpacity: 0.35,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 5,
+  },
+  rateButton: {
+    minWidth: 52,
+    height: 38,
+    borderRadius: 999,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 10,
+  },
+  transcript: { borderWidth: 1, padding: 8, gap: 2 },
+})

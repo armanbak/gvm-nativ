@@ -209,6 +209,7 @@ export function AiJsonPanel() {
             target={target}
             onImported={() => setText('')}
             onReset={reset}
+            onBack={() => setInput(null)}
           />
         </View>
       ) : null}

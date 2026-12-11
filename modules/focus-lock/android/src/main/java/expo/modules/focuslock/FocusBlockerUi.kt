@@ -189,12 +189,15 @@ class FocusBlockerUi(
       isHomePackage(packageName) -> "The home screen"
       else -> appLabel(packageName)
     }
+    val selective = FocusLockStore.snapshot(context).mode == FocusLockStore.MODE_BLOCKED
     title.text = when {
+      selective -> "This app is blocked"
       recents -> "Recents are paused"
       label == "The home screen" -> "Home is paused"
       else -> "This app is paused"
     }
     body.text = when {
+      selective -> if (label == null) "This app is blocked." else "$label is blocked."
       recents -> "Choose an allowed app below."
       label == null -> "This app is not allowed."
       label == "The home screen" -> "The home screen is not allowed."
@@ -217,10 +220,20 @@ class FocusBlockerUi(
    */
   private fun refreshAllowedApps(callback: ((String) -> Unit)? = openApp) {
     if (callback != null) openApp = callback
-    val allowed = FocusLockStore.snapshot(context).allowed
-      .filter { it != context.packageName }
-      .sortedBy { appLabel(it).lowercase(Locale.getDefault()) }
-    val signature = allowed.joinToString("|")
+    val snapshot = FocusLockStore.snapshot(context)
+    // In selective mode the stored set is the blocked list, never shortcuts.
+    val allowed = if (snapshot.mode == FocusLockStore.MODE_BLOCKED) {
+      emptyList()
+    } else {
+      snapshot.allowed
+        .filter { it != context.packageName }
+        .sortedBy { appLabel(it).lowercase(Locale.getDefault()) }
+    }
+    val signature = if (snapshot.mode == FocusLockStore.MODE_BLOCKED) {
+      "<blocked-mode>"
+    } else {
+      allowed.joinToString("|")
+    }
     if (signature == lastAllowed) return
     lastAllowed = signature
     allowedList.removeAllViews()
@@ -300,9 +313,10 @@ class FocusBlockerUi(
   private fun isHomePackage(packageName: String): Boolean {
     val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
     return try {
-      context.packageManager.queryIntentActivities(home, 0).any {
-        it.activityInfo?.packageName == packageName
-      }
+      // Only the default launcher counts as the home screen: Settings itself
+      // registers HOME-category activities on some images, and labelling it
+      // "The home screen" would hide which app was actually blocked.
+      context.packageManager.resolveActivity(home, 0)?.activityInfo?.packageName == packageName
     } catch (_: Exception) {
       false
     }

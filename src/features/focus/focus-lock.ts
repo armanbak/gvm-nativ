@@ -11,12 +11,15 @@ import {
   startFocusLock,
   stopFocusLock,
   type FocusLockApp,
+  type FocusLockMode,
   type FocusLockStatus,
   type FocusSchedule,
+  type StartFocusLockOptions,
 } from '../../../modules/focus-lock/src/FocusLockModule'
+import { kvGet, kvSet } from '@/lib/db'
 
 export { focusLockAvailable, listFocusApps }
-export type { FocusLockApp, FocusLockStatus, FocusSchedule }
+export type { FocusLockApp, FocusLockMode, FocusLockStatus, FocusSchedule, StartFocusLockOptions }
 
 /**
  * Shared focus-lock state. The Learn header chip and the Focus screen both
@@ -37,6 +40,9 @@ function inactiveStatus(): FocusLockStatus {
     endsAt: null,
     remainingMs: 0,
     allowedPackages: [],
+    mode: 'allowed',
+    allowQuickSettings: true,
+    allowNotifications: true,
   }
 }
 
@@ -112,9 +118,10 @@ export async function refreshFocusLock(): Promise<void> {
 
 export async function startFocusLockSession(
   durationMinutes: number,
-  allowedPackages: string[],
+  packages: string[],
+  options?: StartFocusLockOptions,
 ): Promise<FocusLockStatus> {
-  const status = await startFocusLock(durationMinutes, allowedPackages)
+  const status = await startFocusLock(durationMinutes, packages, options)
   publish({ status, loading: false, error: null })
   return status
 }
@@ -221,6 +228,94 @@ export function useFocusSchedules(): FocusSchedulesState {
   }, [])
 
   return { schedules, loading, error, reload, save }
+}
+
+/**
+ * A saved lock mode: a named combination of duration, lock style, shade
+ * toggles and picked apps. Tapping one on the Focus screen starts that lock
+ * immediately. Persisted in the app database (device-local, like schedules'
+ * device windows are not — these are plain user presets).
+ */
+export interface FocusLockPreset {
+  id: string
+  name: string
+  durationMinutes: number
+  /** Allowed packages in "allowed" mode; blocked packages in "blocked" mode. */
+  packages: string[]
+  mode: FocusLockMode
+  allowQuickSettings: boolean
+  allowNotifications: boolean
+  createdAt: number
+}
+
+const PRESETS_KEY = 'focus_lock_presets_v1'
+
+export function newFocusLockPresetId(): string {
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+}
+
+function parseFocusLockPresets(raw: string | null): FocusLockPreset[] {
+  if (!raw) return []
+  try {
+    const parsed = JSON.parse(raw) as unknown
+    if (!Array.isArray(parsed)) return []
+    return parsed.filter((entry): entry is FocusLockPreset => {
+      if (typeof entry !== 'object' || entry === null) return false
+      const preset = entry as Partial<FocusLockPreset>
+      return (
+        typeof preset.id === 'string' &&
+        typeof preset.name === 'string' &&
+        typeof preset.durationMinutes === 'number' &&
+        Array.isArray(preset.packages)
+      )
+    })
+  } catch {
+    return []
+  }
+}
+
+export interface FocusLockPresetsState {
+  presets: FocusLockPreset[]
+  loading: boolean
+  error: string | null
+  reload: () => Promise<void>
+  save: (presets: FocusLockPreset[]) => Promise<FocusLockPreset[]>
+}
+
+/** Saved lock-mode presets, shared by the Focus screen list and its editor. */
+export function useFocusPresets(): FocusLockPresetsState {
+  const [presets, setPresets] = useState<FocusLockPreset[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+
+  const reload = useCallback(async () => {
+    try {
+      setPresets(parseFocusLockPresets(await kvGet(PRESETS_KEY)))
+      setError(null)
+    } catch (reason) {
+      setError(
+        reason instanceof Error
+          ? reason.message
+          : 'The saved lock modes could not be read.',
+      )
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    const timer = setTimeout(() => void reload(), 0)
+    return () => clearTimeout(timer)
+  }, [reload])
+
+  const save = useCallback(async (next: FocusLockPreset[]) => {
+    await kvSet(PRESETS_KEY, JSON.stringify(next))
+    setPresets(next)
+    setError(null)
+    return next
+  }, [])
+
+  return { presets, loading, error, reload, save }
 }
 
 export function formatFocusRemaining(ms: number): string {

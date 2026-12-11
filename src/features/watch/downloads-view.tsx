@@ -3,6 +3,8 @@ import { ActivityIndicator, Image, Pressable, StyleSheet, View } from 'react-nat
 import {
   CloudArrowDown,
   DownloadSimple,
+  MusicNote,
+  Pause,
   Play,
   Trash,
   VideoCamera,
@@ -21,25 +23,34 @@ import { SectionHeader, WatchEmpty } from './watch-ui'
 import {
   cancelDownload,
   jobPercent,
+  pauseDownload,
   removeDownload,
+  resumeDownload,
   retryDownload,
   useDownloadJobs,
   useDownloadRevision,
   type DownloadJob,
 } from './download-manager'
 
-function phaseLabel(job: DownloadJob): string {
+function phaseLabel(job: DownloadJob, queuePosition?: number): string {
+  if (job.phase === 'queued')
+    return queuePosition && queuePosition > 0
+      ? `Queued · ${queuePosition} ahead`
+      : 'Waiting in the download queue…'
+
   if (job.phase === 'preparing')
     return job.qualityLabel
       ? `Resolving the ${job.qualityLabel} stream…`
       : 'Resolving the best available stream…'
 
   if (job.phase === 'captions') return 'Loading German captions…'
-  if (job.phase === 'downloading') {
+  if (job.phase === 'downloading' || job.phase === 'paused') {
     const written = formatBytes(job.bytesWritten)
-    return job.totalBytes > 0
-      ? `${written} of ${formatBytes(job.totalBytes)}`
-      : `${written} downloaded`
+    const size =
+      job.totalBytes > 0
+        ? `${written} of ${formatBytes(job.totalBytes)}`
+        : `${written} downloaded`
+    return job.phase === 'paused' ? `Paused · ${size} kept on this phone` : size
   }
   if (job.phase === 'merging') return 'Merging picture and sound on this phone…'
   if (job.phase === 'saving') return 'Finishing the offline copy…'
@@ -51,10 +62,13 @@ function phaseLabel(job: DownloadJob): string {
 export function WatchDownloadsView({
   profileId,
   onPlay,
+  onPlayAudio,
   onOpenPlayer,
 }: {
   profileId: string | null
   onPlay: (download: VideoDownload) => void
+  /** Audio-only downloads open the dedicated audio player instead. */
+  onPlayAudio?: (download: VideoDownload) => void
   onOpenPlayer: () => void
 }) {
   const { theme } = useApp()
@@ -70,16 +84,19 @@ export function WatchDownloadsView({
   const ownJobs = profileId ? jobs.filter((job) => job.userId === profileId) : []
   const transferJobs = ownJobs.filter(
     (job) =>
+      job.phase === 'queued' ||
       job.phase === 'preparing' ||
       job.phase === 'captions' ||
       job.phase === 'downloading' ||
       job.phase === 'merging' ||
       job.phase === 'saving',
   )
-  // Failed jobs stay visible until dismissed, but they no longer touch SQLite,
-  // so the saved list can still load underneath them.
-  const failedJobs = ownJobs.filter((job) => job.phase === 'error')
-  const visibleJobs = [...transferJobs, ...failedJobs]
+  // Paused/failed jobs stay in the queue with their partial files on disk,
+  // ready to resume; they no longer touch the saved-videos list underneath.
+  const stoppedJobs = ownJobs.filter((job) => job.phase === 'paused' || job.phase === 'error')
+  const visibleJobs = [...transferJobs, ...stoppedJobs].sort(
+    (a, b) => a.queuedAt - b.queuedAt,
+  )
   const transferCount = transferJobs.length
   const queryKey = profileId ? `${profileId}:${revision}` : null
   // Rows are only trusted once the query for this profile and revision lands.
@@ -158,9 +175,21 @@ export function WatchDownloadsView({
         </View>
       </View>
 
-      {visibleJobs.map((job) => {
+      {visibleJobs.length > 0 ? <SectionHeader title="Download queue" /> : null}
+
+      {visibleJobs.map((job, index) => {
         const percent = Math.round(jobPercent(job) * 100)
-        const failed = job.phase === 'error'
+        const stopped = job.phase === 'paused' || job.phase === 'error'
+        const running =
+          job.phase === 'preparing' ||
+          job.phase === 'captions' ||
+          job.phase === 'downloading' ||
+          job.phase === 'merging' ||
+          job.phase === 'saving'
+        const queuedAhead = visibleJobs
+          .slice(0, index)
+          .filter((entry) => entry.phase === 'queued' || entry.phase === 'preparing' || entry.phase === 'captions' || entry.phase === 'downloading' || entry.phase === 'merging' || entry.phase === 'saving').length
+        const showBar = job.phase !== 'queued' && job.totalBytes > 0
         return (
           <View
             key={job.key}
@@ -168,7 +197,8 @@ export function WatchDownloadsView({
               styles.jobCard,
               {
                 backgroundColor: theme.colors.surface,
-                borderColor: failed ? theme.colors.warningStrong : theme.colors.border,
+                borderColor:
+                  stopped && job.error ? theme.colors.warningStrong : theme.colors.border,
                 borderRadius: theme.radius.card,
               },
             ]}
@@ -178,18 +208,21 @@ export function WatchDownloadsView({
                 style={[
                   styles.jobIcon,
                   {
-                    backgroundColor: failed
-                      ? theme.colors.warningSoft
-                      : theme.colors.accentSoft,
+                    backgroundColor:
+                      stopped && job.error
+                        ? theme.colors.warningSoft
+                        : theme.colors.accentSoft,
                   },
                 ]}
               >
-                {failed ? (
+                {stopped && job.error ? (
                   <WarningCircle
                     size={20}
                     weight="fill"
                     color={theme.colors.warningStrong}
                   />
+                ) : stopped ? (
+                  <Pause size={20} weight="fill" color={theme.colors.accentStrong} />
                 ) : (
                   <CloudArrowDown
                     size={20}
@@ -202,38 +235,37 @@ export function WatchDownloadsView({
                 <AppText size="sm" weight="600" numberOfLines={2}>
                   {job.video.title}
                 </AppText>
-                <AppText
-                  size="xs"
-                  muted
-                  numberOfLines={failed ? undefined : 2}
-                  selectable={failed}
-                  color={failed ? theme.colors.warningStrong : undefined}
-                >
-                  {phaseLabel(job)}
+                <AppText size="xs" muted numberOfLines={2}>
+                  {phaseLabel(job, queuedAhead)}
                 </AppText>
+                {stopped && job.error ? (
+                  <AppText size="xs" selectable color={theme.colors.warningStrong}>
+                    {job.error}
+                  </AppText>
+                ) : null}
               </View>
-              {failed ? null : (
-                <AppText size="sm" weight="700" color={theme.colors.accentStrong}>
+              {job.phase === 'queued' ? null : (
+                <AppText
+                  size="sm"
+                  weight="700"
+                  color={stopped && job.error ? theme.colors.warningStrong : theme.colors.accentStrong}
+                >
                   {percent > 0 ? `${percent}%` : '…'}
                 </AppText>
               )}
               <IconButton
-                accessibilityLabel={failed ? 'Dismiss failed download' : 'Cancel download'}
+                accessibilityLabel={
+                  stopped
+                    ? 'Discard this download and its partial file'
+                    : job.phase === 'queued'
+                      ? 'Remove from the download queue'
+                      : 'Cancel and discard download'
+                }
                 icon={<X size={15} color={theme.colors.textMuted} />}
                 onPress={() => cancelDownload(job.userId, job.video.videoId)}
               />
             </View>
-            {failed ? (
-              job.kind === 'youtube' ? (
-                <Button
-                  title="Try again"
-                  small
-                  variant="outline"
-                  full
-                  onPress={() => retryDownload(job.userId, job.video.videoId)}
-                />
-              ) : null
-            ) : (
+            {showBar ? (
               <View
                 style={[styles.progressTrack, { backgroundColor: theme.colors.surface2 }]}
               >
@@ -242,12 +274,40 @@ export function WatchDownloadsView({
                     styles.progressFill,
                     {
                       width: `${Math.max(2, percent)}%`,
-                      backgroundColor: theme.colors.accent,
+                      backgroundColor:
+                        stopped && job.error ? theme.colors.warningStrong : theme.colors.accent,
                     },
                   ]}
                 />
               </View>
-            )}
+            ) : null}
+            {running ? (
+              <View style={styles.jobActions}>
+                <Button
+                  title="Pause"
+                  small
+                  variant="outline"
+                  icon={<Pause size={14} weight="fill" />}
+                  onPress={() => pauseDownload(job.userId, job.video.videoId)}
+                />
+              </View>
+            ) : stopped ? (
+              <View style={styles.jobActions}>
+                <Button
+                  title="Resume"
+                  small
+                  variant="primary"
+                  icon={<Play size={14} weight="fill" />}
+                  onPress={() => resumeDownload(job.userId, job.video.videoId)}
+                />
+                <Button
+                  title="Start over"
+                  small
+                  variant="outline"
+                  onPress={() => retryDownload(job.userId, job.video.videoId)}
+                />
+              </View>
+            ) : null}
           </View>
         )
       })}
@@ -290,7 +350,11 @@ export function WatchDownloadsView({
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={`Play ${download.title}`}
-              onPress={() => onPlay(download)}
+              onPress={() =>
+                download.kind === 'audio' && onPlayAudio
+                  ? onPlayAudio(download)
+                  : onPlay(download)
+              }
               style={styles.thumb}
             >
               {download.thumbnailUrl ? (
@@ -303,7 +367,11 @@ export function WatchDownloadsView({
                     { backgroundColor: theme.colors.surface2 },
                   ]}
                 >
-                  <VideoCamera size={22} weight="fill" color={theme.colors.textMuted} />
+                  {download.kind === 'audio' ? (
+                    <MusicNote size={22} weight="fill" color={theme.colors.textMuted} />
+                  ) : (
+                    <VideoCamera size={22} weight="fill" color={theme.colors.textMuted} />
+                  )}
                 </View>
               )}
               <View style={styles.thumbPlay}>
@@ -321,7 +389,11 @@ export function WatchDownloadsView({
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={`Play ${download.title}`}
-                onPress={() => onPlay(download)}
+                onPress={() =>
+                  download.kind === 'audio' && onPlayAudio
+                    ? onPlayAudio(download)
+                    : onPlay(download)
+                }
               >
                 <AppText size="sm" weight="700" numberOfLines={2}>
                   {download.title}
@@ -354,14 +426,30 @@ export function WatchDownloadsView({
           </View>
           <View style={styles.cardActions}>
             <Button
-              title={download.positionSeconds > 5 ? 'Resume' : 'Play offline'}
+              title={
+                download.kind === 'audio'
+                  ? download.positionSeconds > 5
+                    ? 'Resume audio'
+                    : 'Play audio'
+                  : download.positionSeconds > 5
+                    ? 'Resume'
+                    : 'Play offline'
+              }
               small
               variant="primary"
               icon={<Play size={14} weight="fill" />}
-              onPress={() => onPlay(download)}
+              onPress={() =>
+                download.kind === 'audio' && onPlayAudio
+                  ? onPlayAudio(download)
+                  : onPlay(download)
+              }
             />
             <AppText size="xs" muted style={{ flex: 1 }} numberOfLines={1}>
-              {download.kind === 'youtube' ? 'YouTube download' : 'Your own file'}
+              {download.kind === 'youtube'
+                ? 'YouTube download'
+                : download.kind === 'audio'
+                  ? 'Audio download'
+                  : 'Your own file'}
             </AppText>
           </View>
         </View>
@@ -430,6 +518,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   jobCard: { borderWidth: 1, padding: 12, gap: 9 },
+  jobActions: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
   jobHead: { flexDirection: 'row', alignItems: 'flex-start', gap: 9 },
   jobIcon: {
     width: 36,

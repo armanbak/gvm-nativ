@@ -1,3 +1,4 @@
+import { memo, useEffect, useMemo, useRef } from 'react'
 import { Text, type StyleProp, type TextStyle } from 'react-native'
 import { useApp } from '@/state/app-provider'
 import { AppText, type TextSize } from '@/components/ui/text'
@@ -6,21 +7,14 @@ import { rgba } from '@/theme/tokens'
 import { tokenize } from './helpers'
 import type { BubbleAnchor } from './subtitle-bubble'
 
-/** Caption text with every word individually tappable. */
-export function SubtitleText({
-  text,
-  queued,
-  size = 'md',
-  fontSize,
-  lineHeight,
-  color,
-  center = false,
-  weight = '500',
-  tone = 'surface',
-  content = false,
-  style,
-  onTap,
-}: {
+function sameQueued(a: Set<string> | undefined, b: Set<string> | undefined): boolean {
+  if (a === b) return true
+  if (!a || !b || a.size !== b.size) return false
+  for (const word of a) if (!b.has(word)) return false
+  return true
+}
+
+interface SubtitleTextProps {
   text: string
   queued?: Set<string>
   size?: TextSize
@@ -37,8 +31,53 @@ export function SubtitleText({
   content?: boolean
   style?: StyleProp<TextStyle>
   onTap: (word: string, point?: BubbleAnchor) => void
-}) {
+}
+
+/**
+ * Caption text with every word individually tappable. Memoized: the player
+ * re-renders on every playback tick, and tokenizing hundreds of transcript
+ * cues each tick made the active line lag the audio on slower devices. The
+ * comparator ignores `onTap`/`style` identity (callers pass fresh arrows);
+ * the latest tap handler is read through a ref instead.
+ */
+export const SubtitleText = memo(SubtitleTextInner, (prev, next) =>
+  prev.text === next.text &&
+  sameQueued(prev.queued, next.queued) &&
+  prev.size === next.size &&
+  prev.fontSize === next.fontSize &&
+  prev.lineHeight === next.lineHeight &&
+  prev.color === next.color &&
+  prev.center === next.center &&
+  prev.weight === next.weight &&
+  prev.tone === next.tone &&
+  prev.content === next.content,
+)
+
+function SubtitleTextInner({
+  text,
+  queued,
+  size = 'md',
+  fontSize,
+  lineHeight,
+  color,
+  center = false,
+  weight = '500',
+  tone = 'surface',
+  content = false,
+  style,
+  onTap,
+}: SubtitleTextProps) {
   const { theme, settings } = useApp()
+  const onTapRef = useRef(onTap)
+  useEffect(() => {
+    onTapRef.current = onTap
+  }, [onTap])
+  const tokens = useMemo(() => tokenize(text), [text])
+  // Android drops every sibling's dotted decoration when a background span is
+  // added to an already laid-out paragraph in place (queueing a word while
+  // paused/bubble open). Keying the paragraph by its queued set forces a
+  // fresh layout, which draws all decorations again.
+  const queuedSig = queued ? [...queued].sort().join('|') : ''
   const wordFamily = fontFamily(
     content ? settings.contentFontFamily : settings.fontFamily,
     500,
@@ -86,6 +125,7 @@ export function SubtitleText({
 
   return (
     <AppText
+      key={queuedSig || 'none'}
       size={size}
       weight={weight}
       color={color}
@@ -97,7 +137,7 @@ export function SubtitleText({
         style,
       ]}
     >
-      {tokenize(text).map((token) => {
+      {tokens.map((token) => {
         if (!token.word) return <Text key={token.key}>{token.trailing}</Text>
         const isQueued = queued?.has(token.word.toLocaleLowerCase('de')) ?? false
         return (
@@ -108,7 +148,7 @@ export function SubtitleText({
               // line card it sits in.
               event.stopPropagation()
               const { pageX, pageY } = event.nativeEvent
-              onTap(token.word, { x: pageX, y: pageY })
+              onTapRef.current(token.word, { x: pageX, y: pageY })
             }}
             suppressHighlighting
           >

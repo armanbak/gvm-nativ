@@ -647,6 +647,23 @@ export function pickDownloadOption(
 export const pickProgressiveOption = pickDownloadOption
 
 /**
+ * Best audio-only source: the adaptive option carrying the largest audio
+ * track. Its picture track is ignored — only the sound is downloaded.
+ */
+export function pickAudioOption(
+  options: DownloadStreamOption[],
+): DownloadStreamOption | null {
+  let best: DownloadStreamOption | null = null
+  for (const option of options) {
+    if (option.kind !== 'adaptive' || !option.audioUrl) continue
+    if (!best || (option.audioContentLength ?? 0) > (best.audioContentLength ?? 0)) {
+      best = option
+    }
+  }
+  return best
+}
+
+/**
  * Best single-file quality, used when YouTube refuses a merged quality.
  * Progressive files still download on clients that now 403 every adaptive
  * URL without a PO token.

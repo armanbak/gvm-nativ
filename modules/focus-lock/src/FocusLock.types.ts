@@ -1,3 +1,6 @@
+/** "allowed" blocks everything except the picked apps; "blocked" blocks only them. */
+export type FocusLockMode = 'allowed' | 'blocked'
+
 export interface FocusLockStatus {
   active: boolean
   /** Epoch milliseconds, or null while inactive. */
@@ -5,7 +8,19 @@ export interface FocusLockStatus {
   /** Epoch milliseconds, or null while inactive. */
   endsAt: number | null
   remainingMs: number
+  /** Allowed packages in "allowed" mode; blocked packages in "blocked" mode. */
   allowedPackages: string[]
+  mode: FocusLockMode
+  /** Full-block only: may the quick-settings panel be opened during the lock? */
+  allowQuickSettings: boolean
+  /** Full-block only: may the notification shade be opened during the lock? */
+  allowNotifications: boolean
+}
+
+export interface StartFocusLockOptions {
+  mode?: FocusLockMode
+  allowQuickSettings?: boolean
+  allowNotifications?: boolean
 }
 
 export interface FocusLockApp {
@@ -36,5 +51,8 @@ export function inactiveFocusLockStatus(): FocusLockStatus {
     endsAt: null,
     remainingMs: 0,
     allowedPackages: [],
+    mode: 'allowed',
+    allowQuickSettings: true,
+    allowNotifications: true,
   }
 }

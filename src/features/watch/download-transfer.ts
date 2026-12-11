@@ -21,6 +21,18 @@ export interface TransferOptions {
   headers?: Record<string, string>
   signal: AbortSignal
   onProgress?: (progress: TransferProgress) => void
+  /**
+   * A pause state from an earlier, interrupted attempt (persisted by the
+   * download queue). When set, the transfer continues from the bytes already
+   * in `destination` instead of starting at zero.
+   */
+  initialPauseState?: DownloadPauseState | null
+  /**
+   * Receives the newest pause state whenever the transfer pauses or is about
+   * to fail, so the caller can persist it and resume later — even after the
+   * app restarts. Best-effort on platforms whose state is offset-based.
+   */
+  onPauseState?: (state: DownloadPauseState | null) => void
 }
 
 /** No progress for this long means the connection is dead, not just slow. */
@@ -50,11 +62,53 @@ export async function downloadWithResume({
   headers,
   signal,
   onProgress,
+  initialPauseState,
+  onPauseState,
 }: TransferOptions): Promise<File> {
-  let resumeState: DownloadPauseState | null = null
+  let resumeState: DownloadPauseState | null = initialPauseState ?? null
+  // A resume state whose partial file vanished (OS cache sweep, manual
+  // cleanup) is useless — its offset would skip bytes that are not on disk.
+  if (resumeState) {
+    try {
+      if (!destination.exists || (destination.info().size ?? 0) === 0) resumeState = null
+    } catch {
+      resumeState = null
+    }
+  }
   let resumes = 0
   let restarts = 0
   let lastError: unknown = null
+  let lastBytes = 0
+
+  /**
+   * Hands the newest resumable state to the caller before this transfer
+   * gives up, so the partial file can be continued later. Prefers the
+   * task's own savable state; falls back to a synthesized offset state from
+   * the bytes on disk (valid where resume data is just an offset).
+   */
+  function emitPauseState(task: DownloadTask): void {
+    if (!onPauseState) return
+    try {
+      if (task.state === 'paused') {
+        onPauseState(task.savable())
+        return
+      }
+    } catch {
+      /* fall through to the synthesized state */
+    }
+    try {
+      const size = destination.exists ? (destination.info().size ?? lastBytes) : lastBytes
+      onPauseState({
+        url,
+        fileUri: destination.uri,
+        isDirectory: false,
+        headers,
+        resumeData: String(size),
+      })
+    } catch {
+      /* persisting the resume state is best-effort */
+    }
+  }
 
   for (;;) {
     if (signal.aborted) throw abortError()
@@ -62,6 +116,7 @@ export async function downloadWithResume({
     let lastActivity = Date.now()
     const handleProgress = (progress: TransferProgress) => {
       lastActivity = Date.now()
+      lastBytes = progress.bytesWritten
       onProgress?.(progress)
     }
 
@@ -87,19 +142,30 @@ export async function downloadWithResume({
       const result = resumeState ? await task.resumeAsync() : await task.downloadAsync()
       if (result) return result
     } catch (error) {
-      if (signal.aborted) throw abortError()
+      if (signal.aborted) {
+        // Paused/cancelled by the caller: hand back the newest resume state
+        // so the partial file can be continued later.
+        emitPauseState(task)
+        throw abortError()
+      }
       lastError = error
       const status = httpStatusOf(error)
       // A refused URL does not become valid by asking again. The one exception
       // is a paused transfer: only its open-ended Range request may have been
       // rejected, so a fresh attempt from zero can still succeed.
       if (status === 403 || status === 410) {
-        if (!resumeState || restarts >= MAX_RESTARTS) throw error
+        if (!resumeState || restarts >= MAX_RESTARTS) {
+          emitPauseState(task)
+          throw error
+        }
         restarts += 1
         resumeState = null
         continue
       }
-      if (restarts >= MAX_RESTARTS) throw error
+      if (restarts >= MAX_RESTARTS) {
+        emitPauseState(task)
+        throw error
+      }
       // A failed task cannot be resumed; the next attempt starts from zero.
       restarts += 1
       resumeState = null
@@ -116,8 +182,10 @@ export async function downloadWithResume({
     // The watchdog paused the transfer, so continue from the bytes on disk.
     resumes += 1
     if (resumes > MAX_RESUMES) {
+      emitPauseState(task)
       throw lastError ?? new Error('The download kept stalling. Try a lower quality.')
     }
     resumeState = task.savable()
+    onPauseState?.(resumeState)
   }
 }

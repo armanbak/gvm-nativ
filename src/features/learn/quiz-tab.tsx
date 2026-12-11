@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ActivityIndicator, Pressable, View } from 'react-native'
-import { ArrowRight, CheckCircle, List, Play, XCircle } from 'phosphor-react-native'
+import { ArrowLeft, ArrowRight, CheckCircle, List, Play, XCircle } from 'phosphor-react-native'
 import {
   buildArticleQuestions,
   buildVerbPrepQuestions,
@@ -323,7 +323,13 @@ export function QuizTab({
             {current + 1} of {questions.length} · {score} correct
           </AppText>
         </View>
-        <Button title="Change mode" variant="ghost" small onPress={() => setMode(null)} />
+        <Button
+          title="Back"
+          variant="ghost"
+          small
+          icon={<ArrowLeft size={15} color={theme.colors.textMuted} weight="bold" />}
+          onPress={() => setMode(null)}
+        />
       </View>
 
       <QuestionCard question={question} picked={picked} onPick={pick} />

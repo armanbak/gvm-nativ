@@ -5,8 +5,12 @@ import {
   AppWindow,
   CheckCircle,
   LockSimple,
+  PencilSimple,
+  Plus,
+  Trash,
   WarningCircle,
   X,
+  XCircle,
 } from 'phosphor-react-native'
 import {
   canScheduleExactFocusAlarms,
@@ -21,19 +25,24 @@ import { useApp } from '@/state/app-provider'
 import { rgba } from '@/theme/tokens'
 import { Page, PageHeader, Section } from '@/components/ui/layout'
 import { AppText } from '@/components/ui/text'
-import { Button, Chip } from '@/components/ui/button'
+import { Button, Chip, IconButton } from '@/components/ui/button'
+import { Input, Toggle } from '@/components/ui/field'
 import { Dialog } from '@/components/ui/overlay'
 import {
   focusLockAvailable,
   formatFocusClock,
   formatFocusDuration,
   formatFocusRemaining,
+  newFocusLockPresetId,
   refreshFocusLock,
   startFocusLockSession,
   stopFocusLockSession,
   useFocusAccessibility,
   useFocusLock,
+  useFocusPresets,
   useFocusSchedules,
+  type FocusLockMode,
+  type FocusLockPreset,
 } from './focus-lock'
 import { FocusAppPicker } from './focus-app-picker'
 import { DurationField } from './focus-time-fields'
@@ -55,10 +64,20 @@ export function FocusScreen() {
     reload: reloadSchedules,
     save: saveSchedules,
   } = useFocusSchedules()
+  const {
+    presets,
+    loading: presetsLoading,
+    error: presetsError,
+    reload: reloadPresets,
+    save: savePresets,
+  } = useFocusPresets()
   const [apps, setApps] = useState<FocusLockApp[]>([])
   const [appsLoading, setAppsLoading] = useState(true)
   const [appsError, setAppsError] = useState<string | null>(null)
   const [selected, setSelected] = useState<string[]>([])
+  const [mode, setMode] = useState<FocusLockMode>('allowed')
+  const [allowQuickSettings, setAllowQuickSettings] = useState(false)
+  const [allowNotifications, setAllowNotifications] = useState(false)
   const [duration, setDuration] = useState(25)
   const [pickerOpen, setPickerOpen] = useState(false)
   const [confirmOpen, setConfirmOpen] = useState(false)
@@ -72,6 +91,11 @@ export function FocusScreen() {
   const [exactAlarmsAllowed, setExactAlarmsAllowed] = useState(() =>
     canScheduleExactFocusAlarms(),
   )
+  const [createPresetOpen, setCreatePresetOpen] = useState(false)
+  const [newPresetName, setNewPresetName] = useState('')
+  const [editingPresetId, setEditingPresetId] = useState<string | null>(null)
+  const [startingPresetId, setStartingPresetId] = useState<string | null>(null)
+  const [presetActionError, setPresetActionError] = useState<string | null>(null)
 
   const loadApps = useCallback(async () => {
     if (!focusLockAvailable) return
@@ -101,7 +125,8 @@ export function FocusScreen() {
       setExactAlarmsAllowed(canScheduleExactFocusAlarms())
       void refreshFocusLock()
       void reloadSchedules()
-    }, [refreshAccessibility, reloadSchedules]),
+      void reloadPresets()
+    }, [refreshAccessibility, reloadSchedules, reloadPresets]),
   )
 
   const appByPackage = useMemo(
@@ -138,7 +163,11 @@ export function FocusScreen() {
     setStarting(true)
     setStartError(null)
     try {
-      await startFocusLockSession(duration, selected)
+      await startFocusLockSession(duration, selected, {
+        mode,
+        allowQuickSettings,
+        allowNotifications,
+      })
       setConfirmOpen(false)
     } catch (reason) {
       setStartError(
@@ -192,6 +221,104 @@ export function FocusScreen() {
         reason instanceof Error
           ? reason.message
           : 'The schedule could not be deleted.',
+      )
+    }
+  }
+
+  /** One tap starts the saved lock exactly as defined — no form to redo. */
+  async function startPreset(preset: FocusLockPreset): Promise<void> {
+    if (!enabled || startingPresetId) return
+    setStartingPresetId(preset.id)
+    setPresetActionError(null)
+    try {
+      await startFocusLockSession(preset.durationMinutes, preset.packages, {
+        mode: preset.mode,
+        allowQuickSettings: preset.allowQuickSettings,
+        allowNotifications: preset.allowNotifications,
+      })
+    } catch (reason) {
+      setPresetActionError(
+        reason instanceof Error
+          ? reason.message
+          : 'That lock mode could not be started.',
+      )
+    } finally {
+      setStartingPresetId(null)
+    }
+  }
+
+  async function createPreset(): Promise<void> {
+    const name = newPresetName.trim()
+    if (!name) return
+    setPresetActionError(null)
+    try {
+      await savePresets([
+        ...presets,
+        {
+          id: newFocusLockPresetId(),
+          name,
+          durationMinutes: duration,
+          packages: [...selected],
+          mode,
+          allowQuickSettings,
+          allowNotifications,
+          createdAt: Date.now(),
+        },
+      ])
+      setNewPresetName('')
+      setCreatePresetOpen(false)
+    } catch (reason) {
+      setPresetActionError(
+        reason instanceof Error ? reason.message : 'That lock mode could not be saved.',
+      )
+    }
+  }
+
+  /** Loads a preset into the form below so its settings can be adjusted. */
+  function editPreset(preset: FocusLockPreset): void {
+    setDuration(preset.durationMinutes)
+    setMode(preset.mode)
+    setSelected([...preset.packages])
+    setAllowQuickSettings(preset.allowQuickSettings)
+    setAllowNotifications(preset.allowNotifications)
+    setEditingPresetId(preset.id)
+    setPresetActionError(null)
+  }
+
+  async function savePresetEdit(): Promise<void> {
+    if (!editingPresetId) return
+    setPresetActionError(null)
+    try {
+      await savePresets(
+        presets.map((preset) =>
+          preset.id === editingPresetId
+            ? {
+                ...preset,
+                durationMinutes: duration,
+                packages: [...selected],
+                mode,
+                allowQuickSettings,
+                allowNotifications,
+              }
+            : preset,
+        ),
+      )
+      setEditingPresetId(null)
+    } catch (reason) {
+      setPresetActionError(
+        reason instanceof Error ? reason.message : 'That lock mode could not be saved.',
+      )
+    }
+  }
+
+  async function deletePreset(id: string): Promise<void> {
+    setPresetActionError(null)
+    try {
+      await savePresets(presets.filter((preset) => preset.id !== id))
+      if (editingPresetId === id) setEditingPresetId(null)
+    } catch (reason) {
+      setPresetActionError(
+        reason instanceof Error ? reason.message : 'That lock mode could not be deleted.',
       )
     }
   }
@@ -277,13 +404,180 @@ export function FocusScreen() {
             onOpenAppInfo={() => openSettings(openFocusAppSettings)}
           />
 
+          <Section title="Lock modes">
+            <View style={{ gap: 10 }}>
+              <AppText size="sm" muted>
+                Saved combinations of timer, lock style and apps. Tap Start on
+                one and the lock begins right away.
+              </AppText>
+
+              {presetsError || presetActionError ? (
+                <AppText size="sm" color={theme.colors.dangerStrong}>
+                  {presetActionError ?? presetsError}
+                </AppText>
+              ) : null}
+
+              {presetsLoading ? (
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                  <ActivityIndicator size="small" color={theme.colors.accent} />
+                  <AppText size="sm" muted>
+                    Reading lock modes…
+                  </AppText>
+                </View>
+              ) : presets.length === 0 ? (
+                <AppText size="sm" muted>
+                  No lock modes saved yet. Set the timer and apps below, then
+                  save them here.
+                </AppText>
+              ) : null}
+
+              {presets.map((preset) => {
+                const appsSummary =
+                  preset.mode === 'blocked'
+                    ? `${preset.packages.length} blocked`
+                    : preset.packages.length > 0
+                      ? `${preset.packages.length} allowed`
+                      : 'Wortschatz only'
+                return (
+                  <View
+                    key={preset.id}
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 10,
+                      borderWidth: 1,
+                      borderColor:
+                        editingPresetId === preset.id
+                          ? rgba(theme.colors.accent, 0.5)
+                          : theme.colors.border,
+                      backgroundColor:
+                        editingPresetId === preset.id
+                          ? rgba(theme.colors.accent, 0.08)
+                          : 'transparent',
+                      borderRadius: 12,
+                      paddingHorizontal: 11,
+                      paddingVertical: 9,
+                    }}
+                  >
+                    <LockSimple size={18} weight="fill" color={theme.colors.accent} />
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <AppText size="sm" weight="700" numberOfLines={1}>
+                        {preset.name}
+                      </AppText>
+                      <AppText size="xs" muted numberOfLines={1}>
+                        {formatFocusDuration(preset.durationMinutes)} ·{' '}
+                        {preset.mode === 'blocked' ? 'Only chosen apps' : 'Block everything'}{' '}
+                        · {appsSummary}
+                      </AppText>
+                    </View>
+                    <Button
+                      title="Start"
+                      small
+                      variant="primary"
+                      icon={<LockSimple size={14} weight="bold" />}
+                      loading={startingPresetId === preset.id}
+                      disabled={!enabled || startingPresetId !== null}
+                      onPress={() => void startPreset(preset)}
+                    />
+                    <IconButton
+                      size={36}
+                      accessibilityLabel={`Edit lock mode ${preset.name}`}
+                      icon={<PencilSimple size={16} color={theme.colors.textMuted} />}
+                      onPress={() => editPreset(preset)}
+                    />
+                    <IconButton
+                      size={36}
+                      accessibilityLabel={`Delete lock mode ${preset.name}`}
+                      icon={<Trash size={16} color={theme.colors.textMuted} />}
+                      onPress={() => void deletePreset(preset.id)}
+                    />
+                  </View>
+                )
+              })}
+
+              {editingPresetId ? (
+                <View
+                  style={{
+                    gap: 8,
+                    borderWidth: 1,
+                    borderColor: rgba(theme.colors.accent, 0.4),
+                    backgroundColor: rgba(theme.colors.accent, 0.08),
+                    borderRadius: 12,
+                    padding: 11,
+                  }}
+                >
+                  <AppText size="sm" style={{ flex: 1 }}>
+                    Editing “
+                    {presets.find((preset) => preset.id === editingPresetId)?.name ?? 'lock mode'}
+                    ” — adjust the settings below, then save.
+                  </AppText>
+                  <View style={{ flexDirection: 'row', gap: 8 }}>
+                    <Button
+                      title="Save changes"
+                      small
+                      variant="primary"
+                      style={{ flex: 1 }}
+                      onPress={() => void savePresetEdit()}
+                    />
+                    <Button
+                      title="Cancel"
+                      small
+                      variant="ghost"
+                      style={{ flex: 1 }}
+                      onPress={() => setEditingPresetId(null)}
+                    />
+                  </View>
+                </View>
+              ) : (
+                <Button
+                  title="Save current settings as a lock mode"
+                  small
+                  variant="outline"
+                  icon={<Plus size={15} weight="bold" />}
+                  onPress={() => {
+                    setPresetActionError(null)
+                    setCreatePresetOpen(true)
+                  }}
+                />
+              )}
+
+              {!enabled ? (
+                <AppText size="xs" muted>
+                  Turn on the accessibility service above to start a lock mode.
+                </AppText>
+              ) : null}
+            </View>
+          </Section>
+
+          <Section title="Lock style">
+            <View style={{ gap: 10 }}>
+              <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
+                <Chip
+                  label="Block everything"
+                  active={mode === 'allowed'}
+                  onPress={() => setMode('allowed')}
+                />
+                <Chip
+                  label="Only chosen apps"
+                  active={mode === 'blocked'}
+                  onPress={() => setMode('blocked')}
+                />
+              </View>
+              <AppText size="sm" muted>
+                {mode === 'allowed'
+                  ? 'Everything is blocked except Wortschatz and the apps you choose.'
+                  : 'Only the apps you choose are blocked. Everything else stays usable.'}
+              </AppText>
+            </View>
+          </Section>
+
           <Section title="Timer">
             <View style={{ gap: 12 }}>
               <DurationField minutes={duration} onChange={setDuration} />
             </View>
           </Section>
 
-          <Section title="Allowed apps">
+          <Section title={mode === 'allowed' ? 'Allowed apps' : 'Blocked apps'}>
             <View style={{ gap: 10 }}>
               <View
                 style={{
@@ -308,7 +602,28 @@ export function FocusScreen() {
                     Wortschatz
                   </AppText>
                 </View>
-                <Chip label="Built in" active />
+                <Chip label={mode === 'allowed' ? 'Built in' : 'Never blocked'} active />
+              </View>
+
+              <View
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 10,
+                  borderWidth: 1,
+                  borderColor: theme.colors.border,
+                  borderRadius: 12,
+                  paddingHorizontal: 11,
+                  paddingVertical: 9,
+                }}
+              >
+                <LockSimple size={18} weight="fill" color={theme.colors.textMuted} />
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <AppText size="sm" weight="600" muted>
+                    Settings, stores & launchers
+                  </AppText>
+                </View>
+                <Chip label="Always blocked" />
               </View>
 
               {selectedApps.length > 0 ? (
@@ -339,9 +654,13 @@ export function FocusScreen() {
 
               <Button
                 title={
-                  selectedApps.length > 0
-                    ? 'Edit allowed apps'
-                    : 'Choose allowed apps'
+                  mode === 'blocked'
+                    ? selectedApps.length > 0
+                      ? 'Edit blocked apps'
+                      : 'Choose apps to block'
+                    : selectedApps.length > 0
+                      ? 'Edit allowed apps'
+                      : 'Choose allowed apps'
                 }
                 small
                 variant="outline"
@@ -350,6 +669,31 @@ export function FocusScreen() {
               />
             </View>
           </Section>
+
+          {mode === 'allowed' ? (
+            <Section title="System access">
+              <View style={{ gap: 10 }}>
+                <Toggle
+                  label="Quick settings panel"
+                  checked={allowQuickSettings}
+                  onChange={setAllowQuickSettings}
+                />
+                <AppText size="xs" muted>
+                  Wi-Fi, Bluetooth, flashlight and the other Android toggles in the
+                  pull-down menu.
+                </AppText>
+                <Toggle
+                  label="Notification shade"
+                  checked={allowNotifications}
+                  onChange={setAllowNotifications}
+                />
+                <AppText size="xs" muted>
+                  When off, the Android shade collapses itself during a full lock.
+                  Emergency calling always stays available.
+                </AppText>
+              </View>
+            </Section>
+          ) : null}
 
           <FocusSchedulesSection
             schedules={schedules}
@@ -389,6 +733,7 @@ export function FocusScreen() {
 
     <FocusAppPicker
       visible={pickerOpen}
+      title={mode === 'blocked' ? 'Blocked apps' : 'Allowed apps'}
       apps={apps}
       selected={selected}
       loading={appsLoading}
@@ -408,11 +753,25 @@ export function FocusScreen() {
         if (!starting) setConfirmOpen(false)
       }}
       title="Start a strict focus lock?"
-      description={`For ${formatFocusDuration(duration)}, only Wortschatz${
-        selected.length > 0
-          ? ` and ${selected.length} selected app${selected.length === 1 ? '' : 's'}`
-          : ''
-      } will be reachable. It cannot be ended early.`}
+      description={
+        mode === 'blocked'
+          ? `For ${formatFocusDuration(duration)}, only the ${selected.length} chosen app${
+              selected.length === 1 ? '' : 's'
+            } will be blocked — plus Settings, app stores and launchers, always. Everything else stays usable. It cannot be ended early.`
+          : `For ${formatFocusDuration(duration)}, only Wortschatz${
+              selected.length > 0
+                ? ` and ${selected.length} selected app${selected.length === 1 ? '' : 's'}`
+                : ''
+            } will be reachable. It cannot be ended early.${
+              allowQuickSettings && allowNotifications
+                ? ''
+                : allowQuickSettings
+                  ? ' Notifications are blocked; quick settings stay reachable.'
+                  : allowNotifications
+                    ? ' Quick settings are blocked; notifications stay reachable.'
+                    : ' The Android quick-settings shade and notifications are also blocked.'
+            }`
+      }
       footer={
         <View style={{ flexDirection: 'row', gap: 8 }}>
           <Button
@@ -453,8 +812,9 @@ export function FocusScreen() {
             style={{ marginTop: 1 }}
           />
           <AppText size="xs" style={{ flex: 1 }}>
-            Home, Recents and unselected apps are blocked. Emergency calls stay
-            available.
+            {mode === 'blocked'
+              ? 'Chosen apps are blocked, and Settings cannot be opened to switch the lock off. Emergency calls stay available.'
+              : 'Home, Recents and unselected apps are blocked. Emergency calls stay available.'}
           </AppText>
         </View>
         {startError ? (
@@ -462,6 +822,44 @@ export function FocusScreen() {
             {startError}
           </AppText>
         ) : null}
+      </View>
+    </Dialog>,
+
+    <Dialog
+      visible={createPresetOpen}
+      onClose={() => setCreatePresetOpen(false)}
+      title="New lock mode"
+      description={`Saves the settings currently shown: ${formatFocusDuration(duration)}, ${
+        mode === 'blocked' ? 'only chosen apps blocked' : 'block everything else'
+      }, ${selected.length} picked app${selected.length === 1 ? '' : 's'}. Tap the mode later to start it instantly.`}
+      footer={
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          <Button
+            title="Cancel"
+            variant="ghost"
+            full
+            style={{ flex: 1 }}
+            onPress={() => setCreatePresetOpen(false)}
+          />
+          <Button
+            title="Save mode"
+            variant="primary"
+            full
+            style={{ flex: 1 }}
+            disabled={!newPresetName.trim()}
+            onPress={() => void createPreset()}
+          />
+        </View>
+      }
+    >
+      <View style={{ marginTop: 14 }}>
+        <Input
+          label="Mode name"
+          value={newPresetName}
+          onChangeText={setNewPresetName}
+          placeholder="e.g. Deep work, Evening wind-down"
+          maxLength={40}
+        />
       </View>
     </Dialog>,
   )
@@ -617,6 +1015,11 @@ function ActiveLock({
               ? ` · started at ${formatFocusClock(status.startedAt)}`
               : ''}
           </AppText>
+          <AppText size="xs" muted center>
+            {status.mode === 'blocked'
+              ? 'Only the chosen apps are blocked'
+              : `Quick settings ${status.allowQuickSettings ? 'allowed' : 'blocked'} · Notifications ${status.allowNotifications ? 'allowed' : 'blocked'}`}
+          </AppText>
           <View
             style={{
               alignSelf: 'stretch',
@@ -665,19 +1068,29 @@ function ActiveLock({
         </Section>
       ) : null}
 
-      <Section title="Allowed apps">
+      <Section title={status.mode === 'blocked' ? 'Blocked apps' : 'Allowed apps'}>
         <View style={{ gap: 8 }}>
           <AllowedRow
             label="Wortschatz"
             icon={null}
             accent
+            blocked={status.mode === 'blocked' ? false : undefined}
+            neverBlocked={status.mode === 'blocked'}
           />
+          {status.mode === 'blocked' ? (
+            <AllowedRow
+              label="Settings, stores & launchers"
+              icon={null}
+              blocked
+            />
+          ) : null}
           {allowed.map((app) => (
             <AllowedRow
               key={app.packageName}
               label={app.label}
               detail={app.packageName}
               icon={app.icon}
+              blocked={status.mode === 'blocked'}
             />
           ))}
         </View>
@@ -710,11 +1123,17 @@ function AllowedRow({
   detail,
   icon,
   accent = false,
+  blocked = false,
+  neverBlocked = false,
 }: {
   label: string
   detail?: string
   icon: string | null
   accent?: boolean
+  /** Trailing marker shows a blocked app instead of an allowed one. */
+  blocked?: boolean
+  /** Wortschatz row in selective mode: always allowed, never blocked. */
+  neverBlocked?: boolean
 }) {
   const { theme } = useApp()
   return (
@@ -762,11 +1181,15 @@ function AllowedRow({
           </AppText>
         ) : null}
       </View>
-      <CheckCircle
-        size={18}
-        weight="fill"
-        color={theme.colors.successStrong}
-      />
+      {blocked ? (
+        <XCircle size={18} weight="fill" color={theme.colors.dangerStrong} />
+      ) : (
+        <CheckCircle
+          size={18}
+          weight="fill"
+          color={neverBlocked ? theme.colors.accentStrong : theme.colors.successStrong}
+        />
+      )}
     </View>
   )
 }

@@ -279,6 +279,36 @@ export async function deleteVideoGroup(userId: string, id: string): Promise<bool
   return true
 }
 
+/**
+ * Finds the video group backed by a word category, creating the group row
+ * (without a second category) when the category has none yet. This is how a
+ * plain word category becomes a Watch/Locals category: one category, one group.
+ */
+export async function ensureVideoGroupForCategory(
+  userId: string,
+  categoryId: string,
+): Promise<VideoGroup | null> {
+  const category = await getCategory(userId, categoryId)
+  if (!category) return null
+  const library = await listLibrary(userId)
+  const existing = library.find((group) => group.categoryId === categoryId)
+  if (existing) return existing
+  const db = await getDb()
+  const id = newId()
+  const now = nowIso()
+  await db.runAsync(
+    'INSERT INTO video_groups (id, user_id, name, category_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+    id,
+    userId,
+    category.name.trim().slice(0, 60),
+    categoryId,
+    now,
+    now,
+  )
+  await markDirty('video_groups', id, userId)
+  return getVideoGroup(userId, id)
+}
+
 export async function createLibraryVideo(
   userId: string,
   input: {
@@ -751,6 +781,11 @@ export interface VideoDestination {
  * Resolves where words learned from a video file: the video's group when
  * known, otherwise an auto-created "My Videos" group — then a section named
  * after the video inside that group's category.
+ *
+ * A category alone is enough: its group is found or created on the spot
+ * (see ensureVideoGroupForCategory), and a group alone is enough too, its
+ * category is read back. Dangling ids (a deleted category/group) degrade
+ * to the My Videos fallback instead of filing into a tombstone.
  */
 export async function resolveVideoSection(
   userId: string,
@@ -760,6 +795,27 @@ export async function resolveVideoSection(
     const { createSection, listSections } = await import('./words')
     let groupId = shelf.groupId
     let categoryId = shelf.categoryId
+    if (!categoryId && groupId) {
+      const group = await getVideoGroup(userId, groupId)
+      if (group) categoryId = group.categoryId
+      else groupId = null
+    }
+    if (categoryId) {
+      const category = await getCategory(userId, categoryId)
+      if (!category) {
+        categoryId = null
+        groupId = null
+      } else if (!groupId) {
+        const group = await ensureVideoGroupForCategory(userId, categoryId)
+        if (group) groupId = group.id
+      } else {
+        const group = await getVideoGroup(userId, groupId)
+        if (!group || group.categoryId !== categoryId) {
+          const ensured = await ensureVideoGroupForCategory(userId, categoryId)
+          if (ensured) groupId = ensured.id
+        }
+      }
+    }
     if (!groupId || !categoryId) {
       const library = await listLibrary(userId)
       const mine = library.find((group) => group.name.toLowerCase() === 'my videos')

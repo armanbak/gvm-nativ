@@ -9,5 +9,6 @@ class FocusLockExpiryReceiver : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent?) {
     FocusLockStore.stop(context)
     FocusLockService.onLockEnded()
+    FocusGuardService.stop(context)
   }
 }

@@ -86,6 +86,7 @@ export function WordListPanel() {
   )
   const [error, setError] = useState<string | null>(null)
   const [runId, setRunId] = useState(0)
+  const [reviewHidden, setReviewHidden] = useState(false)
 
   const typedWords = useMemo(() => parseWordList(text), [text])
   const words = typedWords
@@ -221,6 +222,7 @@ export function WordListPanel() {
     if (!append) {
       setEntries(null)
       setFailed([])
+      setReviewHidden(false)
       setRunId((id) => id + 1)
     }
     const result = await runInBatches(queue, opts?.batchSize ?? batchSizeSetting)
@@ -438,7 +440,16 @@ export function WordListPanel() {
         </Card>
       ) : null}
 
-      {entries && entries.length > 0 ? (
+      {entries && entries.length > 0 && reviewHidden ? (
+        <Button
+          title={`Review ${entries.length} fetched ${entries.length === 1 ? 'word' : 'words'}`}
+          variant="outline"
+          full
+          onPress={() => setReviewHidden(false)}
+        />
+      ) : null}
+
+      {entries && entries.length > 0 && !reviewHidden ? (
         <ImportReview
           key={runId}
           input={{ entries, placements: {} }}
@@ -448,6 +459,7 @@ export function WordListPanel() {
             setPhotoWords([])
           }}
           onReset={reset}
+          onBack={() => setReviewHidden(true)}
         />
       ) : null}
     </View>

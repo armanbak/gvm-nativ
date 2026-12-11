@@ -22,6 +22,16 @@ object FocusLockStore {
   private const val KEY_STARTED_AT = "started_at"
   private const val KEY_ENDS_AT = "ends_at"
   private const val KEY_ALLOWED = "allowed"
+  private const val KEY_MODE = "mode"
+  private const val KEY_ALLOW_QUICK_SETTINGS = "allow_quick_settings"
+  private const val KEY_ALLOW_NOTIFICATIONS = "allow_notifications"
+  private const val KEY_HEARTBEAT = "heartbeat_at"
+
+  /** Full block: everything is blocked except the picked (allowed) apps. */
+  const val MODE_ALLOWED = "allowed"
+
+  /** Selective block: only the picked (blocked) apps are blocked. */
+  const val MODE_BLOCKED = "blocked"
 
   /** System UI that must keep working during a lock. */
   private val ALWAYS_ALLOWED = setOf(
@@ -92,7 +102,13 @@ object FocusLockStore {
     val active: Boolean,
     val startedAt: Long,
     val endsAt: Long,
+    /** Allowed packages in [MODE_ALLOWED]; blocked packages in [MODE_BLOCKED]. */
     val allowed: Set<String>,
+    val mode: String = MODE_ALLOWED,
+    /** Full-block only: may the Android quick-settings panel be opened? */
+    val allowQuickSettings: Boolean = true,
+    /** Full-block only: may the notification shade be opened? */
+    val allowNotifications: Boolean = true,
   )
 
   private fun prefs(context: Context) =
@@ -109,31 +125,63 @@ object FocusLockStore {
       stop(context)
       return Snapshot(false, 0L, 0L, emptySet())
     }
+    val mode = prefs.getString(KEY_MODE, MODE_ALLOWED)
+      ?.takeIf { it == MODE_ALLOWED || it == MODE_BLOCKED } ?: MODE_ALLOWED
     return Snapshot(
       active = true,
       startedAt = prefs.getLong(KEY_STARTED_AT, 0L),
       endsAt = endsAt,
       allowed = prefs.getStringSet(KEY_ALLOWED, emptySet<String>())?.toSet() ?: emptySet(),
+      mode = mode,
+      allowQuickSettings = prefs.getBoolean(KEY_ALLOW_QUICK_SETTINGS, true),
+      allowNotifications = prefs.getBoolean(KEY_ALLOW_NOTIFICATIONS, true),
     )
   }
 
   @Synchronized
-  fun start(context: Context, durationMinutes: Int, allowedPackages: Collection<String>): Snapshot {
+  fun start(
+    context: Context,
+    durationMinutes: Int,
+    mode: String,
+    packages: Collection<String>,
+    allowQuickSettings: Boolean,
+    allowNotifications: Boolean,
+  ): Snapshot {
     require(durationMinutes in 1..1440) { "A focus lock must last between 1 minute and 24 hours." }
     if (snapshot(context).active) {
       throw IllegalStateException("A focus lock is already running. It cannot be changed.")
     }
+    val safeMode = if (mode == MODE_BLOCKED) MODE_BLOCKED else MODE_ALLOWED
     val now = System.currentTimeMillis()
     val endsAt = now + durationMinutes * 60_000L
     prefs(context).edit()
       .putBoolean(KEY_ACTIVE, true)
       .putLong(KEY_STARTED_AT, now)
       .putLong(KEY_ENDS_AT, endsAt)
-      .putStringSet(KEY_ALLOWED, allowedPackages.toSet())
+      .putStringSet(KEY_ALLOWED, packages.toSet())
+      .putString(KEY_MODE, safeMode)
+      .putBoolean(KEY_ALLOW_QUICK_SETTINGS, allowQuickSettings)
+      .putBoolean(KEY_ALLOW_NOTIFICATIONS, allowNotifications)
+      .putLong(KEY_HEARTBEAT, now)
       .commit()
     scheduleExpiry(context, endsAt)
-    return Snapshot(true, now, endsAt, allowedPackages.toSet())
+    return Snapshot(
+      true,
+      now,
+      endsAt,
+      packages.toSet(),
+      safeMode,
+      allowQuickSettings,
+      allowNotifications,
+    )
   }
+
+  /** Liveness stamp written by the accessibility watchdog for the guard service. */
+  fun touchHeartbeat(context: Context) {
+    prefs(context).edit().putLong(KEY_HEARTBEAT, System.currentTimeMillis()).apply()
+  }
+
+  fun heartbeat(context: Context): Long = prefs(context).getLong(KEY_HEARTBEAT, 0L)
 
   @Synchronized
   fun stop(context: Context) {
@@ -183,6 +231,27 @@ object FocusLockStore {
 
   /** Surfaces that may legitimately sit above the blocker. */
   fun isSystemUiPackage(packageName: String): Boolean = packageName in ALWAYS_ALLOWED
+
+  private var cachedAlwaysBlocked: Set<String>? = null
+  private var cachedAlwaysBlockedAt = 0L
+
+  /**
+   * Settings, installers, app stores and launchers: blocked in every mode so
+   * the lock cannot be switched off from inside it. Always-allowed surfaces
+   * (permission dialogs, dialer, keyboard, system UI) are subtracted again.
+   */
+  fun isAlwaysBlocked(context: Context, packageName: String): Boolean =
+    packageName in alwaysBlockedPackages(context)
+
+  fun alwaysBlockedPackages(context: Context): Set<String> {
+    val now = SystemClock.elapsedRealtime()
+    val cached = cachedAlwaysBlocked
+    if (cached != null && now - cachedAlwaysBlockedAt < 30_000L) return cached
+    val blocked = FocusLockPackages.excluded(context) - alwaysAllowedPackages(context)
+    cachedAlwaysBlocked = blocked
+    cachedAlwaysBlockedAt = now
+    return blocked
+  }
 
   private fun systemPackages(context: Context): Set<String> {
     val now = SystemClock.elapsedRealtime()

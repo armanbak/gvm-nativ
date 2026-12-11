@@ -144,6 +144,22 @@ export function WatchChannelView({
   if (loading && !channel) {
     return (
       <View style={{ marginTop: 16, gap: 20 }}>
+        <Pressable
+          accessibilityRole="button"
+          onPress={onBack}
+          style={({ pressed }) => ({
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 6,
+            alignSelf: 'flex-start',
+            opacity: pressed ? 0.7 : 1,
+          })}
+        >
+          <ArrowLeft size={16} weight="bold" color={theme.colors.textMuted} />
+          <AppText size="sm" weight="600" muted>
+            Back
+          </AppText>
+        </Pressable>
         <Pulse
           style={{
             height: wide ? 224 : 160,

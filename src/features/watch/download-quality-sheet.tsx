@@ -4,6 +4,7 @@ import type { CaptionCue, YoutubeVideoSummary } from '@wortschatz/shared'
 import {
   CheckCircle,
   DownloadSimple,
+  MusicNote,
   WarningCircle,
 } from 'phosphor-react-native'
 import { useApp } from '@/state/app-provider'
@@ -11,8 +12,9 @@ import { AppText } from '@/components/ui/text'
 import { Button, Chip } from '@/components/ui/button'
 import { Sheet } from '@/components/ui/overlay'
 import { formatBytes } from '@/lib/downloads'
-import { startYouTubeDownload } from './download-manager'
+import { startAudioDownload, startYouTubeDownload } from './download-manager'
 import {
+  pickAudioOption,
   pickDownloadOption,
   resolveVideoStreams,
   type DownloadStreamOption,
@@ -45,6 +47,7 @@ export function DownloadQualitySheet({
     resolution: StreamResolution
   } | null>(null)
   const [selectedItag, setSelectedItag] = useState<number | null>(null)
+  const [mode, setMode] = useState<'video' | 'audio'>('video')
   const [failure, setFailure] = useState<{
     videoId: string
     message: string
@@ -64,6 +67,7 @@ export function DownloadQualitySheet({
         if (cancelled) return
         setPayload({ videoId, resolution: next })
         setSelectedItag(pickDownloadOption(next.options, preferred)?.itag ?? null)
+        setMode('video')
         setFailure(null)
       })
       .catch((reason: unknown) => {
@@ -88,6 +92,7 @@ export function DownloadQualitySheet({
   const loading = resolution === null && error === null
   const selected =
     resolution?.options.find((option) => option.itag === selectedItag) ?? null
+  const audioOption = resolution ? pickAudioOption(resolution.options) : null
 
   function retry(): void {
     // Drop the failed data so the sheet shows its spinner again.
@@ -98,9 +103,21 @@ export function DownloadQualitySheet({
   }
 
   function startDownload(): void {
-    if (!profile || !video || !resolution || !selected) return
-    void writeDownloadQuality(selected.qualityLabel).catch(() => undefined)
+    if (!profile || !video || !resolution) return
     // The queue owns the transfer from here; the sheet can close immediately.
+    if (mode === 'audio') {
+      void startAudioDownload(
+        profile.id,
+        video,
+        cues && cues.length > 0 ? cues : undefined,
+        audioOption ? { resolution, option: audioOption } : null,
+      )
+      onStarted?.('Audio')
+      onClose()
+      return
+    }
+    if (!selected) return
+    void writeDownloadQuality(selected.qualityLabel).catch(() => undefined)
     void startYouTubeDownload(
       profile.id,
       video,
@@ -121,14 +138,16 @@ export function DownloadQualitySheet({
         !error && resolution ? (
           <Button
             title={
-              selected
-                ? `Download ${selected.qualityLabel}${selected.contentLength ? ` · ${formatBytes(selected.contentLength)}` : ''}`
-                : 'Download'
+              mode === 'audio'
+                ? `Download audio${audioOption?.audioContentLength ? ` · ${formatBytes(audioOption.audioContentLength)}` : ''}`
+                : selected
+                  ? `Download ${selected.qualityLabel}${selected.contentLength ? ` · ${formatBytes(selected.contentLength)}` : ''}`
+                  : 'Download'
             }
             variant="primary"
             full
             icon={<DownloadSimple size={17} weight="bold" />}
-            disabled={!selected}
+            disabled={mode === 'audio' ? !audioOption : !selected}
             onPress={startDownload}
           />
         ) : undefined
@@ -180,12 +199,66 @@ export function DownloadQualitySheet({
               <QualityRow
                 key={`${option.kind}-${option.itag}-${option.height ?? 0}`}
                 option={option}
-                selected={option.itag === selectedItag}
+                selected={mode === 'video' && option.itag === selectedItag}
                 best={resolution.options.length > 1 && index === 0}
                 smallest={resolution.options.length > 1 && index === resolution.options.length - 1}
-                onPress={() => setSelectedItag(option.itag)}
+                onPress={() => {
+                  setMode('video')
+                  setSelectedItag(option.itag)
+                }}
               />
             ))}
+            {audioOption ? (
+              <Pressable
+                accessibilityRole="radio"
+                accessibilityState={{ selected: mode === 'audio' }}
+                accessibilityLabel="Audio only"
+                onPress={() => setMode('audio')}
+                style={({ pressed }) => ({
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 11,
+                  borderWidth: 1,
+                  borderColor: mode === 'audio' ? theme.colors.accent : theme.colors.border,
+                  backgroundColor: mode === 'audio' ? theme.colors.accentSoft : theme.colors.surface,
+                  borderRadius: theme.radius.control,
+                  paddingVertical: 12,
+                  paddingHorizontal: 13,
+                  opacity: pressed ? 0.72 : 1,
+                })}
+              >
+                {mode === 'audio' ? (
+                  <CheckCircle size={21} weight="fill" color={theme.colors.accent} />
+                ) : (
+                  <View
+                    style={{
+                      width: 21,
+                      height: 21,
+                      borderRadius: 11,
+                      borderWidth: 2,
+                      borderColor: theme.colors.borderStrong,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    <MusicNote size={11} weight="fill" color={theme.colors.textMuted} />
+                  </View>
+                )}
+                <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
+                    <AppText size="base" weight="700">
+                      Audio only
+                    </AppText>
+                    <Chip label="Audio" active={mode === 'audio'} />
+                  </View>
+                  <AppText size="xs" muted>
+                    {audioOption.audioContentLength
+                      ? `${formatBytes(audioOption.audioContentLength)} · sound only, with subtitles`
+                      : 'Sound only, with subtitles'}
+                  </AppText>
+                </View>
+              </Pressable>
+            ) : null}
           </>
         ) : null}
       </View>

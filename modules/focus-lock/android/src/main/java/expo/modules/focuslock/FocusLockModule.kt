@@ -46,6 +46,16 @@ class FocusLockStatusRecord : Record {
 
   @Field
   var allowedPackages: List<String> = emptyList()
+
+  /** "allowed" (full block) or "blocked" (selective). */
+  @Field
+  var mode: String = "allowed"
+
+  @Field
+  var allowQuickSettings: Boolean = true
+
+  @Field
+  var allowNotifications: Boolean = true
 }
 
 class FocusScheduleRecord : Record {
@@ -134,11 +144,20 @@ class FocusLockModule : Module() {
       }
       val snapshot = FocusLockStore.snapshot(context)
       // Self-heal a watchdog that was torn down while a lock is still running.
-      if (snapshot.active) FocusLockService.ensureRunning()
+      if (snapshot.active) {
+        FocusLockService.ensureRunning()
+        FocusGuardService.start(context)
+      }
       snapshot.toRecord()
     }
 
-    AsyncFunction("startLockAsync") { durationMinutes: Int, allowedPackages: List<String> ->
+    AsyncFunction("startLockAsync") {
+      durationMinutes: Int,
+      packages: List<String>,
+      mode: String?,
+      allowQuickSettings: Boolean?,
+      allowNotifications: Boolean?,
+      ->
       if (!FocusLockAccessibility.isEnabled(context)) {
         throw IllegalStateException(
           "Turn on the Wortschatz accessibility service before starting a focus lock.",
@@ -152,9 +171,22 @@ class FocusLockModule : Module() {
       awaitServiceConnection(500L)
       // Defence in depth: the picker already hides these, but the native start
       // call must never be able to whitelist Settings, a store or an installer.
-      val safePackages = FocusLockPackages.sanitize(context, allowedPackages)
-      val snapshot = FocusLockStore.start(context, durationMinutes, safePackages)
+      val safePackages = FocusLockPackages.sanitize(context, packages)
+      val safeMode = if (mode == FocusLockStore.MODE_BLOCKED) {
+        FocusLockStore.MODE_BLOCKED
+      } else {
+        FocusLockStore.MODE_ALLOWED
+      }
+      val snapshot = FocusLockStore.start(
+        context,
+        durationMinutes,
+        safeMode,
+        safePackages,
+        allowQuickSettings ?: true,
+        allowNotifications ?: true,
+      )
       FocusLockService.ensureRunning()
+      FocusGuardService.start(context)
       snapshot.toRecord()
     }
 
@@ -166,6 +198,7 @@ class FocusLockModule : Module() {
       }
       FocusLockStore.stop(context)
       FocusLockService.onLockEnded()
+      FocusGuardService.stop(context)
       FocusLockStore.snapshot(context).toRecord()
     }
 
@@ -198,6 +231,9 @@ class FocusLockModule : Module() {
         remainingMs =
           (this@toRecord.endsAt - System.currentTimeMillis()).coerceAtLeast(0L).toDouble()
         allowedPackages = this@toRecord.allowed.sorted()
+        mode = this@toRecord.mode
+        allowQuickSettings = this@toRecord.allowQuickSettings
+        allowNotifications = this@toRecord.allowNotifications
       }
     }
 

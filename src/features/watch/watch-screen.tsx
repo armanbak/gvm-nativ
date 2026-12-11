@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react'
-import { Pressable, ScrollView, useWindowDimensions, View } from 'react-native'
+import { BackHandler, Pressable, ScrollView, useWindowDimensions, View } from 'react-native'
+import { useFocusEffect } from 'expo-router'
 import {
+  ArrowLeft,
   ClockCounterClockwise,
   DownloadSimple,
   FolderSimple,
@@ -55,7 +57,11 @@ import { WatchPlaylistsView } from './playlists-view'
 import { WatchPlaylistView } from './playlist-view'
 import { LibraryFab, WatchLibraryView, type LibraryFabActions } from './library-view'
 import { WatchDownloadsView } from './downloads-view'
+import { AudioPlayerView } from './audio-player-view'
 import { WatchPlayerView, type PlayerTarget } from './player-view'
+import { jobPercent, useDownloadJobs } from './download-manager'
+import { useMiniPlayer } from '@/state/miniplayer'
+import { getVideoDownload } from '@/lib/downloads'
 
 type WatchView =
   | 'home'
@@ -67,9 +73,10 @@ type WatchView =
   | 'playlist'
   | 'library'
   | 'downloads'
+  | 'audio'
   | 'player'
 
-const NAV_ITEMS: { value: WatchView; label: string; Icon: typeof House }[] = [
+const NAV_ITEMS: { value: Exclude<WatchView, 'audio'>; label: string; Icon: typeof House }[] = [
   { value: 'home', label: 'Home', Icon: House },
   { value: 'search', label: 'Search', Icon: MagnifyingGlass },
   { value: 'history', label: 'History', Icon: ClockCounterClockwise },
@@ -81,9 +88,10 @@ const NAV_ITEMS: { value: WatchView; label: string; Icon: typeof House }[] = [
   { value: 'player', label: 'Player', Icon: PlayCircle },
 ]
 
-function navValue(view: WatchView): WatchView {
+function navValue(view: WatchView): Exclude<WatchView, 'audio'> {
   if (view === 'channel') return 'channels'
   if (view === 'playlist') return 'playlists'
+  if (view === 'audio') return 'downloads'
   return view
 }
 
@@ -106,6 +114,7 @@ function minimalVideo(videoId: string, title: string): YoutubeVideoSummary {
 /** Learn from videos: YouTube captions, local files and pasted subtitle tracks. */
 export function WatchScreen() {
   const { profile, settings, theme, updateSettings } = useApp()
+  const mini = useMiniPlayer()
   const [view, setView] = useState<WatchView>('home')
   const [searchQuery, setSearchQuery] = useState('')
   const [searchInput, setSearchInput] = useState('')
@@ -114,6 +123,7 @@ export function WatchScreen() {
   const [channelId, setChannelId] = useState<string | null>(null)
   const [playlistId, setPlaylistId] = useState<string | null>(null)
   const [playerTarget, setPlayerTarget] = useState<PlayerTarget | null>(null)
+  const [audioDownload, setAudioDownload] = useState<VideoDownload | null>(null)
   const [playerNonce, setPlayerNonce] = useState(0)
   /** The tab view that opened the player, so Back returns there. */
   const [playerReturn, setPlayerReturn] = useState<WatchView>('home')
@@ -287,14 +297,46 @@ export function WatchScreen() {
     return () => clearTimeout(timer)
   }, [home, homeError, refreshHome])
 
+  // Hardware back walks the sub-view stack: channel/playlist return to their
+  // lists, every other peer view returns Home. The player registers its own
+  // handler, so it is left alone here.
+  useFocusEffect(
+    useCallback(() => {
+      const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+        if (view === 'player') return false
+        if (view === 'channel') {
+          setView('channels')
+          return true
+        }
+        if (view === 'playlist') {
+          setView('playlists')
+          return true
+        }
+        if (view === 'audio') {
+          setAudioDownload(null)
+          setView('downloads')
+          return true
+        }
+        if (view !== 'home') {
+          setView('home')
+          return true
+        }
+        return false
+      })
+      return () => subscription.remove()
+    }, [view]),
+  )
+
   const openPlayer = useCallback(
     (target: PlayerTarget) => {
+      // The full player supersedes any minimized cast (one audio at a time).
+      mini.close()
       setPlayerReturn(view === 'player' ? 'home' : view)
       setPlayerTarget(target)
       setPlayerNonce((value) => value + 1)
       setView('player')
     },
-    [view],
+    [mini, view],
   )
 
   const openSearch = useCallback(
@@ -357,10 +399,40 @@ export function WatchScreen() {
   )
 
   const handlePlayDownload = useCallback(
-    (download: VideoDownload) => {
+    (download: VideoDownload, resumeSeconds?: number) => {
       const youtube =
         download.kind === 'youtube' && !download.videoId.startsWith('local:')
+      // A local file keeps the category it was filed under, so words learned
+      // from Downloads land in the same category + video-named section.
+      const localGroup =
+        download.kind === 'local' && download.groupId
+          ? library.find((group) => group.id === download.groupId) ?? null
+          : null
+      // A downloaded YouTube video that also lives in a Library group keeps
+      // that group as its shelf, exactly as if opened from the Library.
+      const libraryGroup = youtube
+        ? (library.find((group) =>
+            group.videos.some((video) => video.videoId === download.videoId),
+          ) ?? null)
+        : null
+      const libraryVideo = libraryGroup?.videos.find(
+        (video) => video.videoId === download.videoId,
+      )
       openPlayer({
+        shelf:
+          download.kind === 'local'
+            ? {
+                groupId: download.groupId ?? localGroup?.id ?? null,
+                categoryId: download.categoryId ?? localGroup?.categoryId ?? null,
+                title: download.title,
+              }
+            : libraryGroup
+              ? {
+                  groupId: libraryGroup.id,
+                  categoryId: libraryGroup.categoryId,
+                  title: libraryVideo?.title ?? download.title,
+                }
+              : null,
         video: {
           videoId: download.videoId,
           title: download.title,
@@ -378,12 +450,41 @@ export function WatchScreen() {
           publishedText: null,
           publishedAt: null,
         },
-        resumeSeconds: download.positionSeconds,
+        resumeSeconds: resumeSeconds ?? download.positionSeconds,
         download,
       })
     },
-    [openPlayer],
+    [library, openPlayer],
   )
+
+  // Expanding the miniplayer lands back here: reopen the full player at the
+  // position the cast reached, for YouTube and for offline files alike.
+  const pendingExpand = mini.pendingExpand
+  useEffect(() => {
+    if (!pendingExpand || !profile) return
+    mini.clearPendingExpand()
+    const { session, startSeconds } = pendingExpand
+    const timer = setTimeout(() => {
+      if (session.kind === 'youtube') {
+        openPlayer({
+          video: session.video ?? minimalVideo(session.videoId, session.title),
+          resumeSeconds: startSeconds,
+        })
+        return
+      }
+      void getVideoDownload(profile.id, session.videoId)
+        .catch(() => null)
+        .then((download) => {
+          const row = download ?? session.download
+          if (!row) {
+            setNotice('That video file is no longer on this phone.')
+            return
+          }
+          handlePlayDownload(row, startSeconds)
+        })
+    }, 0)
+    return () => clearTimeout(timer)
+  }, [pendingExpand, profile, mini, openPlayer, handlePlayDownload])
 
   const handleRemoveHistory = useCallback(
     async (item: WatchHistoryItem) => {
@@ -485,12 +586,45 @@ export function WatchScreen() {
   }, [reloadHistory])
 
   const activeNav = navValue(view)
+
+  // The download queue, at a glance: anything queued, running, paused or
+  // failed for this profile gets a banner that jumps straight to Downloads.
+  const allDownloadJobs = useDownloadJobs()
+  const queueJobs = profile
+    ? allDownloadJobs.filter((job) => job.userId === profile.id)
+    : []
+  const runningJob =
+    queueJobs.find(
+      (job) =>
+        job.phase === 'preparing' ||
+        job.phase === 'captions' ||
+        job.phase === 'downloading' ||
+        job.phase === 'merging' ||
+        job.phase === 'saving',
+    ) ?? null
+  const pausedCount = queueJobs.filter(
+    (job) => job.phase === 'paused' || job.phase === 'error',
+  ).length
+  const queuedCount = queueJobs.filter((job) => job.phase === 'queued').length
   const savedPlaylist = playlistId
     ? playlists.find((playlist) => playlist.playlistId === playlistId) ?? null
     : null
 
   // The player owns the window: its fixed stage must not sit inside Page's
   // scroll view, and fullscreen moves that same stage over the whole screen.
+  // The dedicated audio player owns the window, like the video player.
+  if (view === 'audio' && audioDownload) {
+    return (
+      <AudioPlayerView
+        download={audioDownload}
+        onBack={() => {
+          setAudioDownload(null)
+          setView('downloads')
+        }}
+      />
+    )
+  }
+
   if (view === 'player') {
     return (
       <WatchPlayerView
@@ -503,6 +637,10 @@ export function WatchScreen() {
         onOpenLibrary={() => setView('library')}
         onOpenSearch={() => openSearch()}
         onHistoryChanged={handleHistoryChanged}
+        onMinimize={(session) => {
+          mini.minimize(session)
+          setView(playerReturn)
+        }}
       />
     )
   }
@@ -589,6 +727,87 @@ export function WatchScreen() {
           )
         })}
       </ScrollView>
+
+      {queueJobs.length > 0 && view !== 'downloads' ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Open the download queue"
+          onPress={() => setView('downloads')}
+          style={({ pressed }) => ({
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 12,
+            marginTop: 12,
+            borderRadius: 16,
+            borderWidth: 1,
+            borderColor: theme.colors.border,
+            backgroundColor: theme.colors.surface,
+            paddingHorizontal: 16,
+            paddingVertical: 12,
+            opacity: pressed ? 0.85 : 1,
+          })}
+        >
+          <View
+            style={{
+              width: 38,
+              height: 38,
+              borderRadius: 12,
+              alignItems: 'center',
+              justifyContent: 'center',
+              backgroundColor: theme.colors.accentSoft,
+              flexShrink: 0,
+            }}
+          >
+            <DownloadSimple size={18} weight="bold" color={theme.colors.accentStrong} />
+          </View>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <AppText size="sm" weight="700" numberOfLines={1}>
+              {runningJob
+                ? `${runningJob.video.title} · ${Math.round(jobPercent(runningJob) * 100)}%`
+                : queuedCount > 0
+                  ? `${queuedCount} waiting in the download queue`
+                  : `${pausedCount} paused download${pausedCount === 1 ? '' : 's'}`}
+            </AppText>
+            <AppText size="xs" muted numberOfLines={1}>
+              {[
+                runningJob ? 'Downloading now' : null,
+                queuedCount > 0 ? `${queuedCount} queued` : null,
+                pausedCount > 0
+                  ? `${pausedCount} paused — resume any time`
+                  : null,
+              ]
+                .filter(Boolean)
+                .join(' · ') || 'Download queue'}
+            </AppText>
+          </View>
+          <AppText size="sm" weight="700" color={theme.colors.accentStrong}>
+            Queue
+          </AppText>
+        </Pressable>
+      ) : null}
+
+      {view !== 'home' && view !== 'channel' && view !== 'playlist' ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Back to Home"
+          onPress={() => setView('home')}
+          style={({ pressed }) => ({
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 6,
+            alignSelf: 'flex-start',
+            marginTop: 10,
+            paddingVertical: 6,
+            paddingRight: 12,
+            opacity: pressed ? 0.7 : 1,
+          })}
+        >
+          <ArrowLeft size={16} weight="bold" color={theme.colors.textMuted} />
+          <AppText size="sm" weight="600" muted>
+            Back to Home
+          </AppText>
+        </Pressable>
+      ) : null}
 
       {notice ? (
         <View
@@ -746,10 +965,15 @@ export function WatchScreen() {
         />
       ) : null}
 
-      {view === 'downloads' ? (
+      {view === 'downloads' || (view === 'audio' && !audioDownload) ? (
         <WatchDownloadsView
           profileId={profile?.id ?? null}
           onPlay={handlePlayDownload}
+          onPlayAudio={(download) => {
+            mini.close()
+            setAudioDownload(download)
+            setView('audio')
+          }}
           onOpenPlayer={() => {
             setPlayerReturn('downloads')
             setPlayerTarget(null)

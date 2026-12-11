@@ -268,6 +268,8 @@ CREATE TABLE IF NOT EXISTS video_downloads (
   file_uri         TEXT NOT NULL,
   file_size        INTEGER,
   quality_label    TEXT,
+  group_id         TEXT,
+  category_id      TEXT,
   captions_json    TEXT NOT NULL DEFAULT '[]',
   position_seconds INTEGER NOT NULL DEFAULT 0,
   created_at       TEXT NOT NULL,
@@ -275,6 +277,32 @@ CREATE TABLE IF NOT EXISTS video_downloads (
   UNIQUE (user_id, video_id)
 );
 CREATE INDEX IF NOT EXISTS video_downloads_user_idx ON video_downloads (user_id, created_at);
+
+-- Persisted download queue: one row per in-flight/paused offline download,
+-- including the partial files' resume state, so an interrupted transfer can
+-- be continued later (even after an app restart) instead of starting over.
+CREATE TABLE IF NOT EXISTS download_queue (
+  id                TEXT PRIMARY KEY NOT NULL,
+  user_id           TEXT NOT NULL,
+  video_id          TEXT NOT NULL,
+  kind              TEXT NOT NULL DEFAULT 'youtube',
+  video_json        TEXT NOT NULL DEFAULT '{}',
+  cues_json         TEXT,
+  quality_label     TEXT,
+  preferred_quality TEXT,
+  phase             TEXT NOT NULL DEFAULT 'queued',
+  bytes_written     INTEGER NOT NULL DEFAULT 0,
+  total_bytes       INTEGER NOT NULL DEFAULT 0,
+  error             TEXT,
+  parts_json        TEXT NOT NULL DEFAULT '[]',
+  destination_uri   TEXT,
+  option_itags_json TEXT,
+  local_source_json TEXT,
+  created_at        TEXT NOT NULL,
+  updated_at        TEXT NOT NULL,
+  UNIQUE (user_id, video_id)
+);
+CREATE INDEX IF NOT EXISTS download_queue_user_idx ON download_queue (user_id, created_at);
 
 CREATE TABLE IF NOT EXISTS user_books (
   id             TEXT PRIMARY KEY NOT NULL,
@@ -377,10 +405,37 @@ CREATE TABLE IF NOT EXISTS kv (
 );
 `
 
+/**
+ * Columns added after a table first shipped. CREATE TABLE IF NOT EXISTS never
+ * retrofits them, so existing installs get an ALTER TABLE on open instead.
+ */
+const COLUMN_MIGRATIONS: { table: string; column: string; definition: string }[] = [
+  { table: 'video_downloads', column: 'group_id', definition: 'TEXT' },
+  { table: 'video_downloads', column: 'category_id', definition: 'TEXT' },
+]
+
+async function applyColumnMigrations(db: SQLite.SQLiteDatabase): Promise<void> {
+  for (const migration of COLUMN_MIGRATIONS) {
+    const columns = await db.getAllAsync<{ name: string }>(
+      `PRAGMA table_info(${migration.table})`,
+    )
+    if (!columns.some((column) => column.name === migration.column)) {
+      await db.runAsync(
+        `ALTER TABLE ${migration.table} ADD COLUMN ${migration.column} ${migration.definition}`,
+      )
+    }
+  }
+}
+
+async function initialize(db: SQLite.SQLiteDatabase): Promise<void> {
+  await db.execAsync(SCHEMA)
+  await applyColumnMigrations(db)
+}
+
 async function openAndInitialize(): Promise<SQLite.SQLiteDatabase> {
   const db = await SQLite.openDatabaseAsync('wortschatz.db')
   try {
-    await db.execAsync(SCHEMA)
+    await initialize(db)
     return db
   } catch (error) {
     // Android can hand back a dead native handle after the JS runtime was
@@ -390,7 +445,7 @@ async function openAndInitialize(): Promise<SQLite.SQLiteDatabase> {
     console.warn('SQLite schema setup failed, retrying with a new connection', error)
     await db.closeAsync().catch(() => undefined)
     const fresh = await SQLite.openDatabaseAsync('wortschatz.db', { useNewConnection: true })
-    await fresh.execAsync(SCHEMA)
+    await initialize(fresh)
     return fresh
   }
 }

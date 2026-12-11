@@ -2,8 +2,10 @@ import { requireOptionalNativeModule, type NativeModule } from 'expo'
 import {
   inactiveFocusLockStatus,
   type FocusLockApp,
+  type FocusLockMode,
   type FocusLockStatus,
   type FocusSchedule,
+  type StartFocusLockOptions,
 } from './FocusLock.types'
 
 interface FocusLockNativeModule extends NativeModule<Record<string, never>> {
@@ -16,7 +18,10 @@ interface FocusLockNativeModule extends NativeModule<Record<string, never>> {
   getStatusAsync(): Promise<FocusLockStatus>
   startLockAsync(
     durationMinutes: number,
-    allowedPackages: string[],
+    packages: string[],
+    mode?: string | null,
+    allowQuickSettings?: boolean | null,
+    allowNotifications?: boolean | null,
   ): Promise<FocusLockStatus>
   stopLockAsync(): Promise<FocusLockStatus>
   listAppsAsync(): Promise<FocusLockApp[]>
@@ -46,6 +51,9 @@ function normalizeStatus(status: FocusLockStatus): FocusLockStatus {
     allowedPackages: Array.isArray(status.allowedPackages)
       ? status.allowedPackages.filter((item): item is string => typeof item === 'string')
       : [],
+    mode: status.mode === 'blocked' ? 'blocked' : 'allowed',
+    allowQuickSettings: status.allowQuickSettings !== false,
+    allowNotifications: status.allowNotifications !== false,
   }
 }
 
@@ -150,13 +158,20 @@ export async function getFocusLockStatus(): Promise<FocusLockStatus> {
 
 export async function startFocusLock(
   durationMinutes: number,
-  allowedPackages: string[],
+  packages: string[],
+  options?: StartFocusLockOptions,
 ): Promise<FocusLockStatus> {
   if (!nativeModule) {
     throw new Error('The focus lock needs the installed Android app.')
   }
   return normalizeStatus(
-    await nativeModule.startLockAsync(durationMinutes, allowedPackages),
+    await nativeModule.startLockAsync(
+      durationMinutes,
+      packages,
+      options?.mode ?? 'allowed',
+      options?.allowQuickSettings ?? true,
+      options?.allowNotifications ?? true,
+    ),
   )
 }
 
@@ -210,4 +225,4 @@ export async function saveFocusSchedules(
   return saved.map(normalizeSchedule)
 }
 
-export type { FocusLockApp, FocusLockStatus, FocusSchedule }
+export type { FocusLockApp, FocusLockMode, FocusLockStatus, FocusSchedule, StartFocusLockOptions }

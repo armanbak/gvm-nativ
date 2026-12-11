@@ -9,7 +9,7 @@ import { getDb, newId, nowIso } from './db'
  * synced library table is untouched, so a big MP4 is never announced to sync.
  */
 
-export type DownloadKind = 'youtube' | 'local'
+export type DownloadKind = 'youtube' | 'local' | 'audio'
 
 export interface VideoDownload {
   id: string
@@ -24,6 +24,10 @@ export interface VideoDownload {
   fileUri: string
   fileSize: number | null
   qualityLabel: string | null
+  /** Watch-library group this file belongs to, when one was assigned. */
+  groupId: string | null
+  /** Word-library category words learned from this file file into. */
+  categoryId: string | null
   cues: CaptionCue[]
   positionSeconds: number
   createdAt: string
@@ -43,6 +47,8 @@ interface DownloadRow {
   file_uri: string
   file_size: number | null
   quality_label: string | null
+  group_id: string | null
+  category_id: string | null
   captions_json: string
   position_seconds: number
   created_at: string
@@ -60,7 +66,7 @@ export function downloadsDirectory(): Directory {
 
 export function downloadDestination(
   videoId: string,
-  extension: 'mp4' | 'webm' = 'mp4',
+  extension: 'mp4' | 'webm' | 'm4a' = 'mp4',
 ): File {
   const safe = videoId.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 64) || 'video'
   return new File(downloadsDirectory(), `${safe}-${Date.now()}.${extension}`)
@@ -117,7 +123,7 @@ function fromRow(row: DownloadRow): VideoDownload {
   return {
     id: row.id,
     userId: row.user_id,
-    kind: row.kind === 'local' ? 'local' : 'youtube',
+    kind: row.kind === 'local' ? 'local' : row.kind === 'audio' ? 'audio' : 'youtube',
     videoId: row.video_id,
     title: row.title,
     channelId: row.channel_id,
@@ -127,6 +133,8 @@ function fromRow(row: DownloadRow): VideoDownload {
     fileUri: resolveFileUri(row.file_uri),
     fileSize: row.file_size,
     qualityLabel: row.quality_label,
+    groupId: row.group_id ?? null,
+    categoryId: row.category_id ?? null,
     cues,
     positionSeconds: row.position_seconds,
     createdAt: row.created_at,
@@ -185,6 +193,8 @@ export interface SaveVideoDownloadInput {
   fileUri: string
   fileSize?: number | null
   qualityLabel?: string | null
+  groupId?: string | null
+  categoryId?: string | null
   cues?: CaptionCue[]
 }
 
@@ -203,9 +213,9 @@ export async function saveVideoDownload(
   await db.runAsync(
     `INSERT INTO video_downloads (
        id, user_id, kind, video_id, title, channel_id, channel_title, thumbnail_url,
-       duration_seconds, file_uri, file_size, quality_label, captions_json,
+       duration_seconds, file_uri, file_size, quality_label, group_id, category_id, captions_json,
        position_seconds, created_at, updated_at
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
      ON CONFLICT(user_id, video_id) DO UPDATE SET
        kind = excluded.kind,
        title = excluded.title,
@@ -216,6 +226,8 @@ export async function saveVideoDownload(
        file_uri = excluded.file_uri,
        file_size = excluded.file_size,
        quality_label = excluded.quality_label,
+       group_id = COALESCE(excluded.group_id, video_downloads.group_id),
+       category_id = COALESCE(excluded.category_id, video_downloads.category_id),
        captions_json = excluded.captions_json,
        updated_at = excluded.updated_at`,
     id,
@@ -230,6 +242,8 @@ export async function saveVideoDownload(
     input.fileUri,
     input.fileSize ?? null,
     input.qualityLabel ?? null,
+    input.groupId ?? null,
+    input.categoryId ?? null,
     JSON.stringify(input.cues ?? []),
     createdAt,
     now,
@@ -237,6 +251,52 @@ export async function saveVideoDownload(
   const saved = await getVideoDownload(input.userId, input.videoId)
   if (!saved) throw new Error('The offline copy could not be saved.')
   return saved
+}
+
+export interface VideoDownloadMetaPatch {
+  /** Custom display name; `undefined` keeps the current title. */
+  title?: string
+  /** Assigned Watch group; `null` clears the assignment. */
+  groupId?: string | null
+  /** Assigned word category; `null` clears the assignment. */
+  categoryId?: string | null
+}
+
+/**
+ * Renames a saved file and/or reassigns its category without touching the
+ * media file, captions or resume position. Fields left `undefined` keep
+ * their stored value; `null` clears an assignment.
+ */
+export async function updateVideoDownloadMeta(
+  userId: string,
+  videoId: string,
+  patch: VideoDownloadMetaPatch,
+): Promise<void> {
+  const sets: string[] = []
+  const values: (string | null)[] = []
+  if (patch.title !== undefined) {
+    const title = patch.title.trim().slice(0, 300)
+    if (!title) throw new Error('Give the video a name first.')
+    sets.push('title = ?')
+    values.push(title)
+  }
+  if (patch.groupId !== undefined) {
+    sets.push('group_id = ?')
+    values.push(patch.groupId)
+  }
+  if (patch.categoryId !== undefined) {
+    sets.push('category_id = ?')
+    values.push(patch.categoryId)
+  }
+  if (sets.length === 0) return
+  const db = await getDb()
+  await db.runAsync(
+    `UPDATE video_downloads SET ${sets.join(', ')}, updated_at = ? WHERE user_id = ? AND video_id = ?`,
+    ...values,
+    nowIso(),
+    userId,
+    videoId,
+  )
 }
 
 /** Replaces the saved captions, e.g. when a subtitle file is attached later. */

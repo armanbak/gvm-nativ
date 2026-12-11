@@ -1,7 +1,7 @@
 import { useState } from 'react'
-import { View } from 'react-native'
+import { Pressable, View } from 'react-native'
 import * as Clipboard from 'expo-clipboard'
-import { ArrowCounterClockwise, ClipboardText, MicrophoneStage } from 'phosphor-react-native'
+import { ArrowCounterClockwise, ArrowLeft, ClipboardText, MicrophoneStage } from 'phosphor-react-native'
 import {
   SPEECH_CATEGORY_LABELS,
   type AiSpeechInvalid,
@@ -35,6 +35,25 @@ export function SpeakingResult({
 
   return (
     <View style={{ gap: 10 }}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Back to the form"
+        onPress={onReset}
+        style={({ pressed }) => ({
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 6,
+          alignSelf: 'flex-start',
+          paddingVertical: 4,
+          paddingRight: 12,
+          opacity: pressed ? 0.7 : 1,
+        })}
+      >
+        <ArrowLeft size={16} weight="bold" color={theme.colors.textMuted} />
+        <AppText size="sm" weight="600" muted>
+          Back
+        </AppText>
+      </Pressable>
       <GradeCard
         score={speech.grade.score}
         examGrade={speech.grade.examGrade}

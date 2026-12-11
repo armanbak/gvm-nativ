@@ -211,8 +211,13 @@ export function videoKeyFor(videoId: string | null | undefined): string | null {
   return videoId ? `yt:${videoId}` : null
 }
 
-export function uploadKeyFor(name: string, size: number | null | undefined, uri: string): string {
-  return `local:${name}:${size ?? 0}:${uri.slice(-24)}`
+export function uploadKeyFor(name: string, size: number | null | undefined, _uri: string): string {
+  // The picker copies files to a cache path with a random suffix per pick, so
+  // the URI cannot identify a file across sessions (it orphaned the layout,
+  // queue, sync offset and Persian cache on every re-pick). Name + size is
+  // stable; two genuinely different files sharing both simply share settings.
+  void _uri
+  return `local:${name}:${size ?? 0}`
 }
 
 export function pastedKeyFor(cues: CaptionCue[]): string {
@@ -395,4 +400,55 @@ export async function clearSubtitleLayouts(): Promise<void> {
   const { getDb } = await import('@/lib/db')
   const db = await getDb()
   await db.runAsync('DELETE FROM kv WHERE key LIKE ?', `${LAYOUT_PREFIX}%`)
+}
+
+/** Forgets one video's saved subtitle position (used when its file is deleted). */
+export async function clearSubtitleLayout(videoKey: string | null | undefined): Promise<void> {
+  if (!videoKey) return
+  const { kvDelete } = await import('@/lib/db')
+  await kvDelete(`${LAYOUT_PREFIX}${videoKey}`)
+}
+
+/* --------------------------- subtitle sync offset -------------------------- */
+
+/**
+ * Per-video subtitle shift in seconds: positive delays the captions (they are
+ * shown later), negative brings them earlier. Cue lookups use
+ * `playbackTime - offset`, so a positive value makes each line appear late.
+ */
+export const SUBTITLE_SYNC_MIN = -10
+export const SUBTITLE_SYNC_MAX = 10
+
+const SYNC_PREFIX = 'watchSubtitleSync:'
+
+export function clampSubtitleSyncOffset(value: number): number {
+  if (!Number.isFinite(value)) return 0
+  return Math.min(SUBTITLE_SYNC_MAX, Math.max(SUBTITLE_SYNC_MIN, Math.round(value * 10) / 10))
+}
+
+export async function readSubtitleSync(videoKey: string | null | undefined): Promise<number> {
+  if (!videoKey) return 0
+  const parsed = await readJson<number>(`${SYNC_PREFIX}${videoKey}`)
+  return typeof parsed === 'number' ? clampSubtitleSyncOffset(parsed) : 0
+}
+
+export async function writeSubtitleSync(
+  videoKey: string | null | undefined,
+  offset: number,
+): Promise<void> {
+  if (!videoKey) return
+  await writeJson(`${SYNC_PREFIX}${videoKey}`, clampSubtitleSyncOffset(offset))
+}
+
+/** Forgets one video's saved sync offset (used when its file is deleted). */
+export async function clearSubtitleSync(videoKey: string | null | undefined): Promise<void> {
+  if (!videoKey) return
+  const { kvDelete } = await import('@/lib/db')
+  await kvDelete(`${SYNC_PREFIX}${videoKey}`)
+}
+
+export async function clearSubtitleSyncs(): Promise<void> {
+  const { getDb } = await import('@/lib/db')
+  const db = await getDb()
+  await db.runAsync('DELETE FROM kv WHERE key LIKE ?', `${SYNC_PREFIX}%`)
 }

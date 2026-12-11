@@ -50,7 +50,11 @@ export function UploadPlayer({
   onPlaybackError,
 }: UploadPlayerProps) {
   const player = useVideoPlayer(uri, (instance) => {
-    instance.timeUpdateEventInterval = 0.25
+    instance.timeUpdateEventInterval = 0.1
+    // Downloaded files keep playing (audio) when the app is minimized or the
+    // screen locks; the now-playing notification carries the controls.
+    instance.staysActiveInBackground = true
+    instance.showNowPlayingNotification = true
     if (startSeconds > 0) instance.currentTime = startSeconds
     if (autoPlay) instance.play()
   })

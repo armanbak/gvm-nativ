@@ -20,6 +20,7 @@ import * as ScreenOrientation from 'expo-screen-orientation'
 import * as DocumentPicker from 'expo-document-picker'
 import { File } from 'expo-file-system'
 import {
+  ArrowLeft,
   ArrowSquareOut,
   ArrowsInSimple,
   ArrowsOutSimple,
@@ -33,7 +34,10 @@ import {
   Copy,
   Link as LinkIcon,
   ListPlus,
+  Minus,
+  PictureInPicture,
   PlayCircle,
+  Plus,
   SlidersHorizontal,
   Sparkle,
   Pause,
@@ -59,6 +63,7 @@ import {
 } from '@wortschatz/shared'
 import { useApp } from '@/state/app-provider'
 import { useImmersiveChrome } from '@/state/immersive'
+import type { MiniPlayerSession } from '@/state/miniplayer'
 import { AppText } from '@/components/ui/text'
 import { Button, IconButton } from '@/components/ui/button'
 import { Input, Select, Slider, TextArea, Toggle } from '@/components/ui/field'
@@ -106,11 +111,14 @@ import {
   relativeDate,
   parseVideoLink,
   pastedKeyFor,
+  clampSubtitleSyncOffset,
   readPlayerSession,
   readSubtitleLayout,
+  readSubtitleSync,
   uploadKeyFor,
   writePlayerSession,
   writeSubtitleLayout,
+  writeSubtitleSync,
   type SubtitleLayout,
 } from './helpers'
 import {
@@ -132,8 +140,9 @@ import { SubtitleOverlay } from './subtitle-overlay'
 import { SubtitleLines } from './subtitle-lines'
 import { PlayerStageChrome, type ChromeDownloadState } from './player-controls'
 import {
-  cancelDownload,
   jobPercent,
+  pauseDownload,
+  resumeDownload,
   startLocalDownload,
   useVideoDownload,
 } from './download-manager'
@@ -144,7 +153,7 @@ import { FollowButton, Pulse, VideoRow } from './watch-ui'
 
 export interface PlayerTarget {
   video: YoutubeVideoSummary
-  shelf?: { groupId: string; categoryId: string; title: string } | null
+  shelf?: { groupId: string | null; categoryId: string | null; title: string } | null
   resumeSeconds?: number
   /** Set when the row tapped in Downloads is played from disk. */
   download?: VideoDownload | null
@@ -251,6 +260,7 @@ export function WatchPlayerView({
   onOpenLibrary,
   onOpenSearch,
   onHistoryChanged,
+  onMinimize,
 }: {
   target: PlayerTarget | null
   library: { id: string; name: string; categoryId: string }[]
@@ -260,6 +270,8 @@ export function WatchPlayerView({
   onOpenLibrary: () => void
   onOpenSearch: () => void
   onHistoryChanged?: () => void
+  /** Hands the current video to the movable miniplayer overlay. */
+  onMinimize?: (session: Omit<MiniPlayerSession, 'positionRef' | 'durationRef'>) => void
 }) {
   const { theme, profile, settings, updateSettings } = useApp()
   const { setImmersive } = useImmersiveChrome()
@@ -318,6 +330,11 @@ export function WatchPlayerView({
   const [subtitleLayout, setSubtitleLayout] = useState<SubtitleLayout>(
     DEFAULT_SUBTITLE_LAYOUT,
   )
+  /** Per-video subtitle shift in seconds; positive delays the captions. */
+  const [syncOffset, setSyncOffset] = useState(0)
+  const syncOffsetRef = useRef(0)
+  const syncDelayRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const syncRepeatRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const [subtitleMoveMode, setSubtitleMoveMode] = useState(false)
   /** Fullscreen local-player tap layer: centre pause button, 2x hold, seek flash. */
   const [fsShowPause, setFsShowPause] = useState(false)
@@ -441,18 +458,24 @@ export function WatchPlayerView({
   } = useVideoDownload(profile?.id ?? null, downloadVideoId)
   const downloadBusy =
     downloadJob !== null &&
-    (downloadJob.phase === 'preparing' ||
+    (downloadJob.phase === 'queued' ||
+      downloadJob.phase === 'preparing' ||
       downloadJob.phase === 'captions' ||
       downloadJob.phase === 'downloading' ||
       downloadJob.phase === 'merging' ||
       downloadJob.phase === 'saving')
-  const downloadState: ChromeDownloadState = downloadBusy
-    ? 'busy'
-    : source.kind === 'offline' || downloadRecord
-      ? 'saved'
-      : downloadJob?.phase === 'error'
-        ? 'error'
-        : 'idle'
+  const downloadState: ChromeDownloadState =
+    downloadJob?.phase === 'queued'
+      ? 'queued'
+      : downloadBusy
+        ? 'busy'
+        : source.kind === 'offline' || downloadRecord
+          ? 'saved'
+          : downloadJob?.phase === 'paused'
+            ? 'paused'
+            : downloadJob?.phase === 'error'
+              ? 'error'
+              : 'idle'
   const downloadProgress = jobPercent(downloadJob)
 
   // "Saving …" is a promise, not a state. Replace it with the real outcome so
@@ -460,11 +483,14 @@ export function WatchPlayerView({
   useEffect(() => {
     const pending = downloadNoticeRef.current
     if (!pending || downloadBusy) return
-    if (downloadJob?.phase === 'error') {
+    if (
+      downloadJob?.phase === 'error' ||
+      (downloadJob?.phase === 'paused' && downloadJob.error)
+    ) {
       downloadNoticeRef.current = null
       setNotice((current) =>
         current === pending
-          ? downloadJob.error ?? 'This video could not be downloaded.'
+          ? `${downloadJob.error ?? 'This video could not be downloaded.'} Tap Download to resume it.`
           : current,
       )
       return
@@ -565,6 +591,49 @@ export function WatchPlayerView({
       }
     }, []),
   )
+
+  /** Hands the current YouTube/offline video to the movable miniplayer. */
+  function minimizeNow(playingOverride?: boolean): void {
+    if (!onMinimize) return
+    const sessionPlaying = playingOverride ?? (playing && !paused)
+    if (source.kind === 'youtube') {
+      onMinimize({
+        kind: 'youtube',
+        videoId: source.videoId,
+        title: studyTitle,
+        video: activeVideo,
+        startSeconds: timeRef.current,
+        playing: sessionPlaying,
+        nonce: Date.now(),
+      })
+    } else if (source.kind === 'offline') {
+      onMinimize({
+        kind: 'file',
+        videoId: source.videoId,
+        title: studyTitle,
+        fileUri: source.uri,
+        download: downloadRecord ?? target?.download ?? null,
+        startSeconds: timeRef.current,
+        playing: sessionPlaying,
+        nonce: Date.now(),
+      })
+    }
+  }
+  const minimizeRef = useRef(minimizeNow)
+  minimizeRef.current = minimizeNow
+  const canMinimize =
+    !!onMinimize && (source.kind === 'youtube' || source.kind === 'offline')
+
+  // Leaving the Watch tab mid-playback casts the video into the miniplayer
+  // instead of just pausing it, so it keeps playing over the other tabs.
+  // Remembered while focused, because `paused` flips true the moment blur lands.
+  const wasPlayingBeforeBlurRef = useRef(false)
+  useEffect(() => {
+    if (focused) wasPlayingBeforeBlurRef.current = playing && !paused
+  }, [focused, playing, paused])
+  useEffect(() => {
+    if (!focused && wasPlayingBeforeBlurRef.current) minimizeRef.current(true)
+  }, [focused])
 
   // Android back exits fullscreen before it leaves the player. Both handlers
   // are tied to the Watch tab's focus so another tab's back button is free.
@@ -680,6 +749,20 @@ export function WatchPlayerView({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the shared layout has no width
   }, [videoKey, settings.playerUseGlobalLayout])
+
+  useEffect(() => {
+    if (!videoKey) return
+    let cancelled = false
+    void readSubtitleSync(videoKey).then((offset) => {
+      if (!cancelled) {
+        syncOffsetRef.current = offset
+        setSyncOffset(offset)
+      }
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [videoKey])
 
   useEffect(() => {
     if (!videoKey) return
@@ -1002,6 +1085,40 @@ export function WatchPlayerView({
     setSeekSignal({ time: next, nonce: Date.now() })
   }
 
+  const changeSyncOffset = useCallback(
+    (delta: number) => {
+      const next = clampSubtitleSyncOffset(syncOffsetRef.current + delta)
+      syncOffsetRef.current = next
+      setSyncOffset(next)
+      if (videoKey) void writeSubtitleSync(videoKey, next)
+    },
+    [videoKey],
+  )
+
+  function endSyncHold(): void {
+    if (syncDelayRef.current) clearTimeout(syncDelayRef.current)
+    if (syncRepeatRef.current) clearInterval(syncRepeatRef.current)
+    syncDelayRef.current = null
+    syncRepeatRef.current = null
+  }
+
+  /** Stepper press: one step now, then repeat while held (like a long-press seek). */
+  function beginSyncHold(dir: 1 | -1): void {
+    endSyncHold()
+    changeSyncOffset(dir * 0.1)
+    syncDelayRef.current = setTimeout(() => {
+      syncRepeatRef.current = setInterval(() => changeSyncOffset(dir * 0.1), 90)
+    }, 450)
+  }
+
+  useEffect(
+    () => () => {
+      if (syncDelayRef.current) clearTimeout(syncDelayRef.current)
+      if (syncRepeatRef.current) clearInterval(syncRepeatRef.current)
+    },
+    [],
+  )
+
   // Fresh values for the stable PanResponder tap layer below.
   const playingRef = useRef(playing)
   playingRef.current = playing
@@ -1044,8 +1161,9 @@ export function WatchPlayerView({
   }
 
   /**
-   * Opens the quality picker for YouTube links, or keeps a local file. An
-   * active transfer is cancelled by the same button, as before.
+   * Opens the quality picker for YouTube links, or keeps a local file. The
+   * same button pauses an active/queued transfer (keeping its partial file)
+   * and resumes a paused one.
    */
   function requestDownload(): void {
     if (!profile || !downloadVideoId) {
@@ -1053,9 +1171,15 @@ export function WatchPlayerView({
       return
     }
     if (downloadBusy) {
-      cancelDownload(profile.id, downloadVideoId)
+      pauseDownload(profile.id, downloadVideoId)
       downloadNoticeRef.current = null
-      setNotice('Download cancelled.')
+      setNotice('Download paused. Resume it any time — the part already downloaded is kept.')
+      return
+    }
+    if (downloadJob?.phase === 'paused' || downloadJob?.phase === 'error') {
+      resumeDownload(profile.id, downloadVideoId)
+      downloadNoticeRef.current = 'Resuming download…'
+      setNotice('Resuming download…')
       return
     }
     if (source.kind === 'offline') {
@@ -1080,7 +1204,6 @@ export function WatchPlayerView({
         return
       }
     }
-    if (downloadJob?.phase === 'error') cancelDownload(profile.id, downloadVideoId)
     if (source.kind === 'youtube') {
       setDownloadSheetOpen(true)
       return
@@ -1431,15 +1554,30 @@ export function WatchPlayerView({
 
   /* -------------------------------- queue ---------------------------------- */
 
+  /**
+   * Where a queued word files. A queue item snapshots its category/title when
+   * tapped, but the file may have been renamed or moved since — the current
+   * shelf (this playback's assignment) wins over that stale snapshot.
+   */
+  async function resolveQueueDestination(item: QueueItem) {
+    if (!profile) return null
+    return resolveVideoSection(
+      profile.id,
+      shelf
+        ? { groupId: shelf.groupId, categoryId, title: shelf.title }
+        : {
+            groupId: item.groupId,
+            categoryId: item.categoryId,
+            title: item.videoTitle ?? studyTitle,
+          },
+    )
+  }
+
   async function openWordSheet(item: QueueItem): Promise<void> {
     if (!profile || resolving) return
     setResolving(true)
     try {
-      const dest = await resolveVideoSection(profile.id, {
-        groupId: item.groupId,
-        categoryId: item.categoryId,
-        title: item.videoTitle ?? studyTitle,
-      })
+      const dest = await resolveQueueDestination(item)
       setWordSheet({
         selection: item.infinitive ?? item.surface,
         sentence: item.sentence,
@@ -1504,11 +1642,7 @@ export function WatchPlayerView({
             done.add(item.id)
             continue
           }
-          const dest = await resolveVideoSection(profile.id, {
-            groupId: item.groupId,
-            categoryId: item.categoryId,
-            title: item.videoTitle ?? studyTitle,
-          })
+          const dest = await resolveQueueDestination(item)
           await createWord(
             profile.id,
             aiWordToWord(answer),
@@ -1689,18 +1823,21 @@ export function WatchPlayerView({
 
   /* -------------------------------- render --------------------------------- */
 
+  // Cue lookups run on subtitle time: the playback clock shifted by this
+  // video's sync offset (positive delays the captions on screen).
+  const subtitleTime = time - syncOffset
   const youtubeCueWindow =
     effectiveCues.length > 0
       ? cueWindow(
           effectiveCues,
-          time,
+          subtitleTime,
           settings.subtitleMode === 'overlay' ? settings.subtitleOverlayLines : settings.subtitleLines,
         )
       : []
   // Web parity: cueAtTime takes the LAST cue containing `time`. YouTube
   // rolling captions overlap, so a first-match find highlighted the previous
   // line while the last shown line was the one being spoken.
-  const cueAt = effectiveCues.length > 0 ? cueAtTime(effectiveCues, time) : -1
+  const cueAt = effectiveCues.length > 0 ? cueAtTime(effectiveCues, subtitleTime) : -1
   const activeCueIndex = cueAt >= 0 ? cueAt : undefined
   const overlayCues = settings.subtitleMode === 'overlay' ? youtubeCueWindow : []
   const lineCues = settings.subtitleMode === 'lines' ? youtubeCueWindow : []
@@ -1761,7 +1898,7 @@ export function WatchPlayerView({
   /** Fullscreen always paints overlay-count cues over the picture. */
   const fsOverlayCues =
     effectiveCues.length > 0
-      ? cueWindow(effectiveCues, time, settings.subtitleOverlayLines)
+      ? cueWindow(effectiveCues, subtitleTime, settings.subtitleOverlayLines)
       : []
   const overlayIndexes = fullscreen ? fsOverlayCues : overlayCues
   /** The deck sits below the picture now, so cues only clear the bottom edge. */
@@ -1777,7 +1914,7 @@ export function WatchPlayerView({
     settings.subtitleMode === 'lines'
       ? lineCues
       : source.kind === 'upload' && !source.uri && effectiveCues.length > 0
-        ? cueWindow(effectiveCues, time, settings.subtitleLines)
+        ? cueWindow(effectiveCues, subtitleTime, settings.subtitleLines)
         : []
 
   const qualityOptions = (() => {
@@ -1900,7 +2037,7 @@ export function WatchPlayerView({
                 key={`${cue.start}-${index}`}
                 accessibilityRole="button"
                 accessibilityLabel={cue.text}
-                onPress={() => seekTo(cue.start + 0.01)}
+                onPress={() => seekTo(cue.start + 0.01 + syncOffset)}
                 style={({ pressed }) => ({
                   flexDirection: 'row',
                   gap: 12,
@@ -1920,7 +2057,7 @@ export function WatchPlayerView({
                     size="base"
                     content
                     weight={active ? '600' : '400'}
-                    onTap={(word) => toggleQueue(word, cue.text, cue.start)}
+                    onTap={(word) => toggleQueue(word, cue.text, cue.start + syncOffset)}
                   />
                 </View>
               </Pressable>
@@ -2196,6 +2333,27 @@ export function WatchPlayerView({
           stackAnimStyle,
         ]}
       >
+        {!fullscreen ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Back"
+            onPress={onBack}
+            style={({ pressed }) => ({
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 6,
+              alignSelf: 'flex-start',
+              paddingVertical: 6,
+              paddingRight: 12,
+              opacity: pressed ? 0.7 : 1,
+            })}
+          >
+            <ArrowLeft size={18} weight="bold" color={theme.colors.text} />
+            <AppText size="sm" weight="700">
+              Back
+            </AppText>
+          </Pressable>
+        ) : null}
         {!fullscreen && showSourcePanel ? (
           <View
             style={{
@@ -2508,7 +2666,7 @@ export function WatchPlayerView({
                 onFollowChange={(follow) => updateSettings({ subtitleFollow: follow })}
                 queued={(sentence) => queuedFor(queue, sentence)}
                 onTap={tapSubtitleWord}
-                onSeek={seekTo}
+                onSeek={(seconds) => seekTo(seconds + syncOffset)}
                 colors={pc}
               />
             </View>
@@ -2802,6 +2960,14 @@ export function WatchPlayerView({
                       }
                       onPress={() => setFocusMode((value) => !value)}
                     />
+                    {canMinimize ? (
+                      <IconButton
+                        size={36}
+                        accessibilityLabel="Minimize to miniplayer"
+                        icon={<PictureInPicture size={17} weight="bold" color={theme.colors.textMuted} />}
+                        onPress={() => minimizeNow()}
+                      />
+                    ) : null}
                     <IconButton
                       size={36}
                       accessibilityLabel="Copy link"
@@ -3013,6 +3179,15 @@ export function WatchPlayerView({
                     onPress={() => setTranscriptOpen((value) => !value)}
                   />
                 ) : null}
+                {canMinimize ? (
+                  <Button
+                    title="Miniplayer"
+                    variant="outline"
+                    small
+                    icon={<PictureInPicture size={16} weight="bold" />}
+                    onPress={() => minimizeNow()}
+                  />
+                ) : null}
                 <Button
                   title="Open another file"
                   variant="outline"
@@ -3109,6 +3284,89 @@ export function WatchPlayerView({
             onChange={(value) => changeRate(Number(value))}
             style={{ marginBottom: 0 }}
           />
+          {effectiveCues.length > 0 ? (
+            <View>
+              <View
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 8,
+                }}
+              >
+                <AppText
+                  size="xs"
+                  weight="700"
+                  muted
+                  style={{ letterSpacing: 0.9, textTransform: 'uppercase' }}
+                >
+                  Subtitle sync
+                </AppText>
+                {syncOffset !== 0 ? (
+                  <Button
+                    title="Reset"
+                    variant="outline"
+                    small
+                    style={{ flexShrink: 0 }}
+                    onPress={() => changeSyncOffset(-syncOffsetRef.current)}
+                  />
+                ) : null}
+              </View>
+              <View style={{ marginTop: 8, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Subtitles earlier"
+                  onPressIn={() => beginSyncHold(-1)}
+                  onPressOut={endSyncHold}
+                  style={({ pressed }) => ({
+                    width: 44,
+                    height: 44,
+                    borderRadius: 22,
+                    borderWidth: 1,
+                    borderColor: theme.colors.border,
+                    backgroundColor: theme.colors.surface,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    opacity: pressed ? 0.7 : 1,
+                  })}
+                >
+                  <Minus size={18} weight="bold" color={theme.colors.text} />
+                </Pressable>
+                <AppText
+                  size="base"
+                  weight="700"
+                  style={{ flex: 1, textAlign: 'center', fontVariant: ['tabular-nums'] }}
+                >
+                  {syncOffset === 0
+                    ? 'In sync'
+                    : `${syncOffset > 0 ? '+' : '−'}${Math.abs(syncOffset).toFixed(1)}s`}
+                </AppText>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Subtitles later"
+                  onPressIn={() => beginSyncHold(1)}
+                  onPressOut={endSyncHold}
+                  style={({ pressed }) => ({
+                    width: 44,
+                    height: 44,
+                    borderRadius: 22,
+                    borderWidth: 1,
+                    borderColor: theme.colors.border,
+                    backgroundColor: theme.colors.surface,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    opacity: pressed ? 0.7 : 1,
+                  })}
+                >
+                  <Plus size={18} weight="bold" color={theme.colors.text} />
+                </Pressable>
+              </View>
+              <AppText size="xs" muted style={{ marginTop: 6 }}>
+                Shift subtitles to match the audio (+ shows them later). Hold to repeat. Saved for
+                this video.
+              </AppText>
+            </View>
+          ) : null}
           {source.kind === 'youtube' ? (
             <Select
               label="Video quality"
@@ -3399,6 +3657,11 @@ export function WatchPlayerView({
         error={bubble?.error ?? null}
         queued={bubbleQueued}
         showQueueStatus={settings.subtitleTap === 'persian'}
+        onWordTap={() => {
+          // A second tap on the bubbled word: web parity removes it from the
+          // queue (and closes the bubble in Persian + queue mode).
+          if (bubble) tapSubtitleWord(bubble.word, bubble.sentence, bubble.anchor ?? undefined)
+        }}
         resolving={resolving}
         onClose={() => setBubble(null)}
         onRetry={() => {
@@ -3431,7 +3694,15 @@ export function WatchPlayerView({
           updatedAt: '',
           videos: [],
         }))}
-        onSaved={() => setNotice('Video saved to your library.')}
+        onSaved={(saved) => {
+          // Shelf the video right away: words learned from here on file into
+          // the group it was just saved to, not the My Videos fallback.
+          const group = library.find((row) => row.id === saved.groupId)
+          if (group) {
+            setShelf({ groupId: group.id, categoryId: group.categoryId, title: saved.title })
+          }
+          setNotice('Video saved to your library.')
+        }}
         onOpenLibrary={() => {
           setSaveOpen(false)
           onOpenLibrary()

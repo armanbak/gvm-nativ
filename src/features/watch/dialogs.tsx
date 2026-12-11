@@ -226,7 +226,8 @@ export function SaveVideoSheet({
   onClose: () => void
   video: SaveVideoInput | null
   groups: VideoGroupWithVideos[]
-  onSaved?: () => void
+  /** Reports the saved row's group + title so the caller can shelf the video. */
+  onSaved?: (saved: { groupId: string; title: string }) => void
   onOpenLibrary: () => void
 }) {
   const { profile, theme } = useApp()
@@ -263,7 +264,7 @@ export function SaveVideoSheet({
         setStatus('That video is already saved in this group.')
         return
       }
-      onSaved?.()
+      onSaved?.({ groupId: saved.groupId, title: saved.title })
       onClose()
     } catch {
       setStatus('The video could not be saved. Try again.')

@@ -1,7 +1,7 @@
 import { useState } from 'react'
-import { View } from 'react-native'
+import { Pressable, View } from 'react-native'
 import * as Clipboard from 'expo-clipboard'
-import { ArrowCounterClockwise, CheckCircle, ClipboardText } from 'phosphor-react-native'
+import { ArrowCounterClockwise, ArrowLeft, CheckCircle, ClipboardText } from 'phosphor-react-native'
 import type { AiReviewInvalid, AiReviewResponse } from '@wortschatz/shared'
 import { useApp } from '@/state/app-provider'
 import { AppText } from '@/components/ui/text'
@@ -39,6 +39,25 @@ export function ReviewResult({
 
   return (
     <View style={{ gap: 10 }}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Back to the form"
+        onPress={onReset}
+        style={({ pressed }) => ({
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 6,
+          alignSelf: 'flex-start',
+          paddingVertical: 4,
+          paddingRight: 12,
+          opacity: pressed ? 0.7 : 1,
+        })}
+      >
+        <ArrowLeft size={16} weight="bold" color={theme.colors.textMuted} />
+        <AppText size="sm" weight="600" muted>
+          Back
+        </AppText>
+      </Pressable>
       <GradeCard
         score={review.grade.score}
         examGrade={review.grade.examGrade}

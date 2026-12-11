@@ -3,6 +3,7 @@ package expo.modules.focuslock
 import android.accessibilityservice.AccessibilityService
 import android.content.Context
 import android.content.Intent
+import android.graphics.Rect
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -140,6 +141,8 @@ class FocusLockService : AccessibilityService() {
   private var transitionTarget: String? = null
   private var transitionAllowCall = false
   private var watchdogRunning = false
+  private var lastHeartbeatAt = 0L
+  private var lastShadeCloseAt = 0L
   private var useOverlay = true
   private var overlay: FocusBlockerOverlay? = null
 
@@ -163,6 +166,13 @@ class FocusLockService : AccessibilityService() {
           return
         }
         val interactive = isInteractive()
+        // Liveness stamp for the guard service: if this process dies, the
+        // heartbeat goes stale and the guard raises the recovery notification.
+        val elapsed = SystemClock.elapsedRealtime()
+        if (elapsed - lastHeartbeatAt >= 4_000L) {
+          lastHeartbeatAt = elapsed
+          FocusLockStore.touchHeartbeat(this@FocusLockService)
+        }
         if (interactive) scheduleEvaluation(0L)
         handler.postDelayed(
           this,
@@ -177,6 +187,21 @@ class FocusLockService : AccessibilityService() {
 
   override fun onServiceConnected() {
     super.onServiceConnected()
+    setupConnected()
+  }
+
+  /**
+   * The system unbound us and wants us back (see [onUnbind] returning true).
+   * The watchdog was torn down in onUnbind, so run the full connect setup
+   * again — without this, a rebind left the service connected but polling
+   * nothing, and only an accessibility toggle revived it.
+   */
+  override fun onRebind(intent: Intent?) {
+    super.onRebind(intent)
+    setupConnected()
+  }
+
+  private fun setupConnected() {
     instance = this
     foregroundPackage = null
     foregroundClass = null
@@ -187,6 +212,9 @@ class FocusLockService : AccessibilityService() {
     transitionUntil = 0L
     transitionTarget = null
     transitionAllowCall = false
+    // Callbacks from a previous binding were removed in onUnbind; never let a
+    // stale `true` suppress the watchdog restart below.
+    watchdogRunning = false
     if (overlay == null) {
       // A crash here would make Android disable the accessibility service and
       // force the reader to toggle it. Fall back to the activity blocker.
@@ -349,15 +377,26 @@ class FocusLockService : AccessibilityService() {
       return
     }
 
-    val recents = isRecents(chosen, snapshot.allowed)
-    if (!recents && isAllowedApp(chosen, snapshot.allowed)) {
-      hideBlocker()
-      return
-    }
-    if (!recents && isSystemSurface(chosen)) {
-      // The shade, keyboard, keyguard and system dialogs may sit above the
-      // blocker. Leave it in place and wait for the surface to go away.
-      return
+    var recents = false
+    if (snapshot.mode == FocusLockStore.MODE_BLOCKED) {
+      // Selective block: only the chosen apps (plus the always-blocked set)
+      // are paused. Recents, the shade and every other app stay usable.
+      if (!shouldBlockInSelectiveMode(chosen, snapshot)) {
+        hideBlocker()
+        return
+      }
+    } else {
+      applyShadeGate(snapshot)
+      recents = isRecents(chosen, snapshot.allowed)
+      if (!recents && isAllowedApp(chosen, snapshot.allowed)) {
+        hideBlocker()
+        return
+      }
+      if (!recents && isSystemSurface(chosen)) {
+        // The shade, keyboard, keyguard and system dialogs may sit above the
+        // blocker. Leave it in place and wait for the surface to go away.
+        return
+      }
     }
 
     if (isBlockerVisible()) {
@@ -386,6 +425,141 @@ class FocusLockService : AccessibilityService() {
     if (packageName == this.packageName) return true
     if (packageName in allowed) return true
     return FocusLockStore.isCallOrClockPackage(this, packageName)
+  }
+
+  /** Selective mode: block the chosen apps and the always-blocked set only. */
+  private fun shouldBlockInSelectiveMode(
+    window: ForegroundWindow,
+    snapshot: FocusLockStore.Snapshot,
+  ): Boolean {
+    val packageName = window.packageName
+    if (packageName == this.packageName) return false
+    if (FocusLockStore.isAlwaysAllowed(this, packageName)) return false
+    if (FocusLockStore.isAlwaysBlocked(this, packageName)) return true
+    return packageName in snapshot.allowed
+  }
+
+  private enum class ShadeKind {
+    QUICK_SETTINGS,
+    NOTIFICATIONS,
+  }
+
+  /**
+   * Full-block shade gate: collapses the Android shade when the reader chose
+   * to keep quick settings and/or notifications unreachable during the lock.
+   * Best effort across OEMs — closing is attempted, never forced in a loop.
+   */
+  private fun applyShadeGate(snapshot: FocusLockStore.Snapshot) {
+    if (snapshot.allowQuickSettings && snapshot.allowNotifications) return
+    when (shadeKind()) {
+      ShadeKind.QUICK_SETTINGS -> if (!snapshot.allowQuickSettings) closeShade()
+      ShadeKind.NOTIFICATIONS -> if (!snapshot.allowNotifications) closeShade()
+      null -> Unit
+    }
+  }
+
+  private fun shadeKind(): ShadeKind? {
+    val list = try {
+      windows
+    } catch (_: Exception) {
+      null
+    } ?: return null
+    val density = resources.displayMetrics.density
+    for (window in list) {
+      if (window.type != AccessibilityWindowInfo.TYPE_SYSTEM) continue
+      val root = try {
+        window.root
+      } catch (_: Exception) {
+        null
+      } ?: continue
+      try {
+        if (root.packageName?.toString() != "com.android.systemui") continue
+        val className = root.className?.toString()?.lowercase(Locale.US) ?: ""
+        val bounds = Rect()
+        window.getBoundsInScreen(bounds)
+        val expanded = bounds.height() > (120 * density).toInt()
+        val headsUp =
+          className.contains("headsup") || className.contains("heads-up") ||
+            className.contains("heads_up")
+        if (!expanded && !headsUp) continue
+        return if (hasQuickSettingsMarker(root)) {
+          ShadeKind.QUICK_SETTINGS
+        } else {
+          ShadeKind.NOTIFICATIONS
+        }
+      } finally {
+        root.recycle()
+      }
+    }
+    return null
+  }
+
+  /** Bounded shallow scan for quick-settings tile classes inside the shade. */
+  private fun hasQuickSettingsMarker(root: android.view.accessibility.AccessibilityNodeInfo): Boolean {
+    val stack = mutableListOf<Pair<android.view.accessibility.AccessibilityNodeInfo, Int>>()
+    for (index in 0 until root.childCount) {
+      val child = try {
+        root.getChild(index)
+      } catch (_: Exception) {
+        null
+      } ?: continue
+      stack.add(child to 1)
+    }
+    var visited = 0
+    var found = false
+    while (stack.isNotEmpty() && visited < 600 && !found) {
+      val (node, depth) = stack.removeAt(stack.size - 1)
+      visited += 1
+      try {
+        val cls = node.className?.toString()?.lowercase(Locale.US) ?: ""
+        if (
+          cls.contains("quicksettings") || cls.contains("qstile") ||
+          cls.contains(".qs.") || cls.contains("tileservice")
+        ) {
+          found = true
+        } else if (depth < 8) {
+          for (index in 0 until node.childCount) {
+            val child = try {
+              node.getChild(index)
+            } catch (_: Exception) {
+              null
+            } ?: continue
+            stack.add(child to depth + 1)
+          }
+        }
+      } catch (_: Exception) {
+        // A racing window tree must not crash the service.
+      } finally {
+        try {
+          node.recycle()
+        } catch (_: Exception) {
+          // Already invalidated by the system during teardown.
+        }
+      }
+    }
+    for ((node, _) in stack) {
+      try {
+        node.recycle()
+      } catch (_: Exception) {
+        // Best-effort cleanup.
+      }
+    }
+    return found
+  }
+
+  private fun closeShade() {
+    val now = SystemClock.elapsedRealtime()
+    if (now - lastShadeCloseAt < 800L) return
+    lastShadeCloseAt = now
+    // There is no "close shade" global action and NOTIFICATIONS only toggles
+    // (which flaps). HOME always collapses the shade; in a full lock the
+    // blocker immediately covers the launcher again, so this is also the
+    // visible outcome: the shade bounces straight back to the blocker.
+    try {
+      performGlobalAction(GLOBAL_ACTION_HOME)
+    } catch (_: Exception) {
+      // Some OEMs expose no working action; the shade then simply stays.
+    }
   }
 
   /** System surfaces are not apps; they may legitimately cover the blocker. */
@@ -643,14 +817,19 @@ class FocusLockService : AccessibilityService() {
 
   /**
    * The system can unbind and later rebind an accessibility service (for
-   * example when the app process was recreated). Drop every stale callback so
-   * the next [onServiceConnected] starts from a clean slate.
+   * example when the app process was recreated, a battery killer throttled
+   * it, or the system recycles idle services). Drop every stale callback so
+   * the next bind starts from a clean slate — and return true so the system
+   * is allowed to rebind us via [onRebind]. Returning false here (the
+   * platform default) left the service permanently disconnected after the
+   * first unbind, forcing the reader to toggle accessibility off and on.
    */
   override fun onUnbind(intent: Intent?): Boolean {
     if (instance === this) instance = null
+    watchdogRunning = false
     handler.removeCallbacksAndMessages(null)
     overlay?.hide()
-    return super.onUnbind(intent)
+    return true
   }
 
   override fun onDestroy() {

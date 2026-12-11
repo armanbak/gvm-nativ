@@ -22,7 +22,7 @@ import { Section } from '@/components/ui/layout'
 import { AppText } from '@/components/ui/text'
 import { Button } from '@/components/ui/button'
 import { SegmentedControl, Select, Slider, Toggle } from '@/components/ui/field'
-import { clearSubtitleLayouts } from '@/features/watch/helpers'
+import { clearSubtitleLayouts, clearSubtitleSyncs } from '@/features/watch/helpers'
 
 const PLAYER_THEME_LABELS: Record<PlayerTheme, string> = {
   app: 'Match app',
@@ -266,10 +266,15 @@ export function PlayerSection() {
             }
           />
           <Button
-            title="Clear per-video positions"
+            title="Clear per-video positions and sync"
             variant="outline"
             small
-            onPress={() => void clearSubtitleLayouts().catch(() => undefined)}
+            onPress={() =>
+              void Promise.all([
+                clearSubtitleLayouts().catch(() => undefined),
+                clearSubtitleSyncs().catch(() => undefined),
+              ])
+            }
           />
         </View>
       </Section>

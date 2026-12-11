@@ -16,6 +16,8 @@ import { IconContext } from 'phosphor-react-native'
 import { AppProvider, useApp } from '@/state/app-provider'
 import { SyncProvider } from '@/state/sync-provider'
 import { ImmersiveProvider, useImmersiveChrome } from '@/state/immersive'
+import { MiniPlayerProvider } from '@/state/miniplayer'
+import { MiniPlayerOverlay } from '@/features/watch/miniplayer-view'
 import { AccountGate } from '@/features/account/account-gate'
 import { rgba } from '@/theme/tokens'
 
@@ -143,12 +145,13 @@ function Root() {
     }
     content = (
       <ThemeProvider value={navTheme}>
-        <StatusBar
-          hidden={immersive}
-          style={themeMode === 'dark' ? 'light' : 'dark'}
-        />
-        <View style={{ flex: 1 }}>
-          <Stack
+        <MiniPlayerProvider>
+          <StatusBar
+            hidden={immersive}
+            style={themeMode === 'dark' ? 'light' : 'dark'}
+          />
+          <View style={{ flex: 1 }}>
+            <Stack
             screenOptions={{
               headerShown: false,
               contentStyle: { backgroundColor: theme.colors.bg },
@@ -160,8 +163,10 @@ function Root() {
             <Stack.Screen name="focus-schedule" />
             <Stack.Screen name="words/new" options={{ animation: 'slide_from_bottom' }} />
             <Stack.Screen name="words/[wordId]" />
-          </Stack>
-        </View>
+            </Stack>
+            <MiniPlayerOverlay />
+          </View>
+        </MiniPlayerProvider>
       </ThemeProvider>
     )
   }

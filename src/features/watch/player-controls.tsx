@@ -21,6 +21,7 @@ import {
   ArrowsOutCardinal,
   ArrowsOutSimple,
   CheckCircle,
+  Clock,
   CloudArrowDown,
   DownloadSimple,
   EyeSlash,
@@ -42,7 +43,7 @@ import { formatSeconds } from './helpers'
 export const INLINE_DECK_HEIGHT = 152
 
 /** Visual download state, derived by the player from the manager store. */
-export type ChromeDownloadState = 'idle' | 'busy' | 'saved' | 'error'
+export type ChromeDownloadState = 'idle' | 'busy' | 'saved' | 'error' | 'queued' | 'paused'
 
 interface StageChromeProps {
   playing: boolean
@@ -295,6 +296,10 @@ function ControlDeck({
       <CheckCircle size={18} weight="fill" color={pc.accentStrong} />
     ) : downloadState === 'error' ? (
       <WarningCircle size={18} weight="fill" color={theme.colors.warningStrong} />
+    ) : downloadState === 'paused' ? (
+      <Pause size={18} weight="fill" color={pc.accentStrong} />
+    ) : downloadState === 'queued' ? (
+      <Clock size={17} weight="bold" color={pc.textMuted} />
     ) : (
       <DownloadSimple size={17} weight="bold" color={pc.textMuted} />
     )
@@ -437,7 +442,11 @@ function ControlDeck({
                 ? 'Downloaded for offline'
                 : downloadState === 'busy'
                   ? `Downloading ${percent}%`
-                  : 'Download for offline'
+                  : downloadState === 'paused'
+                    ? 'Download paused — tap to resume'
+                    : downloadState === 'queued'
+                      ? 'In the download queue — tap to pause'
+                      : 'Download for offline'
             }
             text="Download"
             active={downloadState === 'saved'}
@@ -569,7 +578,7 @@ export function PlayerStageChrome(props: StageChromeProps) {
           </Pressable>
         </View>
       )}
-      {!visible && downloadState === 'busy' ? (
+      {!visible && (downloadState === 'busy' || downloadState === 'paused' || downloadState === 'queued') ? (
         <View
           pointerEvents="none"
           style={[
@@ -582,9 +591,19 @@ export function PlayerStageChrome(props: StageChromeProps) {
             },
           ]}
         >
-          <CloudArrowDown size={15} weight="bold" color={pc.textMuted} />
+          {downloadState === 'paused' ? (
+            <Pause size={15} weight="fill" color={pc.textMuted} />
+          ) : (
+            <CloudArrowDown size={15} weight="bold" color={pc.textMuted} />
+          )}
           <AppText size="xs" weight="700" color={pc.text}>
-            {percent > 0 ? `${percent}%` : 'Saving…'}
+            {downloadState === 'paused'
+              ? 'Paused'
+              : downloadState === 'queued'
+                ? 'Queued'
+                : percent > 0
+                  ? `${percent}%`
+                  : 'Saving…'}
           </AppText>
         </View>
       ) : null}

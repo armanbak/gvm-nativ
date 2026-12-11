@@ -52,6 +52,12 @@ interface SubtitleBubbleProps {
   queued: boolean
   /** The tap action is "Persian + queue", so the queue status is shown. */
   showQueueStatus: boolean
+  /**
+   * The backdrop normally dismisses the bubble, but a press landing on the
+   * tapped word itself is routed here instead, so the second tap on a queued
+   * word removes it like on the web rather than only closing the bubble.
+   */
+  onWordTap?: () => void
   resolving: boolean
   onClose: () => void
   onRetry: () => void
@@ -89,6 +95,7 @@ export function SubtitleBubble({
   error,
   queued,
   showQueueStatus,
+  onWordTap,
   resolving,
   onClose,
   onRetry,
@@ -167,7 +174,24 @@ export function SubtitleBubble({
       <View style={styles.fill}>
         <Pressable
           style={StyleSheet.absoluteFill}
-          onPress={onClose}
+          onPress={(event) => {
+            const { pageX, pageY } = event.nativeEvent
+            // The modal backdrop covers the tapped word, so a second tap on
+            // it would never reach the subtitle: route presses near the word
+            // to the word handler (web parity: second tap removes it from
+            // the queue). Everywhere else still just dismisses.
+            const halfWidth = Math.min(220, Math.max(90, word.length * 10))
+            if (
+              onWordTap &&
+              anchor &&
+              Math.abs(pageX - anchor.x) <= halfWidth &&
+              Math.abs(pageY - anchor.y) <= 36
+            ) {
+              onWordTap()
+              return
+            }
+            onClose()
+          }}
           accessibilityLabel="Close meaning"
         />
         <View

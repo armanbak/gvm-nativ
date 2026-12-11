@@ -113,8 +113,17 @@ object FocusScheduleStore {
       ((end - System.currentTimeMillis() + 59_999L) / 60_000L).coerceAtLeast(1L).toInt()
     val allowed = FocusLockPackages.sanitize(context, schedule.allowedPackages)
     try {
-      FocusLockStore.start(context, remainingMinutes, allowed)
+      // Scheduled locks keep the legacy full-block behaviour (shade reachable).
+      FocusLockStore.start(
+        context,
+        remainingMinutes,
+        FocusLockStore.MODE_ALLOWED,
+        allowed,
+        allowQuickSettings = true,
+        allowNotifications = true,
+      )
       FocusLockService.onLockStarted()
+      FocusGuardService.start(context)
     } catch (_: Exception) {
       // A manual lock already runs, or the window is too short to matter.
     }

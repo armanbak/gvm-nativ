@@ -144,7 +144,7 @@ function html(videoId: string, startSeconds: number, autoPlay: boolean): string 
             try { qualities = event.target.getAvailableQualityLevels() || []; } catch (e) {}
             send('qualities', { qualities: qualities });
             if (timer) clearInterval(timer);
-            timer = setInterval(poll, 250);
+            timer = setInterval(poll, 100);
           },
           onStateChange: function (event) {
             send('state', { state: event.data });

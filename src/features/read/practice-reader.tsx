@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Pressable, View } from 'react-native'
 import { useRouter } from 'expo-router'
-import { CheckCircle, ListPlus, Sparkle, Trash, X, XCircle } from 'phosphor-react-native'
+import { ArrowLeft, CheckCircle, ListPlus, Sparkle, Trash, X, XCircle } from 'phosphor-react-native'
 import {
   CEFR_LEVELS,
   type AiReadingResponse,
@@ -399,6 +399,28 @@ export function PracticeReader() {
 
       {passage ? (
         <Card style={{ gap: 12 }}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Zurück zu den Texten"
+            onPress={() => {
+              setPassage(null)
+              setBubble(null)
+            }}
+            style={({ pressed }) => ({
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 6,
+              alignSelf: 'flex-start',
+              paddingVertical: 4,
+              paddingRight: 12,
+              opacity: pressed ? 0.7 : 1,
+            })}
+          >
+            <ArrowLeft size={16} weight="bold" color={theme.colors.textMuted} />
+            <AppText size="sm" weight="600" muted>
+              Zurück
+            </AppText>
+          </Pressable>
           <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8 }}>
             <View style={{ flex: 1, minWidth: 0 }}>
               <AppText size="md" weight="700">

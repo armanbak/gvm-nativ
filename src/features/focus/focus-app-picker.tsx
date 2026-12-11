@@ -8,6 +8,7 @@ import {
 } from 'react-native'
 import {
   CheckCircle,
+  LockSimple,
   MagnifyingGlass,
   WarningCircle,
 } from 'phosphor-react-native'
@@ -23,6 +24,7 @@ import type { FocusLockApp } from '../../../modules/focus-lock/src/FocusLockModu
  */
 export function FocusAppPicker({
   visible,
+  title = 'Allowed apps',
   apps,
   selected,
   loading,
@@ -32,6 +34,7 @@ export function FocusAppPicker({
   onRetry,
 }: {
   visible: boolean
+  title?: string
   apps: FocusLockApp[]
   selected: string[]
   loading: boolean
@@ -62,7 +65,7 @@ export function FocusAppPicker({
     <Sheet
       visible={visible}
       onClose={close}
-      title="Allowed apps"
+      title={title}
       height={92}
       footer={<Button title="Done" variant="primary" full onPress={close} />}
     >
@@ -94,6 +97,38 @@ export function FocusAppPicker({
             fontSize: 15,
           }}
         />
+      </View>
+
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 11,
+          paddingVertical: 8,
+          paddingHorizontal: 8,
+          marginBottom: 4,
+        }}
+      >
+        <View
+          style={{
+            width: 38,
+            height: 38,
+            borderRadius: 10,
+            backgroundColor: theme.colors.surface2,
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          <LockSimple size={17} weight="fill" color={theme.colors.textMuted} />
+        </View>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <AppText size="sm" weight="500" muted numberOfLines={1}>
+            Settings, installers, stores & launchers
+          </AppText>
+        </View>
+        <AppText size="xs" weight="700" muted>
+          Always blocked
+        </AppText>
       </View>
 
       {loading ? (
@@ -138,7 +173,7 @@ export function FocusAppPicker({
                 key={app.packageName}
                 accessibilityRole="checkbox"
                 accessibilityState={{ checked: active }}
-                accessibilityLabel={`${app.label}${active ? ', allowed' : ''}`}
+                accessibilityLabel={`${app.label}${active ? (title === 'Blocked apps' ? ', blocked' : ', allowed') : ''}`}
                 onPress={() => onToggle(app.packageName)}
                 style={({ pressed }) => ({
                   flexDirection: 'row',

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Pressable, TextInput, View } from 'react-native'
-import { CaretDown, CheckCircle, WarningCircle } from 'phosphor-react-native'
+import { ArrowLeft, CaretDown, CheckCircle, WarningCircle } from 'phosphor-react-native'
 import {
   WORD_TYPE_LABELS,
   entryFileKey,
@@ -73,11 +73,14 @@ export function ImportReview({
   target,
   onImported,
   onReset,
+  onBack,
 }: {
   input: ImportInput
   target?: ImportTarget
   onImported: () => void
   onReset: () => void
+  /** Return to the form above without wiping what was typed/fetched. */
+  onBack?: () => void
 }) {
   const { profile, theme } = useApp()
   const userId = profile?.id
@@ -230,6 +233,27 @@ export function ImportReview({
 
   return (
     <View style={{ gap: 10 }}>
+      {onBack ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Back to the form"
+          onPress={onBack}
+          style={({ pressed }) => ({
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 6,
+            alignSelf: 'flex-start',
+            paddingVertical: 4,
+            paddingRight: 12,
+            opacity: pressed ? 0.7 : 1,
+          })}
+        >
+          <ArrowLeft size={16} weight="bold" color={theme.colors.textMuted} />
+          <AppText size="sm" weight="600" muted>
+            Back
+          </AppText>
+        </Pressable>
+      ) : null}
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
         <AppText size="xs" weight="700" muted style={{ letterSpacing: 0.6, textTransform: 'uppercase' }}>
           {chosen} of {total} {total === 1 ? 'word' : 'words'} will be imported

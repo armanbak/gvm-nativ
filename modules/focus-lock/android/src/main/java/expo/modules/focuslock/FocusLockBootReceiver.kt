@@ -13,6 +13,9 @@ class FocusLockBootReceiver : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent?) {
     FocusLockStore.restore(context)
     FocusScheduleStore.restore(context)
-    if (FocusLockStore.isActive(context)) FocusLockService.onLockStarted()
+    if (FocusLockStore.isActive(context)) {
+      FocusLockService.onLockStarted()
+      FocusGuardService.start(context)
+    }
   }
 }
