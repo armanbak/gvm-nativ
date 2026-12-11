@@ -92,7 +92,8 @@ export function AccountSection() {
   }
 
   const others = profiles.filter((entry) => entry.id !== profile.id)
-  const linkedUrl = profile.serverUrl?.replace(/\/+$/, '') ?? null
+  const serverHost = profile.serverUrl?.replace(/\/api\/?$/i, '').replace(/\/+$/, '') ?? null
+  const linkedUrl = profile.serverUserId ? serverHost : null
 
   return (
     <>
@@ -115,7 +116,11 @@ export function AccountSection() {
               {profile.name}
             </AppText>
             <AppText size="sm" muted numberOfLines={1}>
-              {linkedUrl ? `Linked to ${linkedUrl}` : 'Local profile · stored on this device'}
+              {linkedUrl
+                ? `Linked to ${linkedUrl}`
+                : serverHost
+                  ? `${serverHost} · choose a sync account in Server sync`
+                  : 'Local profile · stored on this device'}
             </AppText>
           </View>
         </View>
@@ -188,7 +193,11 @@ export function AccountSection() {
                     {entry.name}
                   </AppText>
                   <AppText size="xs" muted numberOfLines={1}>
-                    {entry.serverUrl ? 'Linked profile' : 'Local profile'}
+                    {entry.serverUserId
+                      ? 'Linked profile'
+                      : entry.serverUrl
+                        ? 'Sync account not chosen'
+                        : 'Local profile'}
                   </AppText>
                 </View>
                 <Button

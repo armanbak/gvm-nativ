@@ -1,52 +1,34 @@
-import Svg, { Circle, Path, Rect } from 'react-native-svg'
+import Svg, { Defs, LinearGradient, Path, Rect, Stop } from 'react-native-svg'
 import { useApp } from '@/state/app-provider'
 import { View } from 'react-native'
 import { AppText } from '@/components/ui/text'
 
-/** The Wortschatz mark, identical to the web app's logo geometry. */
+/**
+ * The Wortschatz mark: a flowing cursive w — one smooth handwritten stroke
+ * with rounded valleys — in white on a subtle indigo gradient tile. One
+ * geometry everywhere: this component, `assets/images/logo-icon.svg` (app
+ * tile) and `logo-mark.svg` (bare mark). In-app the gradient follows the
+ * reader's accent; the launcher icon is the fixed indigo-to-violet brand
+ * gradient.
+ */
 export function LogoMark({ size = 40 }: { size?: number }) {
   const { theme } = useApp()
   return (
     <Svg width={size} height={size} viewBox="0 0 64 64">
-      <Rect x="2" y="2" width="60" height="60" rx="10" fill={theme.colors.accent} />
+      <Defs>
+        <LinearGradient id="logo-tile" x1="0" y1="0" x2="1" y2="1">
+          <Stop offset="0" stopColor={theme.colors.accent} />
+          <Stop offset="1" stopColor={theme.colors.accentStrong} />
+        </LinearGradient>
+      </Defs>
+      <Rect x="2" y="2" width="60" height="60" rx="15" fill="url(#logo-tile)" />
       <Path
-        d="M32 25.5c-3.6-2.9-8.4-4.4-13.4-4.4H15v21.4h3.4c5 0 9.9 1.5 13.6 4.4"
+        d="M12.5 14.5C14.5 26 17 38 20.5 44.5C22 47.5 25 47 26.5 43.5C28.5 38 30 31 31.5 28C32.5 25.5 34 26 34.8 30C36 36 37.5 41 39.5 44.5C41 47.5 44 47 45.5 43.5C47.5 37 49.5 25 51.5 14.5"
         fill="none"
-        stroke="#fff"
-        strokeWidth="3"
+        stroke="#FFFFFF"
+        strokeWidth="6.2"
         strokeLinecap="round"
-        strokeLinejoin="round"
       />
-      <Path
-        d="M32 25.5c3.6-2.9 8.4-4.4 13.4-4.4H49v21.4h-3.4c-5 0-9.9 1.5-13.6 4.4"
-        fill="none"
-        stroke="#fff"
-        strokeWidth="3"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <Path
-        d="M35 30.5 38.5 37.5 42 30.5"
-        fill="none"
-        stroke="#fff"
-        strokeWidth="2.4"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <Path
-        d="M42 30.5 45.5 37.5 49 30.5"
-        fill="none"
-        stroke="#fff"
-        strokeWidth="2.4"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <Circle cx="26" cy="50" r="3" fill={theme.colors.derSoft} />
-      <Circle cx="32" cy="50" r="3" fill={theme.colors.dieSoft} />
-      <Circle cx="38" cy="50" r="3" fill={theme.colors.dasSoft} />
-      <Circle cx="26" cy="50" r="1.6" fill={theme.colors.der} />
-      <Circle cx="32" cy="50" r="1.6" fill={theme.colors.die} />
-      <Circle cx="38" cy="50" r="1.6" fill={theme.colors.das} />
     </Svg>
   )
 }

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, type ReactNode } from 'react'
 import {
   PanResponder,
   Pressable,
@@ -10,8 +10,10 @@ import {
 import Animated, {
   Easing,
   useAnimatedStyle,
+  useDerivedValue,
   useSharedValue,
   withTiming,
+  type SharedValue,
 } from 'react-native-reanimated'
 import { LinearGradient } from 'expo-linear-gradient'
 import {
@@ -23,6 +25,8 @@ import {
   CheckCircle,
   Clock,
   CloudArrowDown,
+  CornersIn,
+  CornersOut,
   DownloadSimple,
   EyeSlash,
   Pause,
@@ -48,7 +52,18 @@ export type ChromeDownloadState = 'idle' | 'busy' | 'saved' | 'error' | 'queued'
 interface StageChromeProps {
   playing: boolean
   position: number
+  /**
+   * Live playback clock in seconds, updated on the UI thread by the player
+   * screen. The seek bar animates from this shared value instead of
+   * re-rendering React at the native time-update rate.
+   */
+  clock: SharedValue<number>
   duration: number
+  /** Fullscreen local video is scaled to cover (crop) instead of fit. */
+  fitCover?: boolean
+  /** Offer the Fit/Fill toggle (fullscreen, local file). */
+  canToggleFit?: boolean
+  onToggleFit?: () => void
   seekSeconds: number
   visible: boolean
   fullscreen: boolean
@@ -87,30 +102,41 @@ function clamp(value: number, min = 0, max = 1): number {
   return Math.min(max, Math.max(min, value))
 }
 
-/** Web .player-seek: 4px track, solid 13px thumb with a 4px accent halo. */
+/**
+ * Web .player-seek: slim track, solid thumb with an accent halo.
+ *
+ * The fill and thumb are driven by shared values (the live playback clock, or
+ * the scrub position while dragging) and animated with transforms on the UI
+ * thread. The previous version set React state on every time tick and every
+ * pan move, re-rendering the whole player screen and laying out a percentage
+ * width each frame — the visible progress-bar lag.
+ */
 function SeekBar({
   position,
   duration,
+  clock,
   onSeekTo,
   pc,
 }: {
   position: number
   duration: number
+  clock: SharedValue<number>
   onSeekTo: (seconds: number) => void
   pc: PlayerThemeColors
 }) {
-  const [width, setWidth] = useState(0)
-  const [scrub, setScrub] = useState<number | null>(null)
+  const widthSV = useSharedValue(0)
+  const scrubbing = useSharedValue(0)
+  const scrubPos = useSharedValue(0)
   const widthRef = useRef(0)
   const durationRef = useRef(duration)
   const onSeekRef = useRef(onSeekTo)
 
   useEffect(() => {
-    widthRef.current = width
     durationRef.current = duration
     onSeekRef.current = onSeekTo
   })
 
+  /* eslint-disable react-hooks/immutability -- shared values are mutable by design; the responder writes them on the UI thread */
   const responder = useMemo(
     () =>
       // eslint-disable-next-line react-hooks/refs -- handlers read refs at event time
@@ -120,27 +146,52 @@ function SeekBar({
         onPanResponderTerminationRequest: () => false,
         onPanResponderGrant: (event) => {
           if (widthRef.current <= 0 || durationRef.current <= 0) return
-          setScrub(clamp(event.nativeEvent.locationX / widthRef.current) * durationRef.current)
+          scrubbing.value = 1
+          scrubPos.value =
+            clamp(event.nativeEvent.locationX / widthRef.current) * durationRef.current
         },
         onPanResponderMove: (event) => {
           if (widthRef.current <= 0 || durationRef.current <= 0) return
-          setScrub(clamp(event.nativeEvent.locationX / widthRef.current) * durationRef.current)
+          scrubbing.value = 1
+          scrubPos.value =
+            clamp(event.nativeEvent.locationX / widthRef.current) * durationRef.current
         },
         onPanResponderRelease: (event) => {
           if (widthRef.current > 0 && durationRef.current > 0) {
             const ratio = clamp(event.nativeEvent.locationX / widthRef.current)
             onSeekRef.current(ratio * durationRef.current)
           }
-          setScrub(null)
+          scrubbing.value = 0
         },
-        onPanResponderTerminate: () => setScrub(null),
+        onPanResponderTerminate: () => {
+          scrubbing.value = 0
+        },
       }),
-    [],
+    [scrubbing, scrubPos],
   )
+  /* eslint-enable react-hooks/immutability */
 
-  const painted = scrub ?? position
-  const ratio = duration > 0 ? clamp(painted / duration) : 0
-  const thumbLeft = Math.max(0, Math.min(Math.max(0, width - 14), ratio * width - 7))
+  const ratio = useDerivedValue(() => {
+    const shown = scrubbing.value === 1 ? scrubPos.value : clock.value
+    return duration > 0 ? clamp(shown / duration) : 0
+  }, [duration, clock, scrubbing, scrubPos])
+
+  const fillStyle = useAnimatedStyle(() => ({
+    transform: [{ scaleX: Math.max(0, Math.min(1, ratio.value)) }],
+  }))
+  const thumbStyle = useAnimatedStyle(() => ({
+    transform: [
+      { translateX: ratio.value * widthSV.value - 7 },
+      { scale: scrubbing.value === 1 ? 1.3 : 1 },
+    ],
+  }))
+  const haloStyle = useAnimatedStyle(() => ({
+    transform: [
+      { translateX: ratio.value * widthSV.value - 11 },
+      { scale: scrubbing.value === 1 ? 1.3 : 1 },
+    ],
+    opacity: scrubbing.value === 1 ? 1 : 0.75,
+  }))
 
   return (
     <View
@@ -150,38 +201,31 @@ function SeekBar({
       accessibilityValue={{
         min: 0,
         max: Math.round(duration),
-        now: Math.round(painted),
+        now: Math.round(position),
       }}
-      onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
+      onLayout={(event) => {
+        const next = event.nativeEvent.layout.width
+        widthRef.current = next
+        widthSV.value = next
+      }}
       style={[styles.seekHit, duration <= 0 && { opacity: 0.4 }]}
     >
-      <View style={[styles.seekTrack, { backgroundColor: rgba(pc.text, 0.14) }]}>
-        <View
+      <View style={[styles.seekTrack, { backgroundColor: rgba(pc.text, 0.16) }]}>
+        <Animated.View
           style={[
             styles.seekFill,
-            { width: `${ratio * 100}%`, backgroundColor: pc.accent },
+            { backgroundColor: pc.accent, transformOrigin: 'left center' },
+            fillStyle,
           ]}
         />
       </View>
-      <View
+      <Animated.View
         pointerEvents="none"
-        style={[
-          styles.seekHalo,
-          {
-            left: thumbLeft - 4,
-            backgroundColor: rgba(pc.accent, 0.18),
-          },
-        ]}
+        style={[styles.seekHalo, { backgroundColor: rgba(pc.accent, 0.22) }, haloStyle]}
       />
-      <View
+      <Animated.View
         pointerEvents="none"
-        style={[
-          styles.seekThumb,
-          {
-            left: thumbLeft,
-            backgroundColor: pc.text,
-          },
-        ]}
+        style={[styles.seekThumb, { backgroundColor: pc.text }, thumbStyle]}
       />
     </View>
   )
@@ -249,6 +293,7 @@ function DeckButton({
 function ControlDeck({
   playing,
   position,
+  clock,
   duration,
   seekSeconds,
   fullscreen,
@@ -259,6 +304,9 @@ function ControlDeck({
   canDownload,
   canMoveSubtitles,
   moveSubtitles,
+  fitCover = false,
+  canToggleFit = false,
+  onToggleFit,
   insetBottom,
   insetLeft,
   insetRight,
@@ -274,7 +322,20 @@ function ControlDeck({
 }: StageChromeProps) {
   const { theme, settings } = useApp()
   const viewport = useWindowDimensions()
-  const pc = playerThemeColors(settings, theme)
+  const basePc = playerThemeColors(settings, theme)
+  // Fullscreen the deck floats over the picture on a dark scrim, so it reads
+  // the same whatever player theme the inline deck uses.
+  const pc: PlayerThemeColors = fullscreen
+    ? {
+        ...basePc,
+        surface: 'rgba(10,12,18,0.92)',
+        surface2: 'rgba(255,255,255,0.10)',
+        border: 'rgba(255,255,255,0.16)',
+        text: '#ffffff',
+        textMuted: 'rgba(255,255,255,0.74)',
+        accentSoft: rgba(basePc.accent, 0.28),
+      }
+    : basePc
   const percent = Math.round(downloadProgress * 100)
   const showLabels = viewport.width >= 640
   const wide = viewport.width >= 640
@@ -315,7 +376,7 @@ function ControlDeck({
       >
         {formatSeconds(position)}
       </AppText>
-      <SeekBar position={position} duration={duration} onSeekTo={onSeekTo} pc={pc} />
+      <SeekBar position={position} duration={duration} clock={clock} onSeekTo={onSeekTo} pc={pc} />
       <AppText
         size="xs"
         weight="500"
@@ -333,6 +394,7 @@ function ControlDeck({
       onLayout={reportHeight}
       style={[
         styles.deck,
+        fullscreen ? styles.deckFullscreen : null,
         {
           borderTopColor: pc.border,
           paddingTop: fullscreen ? 10 : wide ? 14 : 12,
@@ -344,10 +406,14 @@ function ControlDeck({
     >
       <LinearGradient
         pointerEvents="none"
-        colors={[pc.surface, pc.surface2]}
+        colors={
+          fullscreen
+            ? ['rgba(3,4,8,0)', 'rgba(3,4,8,0.62)', 'rgba(3,4,8,0.9)']
+            : [pc.surface, pc.surface2]
+        }
         start={{ x: 0.5, y: 0 }}
         end={{ x: 0.5, y: 1 }}
-        style={StyleSheet.absoluteFill}
+        style={fullscreen ? styles.fsScrim : StyleSheet.absoluteFill}
       />
       <View style={styles.transportRow}>
         <Pressable
@@ -455,6 +521,24 @@ function ControlDeck({
             onPress={onDownload}
           />
         ) : null}
+        {fullscreen && canToggleFit ? (
+          <DeckButton
+            pc={pc}
+            icon={
+              fitCover ? (
+                <CornersIn size={16} weight="bold" color={fitCover ? pc.accentStrong : pc.textMuted} />
+              ) : (
+                <CornersOut size={16} weight="bold" color={pc.textMuted} />
+              )
+            }
+            label={fitCover ? 'Fit whole video in screen' : 'Fill the whole screen'}
+            text={fitCover ? 'Fit' : 'Fill'}
+            active={fitCover}
+            size={40}
+            showLabel={showLabels}
+            onPress={onToggleFit}
+          />
+        ) : null}
         {fullscreen ? (
           <DeckButton
             pc={pc}
@@ -539,7 +623,7 @@ export function PlayerStageChrome(props: StageChromeProps) {
   return (
     <>
       {visible ? (
-        <Animated.View pointerEvents="box-none" style={deckStyle}>
+        <Animated.View pointerEvents="box-none" style={[styles.fsDeck, deckStyle]}>
           <ControlDeck {...props} />
         </Animated.View>
       ) : (
@@ -616,6 +700,24 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     borderTopWidth: 1,
   },
+  deckFullscreen: {
+    overflow: 'visible',
+    borderTopWidth: 0,
+  },
+  fsScrim: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: -32,
+    bottom: 0,
+  },
+  fsDeck: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: 5,
+  },
   transportRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -677,23 +779,32 @@ const styles = StyleSheet.create({
     borderRadius: 2,
     overflow: 'hidden',
   },
-  seekFill: { height: 4, borderRadius: 2 },
+  seekFill: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    bottom: 0,
+    width: '100%',
+    borderRadius: 2,
+  },
   seekHalo: {
     position: 'absolute',
-    width: 21,
-    height: 21,
+    width: 22,
+    height: 22,
     borderRadius: 999,
-    top: 3.5,
+    left: 0,
+    top: 3,
   },
   seekThumb: {
     position: 'absolute',
-    width: 13,
-    height: 13,
+    width: 14,
+    height: 14,
     borderRadius: 999,
-    top: 7.5,
+    left: 0,
+    top: 7,
     shadowColor: '#000',
-    shadowOpacity: 0.25,
-    shadowRadius: 3,
+    shadowOpacity: 0.3,
+    shadowRadius: 4,
     shadowOffset: { width: 0, height: 1 },
     elevation: 2,
   },

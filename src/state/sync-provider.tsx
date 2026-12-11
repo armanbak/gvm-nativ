@@ -20,7 +20,7 @@ const MAX_BACKOFF = 5 * 60_000
 export function SyncProvider({ children }: { children: ReactNode }) {
   const { ready, profile, bumpDataVersion } = useApp()
   const profileId = profile?.id ?? null
-  const linked = Boolean(profile?.serverUrl)
+  const linked = Boolean(profile?.serverUrl && profile?.serverUserId)
 
   useEffect(() => {
     if (!ready || !profileId || !linked) return

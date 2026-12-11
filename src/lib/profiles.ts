@@ -1,5 +1,6 @@
 import { DEFAULT_SETTINGS, normalizeSettings, type Settings } from '@wortschatz/shared/settings'
 import { getDb, kvDelete, kvGet, kvSet, newId, nowIso } from './db'
+import { DEFAULT_SERVER_URL } from './api'
 import { deleteDownloadedFile, listVideoDownloads } from './downloads'
 import { deleteServerToken, saveServerToken } from './server-token'
 
@@ -85,12 +86,15 @@ export async function createLocalProfile(
   const id = newId()
   const now = nowIso()
   const normalized = normalizeSettings({ ...DEFAULT_SETTINGS, ...settings })
+  // New accounts start on the default server; the user still chooses (or
+  // creates) the sync account on it before anything syncs.
   await db.runAsync(
-    `INSERT INTO profiles (id, name, settings_json, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?)`,
+    `INSERT INTO profiles (id, name, settings_json, server_url, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?)`,
     id,
     name,
     JSON.stringify(normalized),
+    DEFAULT_SERVER_URL,
     now,
     now,
   )

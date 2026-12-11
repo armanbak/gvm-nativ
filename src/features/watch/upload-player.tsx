@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, StyleSheet, Pressable, View } from 'react-native'
-import { useVideoPlayer, VideoView } from 'expo-video'
+import { useVideoPlayer, VideoView, type VideoContentFit } from 'expo-video'
 import { WarningCircle } from 'phosphor-react-native'
 import { AppText } from '@/components/ui/text'
 import { Button } from '@/components/ui/button'
@@ -19,6 +19,12 @@ interface UploadPlayerProps {
   toggleSignal?: { nonce: number } | null
   /** Fill a parent stage instead of keeping the inline 16:9 shape. */
   fill?: boolean
+  /** How the picture scales inside its stage. Fullscreen defaults to `cover`
+      so the video truly fills the screen; callers can toggle back to `contain`. */
+  contentFit?: VideoContentFit
+  /** Changing this remounts only the native surface (same player instance),
+      which clears a stale TextureView size after an orientation swing. */
+  surfaceKey?: string
   /** Fullscreen uses the app's own controls so subtitles stay on top. */
   nativeControls?: boolean
   onTime?: (time: number) => void
@@ -29,6 +35,8 @@ interface UploadPlayerProps {
   onTap?: () => void
   /** Reports a load/play failure so the chrome can stand down its play button. */
   onPlaybackError?: (message: string | null) => void
+  /** Natural pixel size of the video track, once known (drives fullscreen orientation). */
+  onVideoSize?: (width: number, height: number) => void
 }
 
 /** Local video playback with the same signals as the YouTube wrapper. */
@@ -41,6 +49,8 @@ export function UploadPlayer({
   seekSignal,
   toggleSignal,
   fill = false,
+  contentFit = 'contain',
+  surfaceKey,
   nativeControls = true,
   onTime,
   onPlayingChange,
@@ -48,6 +58,7 @@ export function UploadPlayer({
   onEnded,
   onTap,
   onPlaybackError,
+  onVideoSize,
 }: UploadPlayerProps) {
   const player = useVideoPlayer(uri, (instance) => {
     instance.timeUpdateEventInterval = 0.1
@@ -72,10 +83,22 @@ export function UploadPlayer({
   // Parents pass inline callbacks (new identity every render); keep the
   // latest in refs so the native listeners subscribe once per player instead
   // of being torn down and re-added on every parent re-render.
-  const callbacksRef = useRef({ onTime, onDurationChange, onPlayingChange, onEnded, onPlaybackError })
+  const callbacksRef = useRef({ onTime, onDurationChange, onPlayingChange, onEnded, onPlaybackError, onVideoSize })
   useEffect(() => {
-    callbacksRef.current = { onTime, onDurationChange, onPlayingChange, onEnded, onPlaybackError }
-  }, [onTime, onDurationChange, onPlayingChange, onEnded, onPlaybackError])
+    callbacksRef.current = { onTime, onDurationChange, onPlayingChange, onEnded, onPlaybackError, onVideoSize }
+  }, [onTime, onDurationChange, onPlayingChange, onEnded, onPlaybackError, onVideoSize])
+  /** The duration cannot change frame to frame; only forward real changes so
+      parents do not re-render on every 100ms time tick. */
+  const lastDuration = useRef(0)
+  const lastSize = useRef('')
+  const reportVideoSize = useCallback((): void => {
+    const size = player.videoTrack?.size ?? player.availableVideoTracks[0]?.size
+    if (!size || size.width <= 0 || size.height <= 0) return
+    const key = `${size.width}x${size.height}`
+    if (key === lastSize.current) return
+    lastSize.current = key
+    callbacksRef.current.onVideoSize?.(size.width, size.height)
+  }, [player])
   const startSecondsRef = useRef(startSeconds)
   const autoPlayRef = useRef(autoPlay)
   useEffect(() => {
@@ -86,7 +109,11 @@ export function UploadPlayer({
   useEffect(() => {
     const timeSub = player.addListener('timeUpdate', (event) => {
       callbacksRef.current.onTime?.(event.currentTime)
-      if (player.duration > 0) callbacksRef.current.onDurationChange?.(player.duration)
+      if (player.duration > 0 && player.duration !== lastDuration.current) {
+        lastDuration.current = player.duration
+        callbacksRef.current.onDurationChange?.(player.duration)
+      }
+      reportVideoSize()
     })
     const playingSub = player.addListener('playingChange', (event) => {
       callbacksRef.current.onPlayingChange?.(event.isPlaying)
@@ -102,6 +129,7 @@ export function UploadPlayer({
       callbacksRef.current.onPlaybackError?.(message)
       // `currentTime` set before the native item exists is ignored, which used
       // to restart every offline copy at 0:00 instead of its saved position.
+      if (event.status === 'readyToPlay') reportVideoSize()
       if (event.status === 'readyToPlay' && !startApplied.current) {
         startApplied.current = true
         if (startSecondsRef.current > 0) player.currentTime = startSecondsRef.current
@@ -114,7 +142,7 @@ export function UploadPlayer({
       endSub.remove()
       statusSub.remove()
     }
-  }, [player])
+  }, [player, reportVideoSize])
 
   function retryPlayback(): void {
     setFailure(null)
@@ -175,9 +203,10 @@ export function UploadPlayer({
   return (
     <View style={fill ? styles.fillStage : styles.stage}>
       <VideoView
+        key={surfaceKey}
         player={player}
         style={styles.video}
-        contentFit="contain"
+        contentFit={contentFit}
         nativeControls={nativeControls}
         // A TextureView honours the inline card's rounded corners and lets the
         // app's subtitle/chrome overlays paint over the picture on Android.

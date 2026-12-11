@@ -23,6 +23,13 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * Every new profile is created pointing at this server. Choosing (or
+ * creating) a sync account on it is a separate, explicit user step, so a
+ * fresh profile has the address but no account linked yet.
+ */
+export const DEFAULT_SERVER_HOST = 'wortschatz.arm86bak.workers.dev'
+
 /** Turns `example.com` into `https://example.com/api`, keeping a path prefix. */
 export function normalizeServerUrl(input: string): string {
   let value = input.trim()
@@ -33,13 +40,17 @@ export function normalizeServerUrl(input: string): string {
   return value
 }
 
+/** Normalized default server address for new profiles. */
+export const DEFAULT_SERVER_URL = normalizeServerUrl(DEFAULT_SERVER_HOST)
+
 export async function serverConfig(profileId: string): Promise<ServerConfig | null> {
   const db = await getDb()
   const row = await db.getFirstAsync<{ server_url: string | null; server_user_id: string | null }>(
     'SELECT server_url, server_user_id FROM profiles WHERE id = ?',
     profileId,
   )
-  if (!row?.server_url) return null
+  // A default address alone is not a link: sync/AI need a chosen account.
+  if (!row?.server_url || !row?.server_user_id) return null
   const token = await readServerToken(profileId)
   return { baseUrl: row.server_url, token, userId: row.server_user_id }
 }

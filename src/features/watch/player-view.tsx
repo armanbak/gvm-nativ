@@ -372,7 +372,18 @@ export function WatchPlayerView({
   const [stackHeight, setStackHeight] = useState(0)
   /** Scroll offset of the page below the stack; slides the stack away with it. */
   const stackScrollY = useSharedValue(0)
-  const [picOuter, setPicOuter] = useState({ width: 0, height: 0 })
+  /**
+   * Live playback clock (seconds) for the seek bar, updated on the UI thread
+   * at the native time-update rate. React state `time` below is repainted at
+   * most once per second / cue change — the seek bar never waits for React.
+   */
+  const playbackClock = useSharedValue(target?.download?.positionSeconds ?? 0)
+  const paintedRef = useRef({ sec: -1, cue: -1 })
+  const [videoSize, setVideoSize] = useState<{ width: number; height: number } | null>(null)
+  /** Fullscreen local video fills the screen (cropped) until toggled to Fit. */
+  const [fsFitCover, setFsFitCover] = useState(true)
+  const [fsDeckHeight, setFsDeckHeight] = useState(0)
+  const fullscreenRef = useRef(false)
   const picInnerRef = useRef<ComponentRef<typeof View>>(null)
   const [followedChannelIds, setFollowedChannelIds] = useState<Set<string>>(new Set())
   const [followBusy, setFollowBusy] = useState(false)
@@ -555,8 +566,14 @@ export function WatchPlayerView({
 
   const desiredOrientation = useRef<ScreenOrientation.OrientationLock | null>(null)
   useEffect(() => {
+    fullscreenRef.current = fullscreen
+    // A portrait phone recording belongs in portrait fullscreen; everything
+    // else (YouTube, landscape files, unknown size) goes landscape.
+    const portraitVideo = videoSize !== null && videoSize.height > videoSize.width
     const target = fullscreen
-      ? ScreenOrientation.OrientationLock.LANDSCAPE
+      ? portraitVideo
+        ? ScreenOrientation.OrientationLock.PORTRAIT_UP
+        : ScreenOrientation.OrientationLock.LANDSCAPE
       : ScreenOrientation.OrientationLock.PORTRAIT_UP
     desiredOrientation.current = target
     let cancelled = false
@@ -582,7 +599,7 @@ export function WatchPlayerView({
     return () => {
       cancelled = true
     }
-  }, [fullscreen])
+  }, [fullscreen, videoSize])
 
   // The same flag hides the tab bar, status bar and Android navigation bar.
   useEffect(() => {
@@ -889,6 +906,10 @@ export function WatchPlayerView({
     setQueue([])
     setBubble(null)
     setRelated([])
+    timeRef.current = resumeSeconds
+    playbackClock.value = resumeSeconds
+    paintedRef.current = { sec: -1, cue: -1 }
+    setVideoSize(null)
     setTime(resumeSeconds)
     setStartAt(resumeSeconds)
     setDuration(video?.durationSeconds ?? 0)
@@ -1003,6 +1024,10 @@ export function WatchPlayerView({
     setDownloadSheetOpen(false)
     setQueue([])
     setBubble(null)
+    timeRef.current = 0
+    playbackClock.value = 0
+    paintedRef.current = { sec: -1, cue: -1 }
+    setVideoSize(null)
     setTime(0)
     setStartAt(0)
     setDuration(0)
@@ -1034,6 +1059,10 @@ export function WatchPlayerView({
     setPastedText('')
     setQueue([])
     setBubble(null)
+    timeRef.current = 0
+    playbackClock.value = 0
+    paintedRef.current = { sec: -1, cue: -1 }
+    setVideoSize(null)
     setTime(0)
     setStartAt(0)
     setDuration(0)
@@ -1107,6 +1136,9 @@ export function WatchPlayerView({
   function seekBy(delta: number): void {
     const limit = durationRef.current > 0 ? durationRef.current : timeRef.current + Math.abs(delta)
     const next = Math.max(0, Math.min(limit, timeRef.current + delta))
+    timeRef.current = next
+    playbackClock.value = next
+    paintedRef.current = { sec: Math.floor(next), cue: -1 }
     setTime(next)
     setSeekSignal({ time: next, nonce: Date.now() })
   }
@@ -1114,6 +1146,9 @@ export function WatchPlayerView({
   function seekTo(seconds: number): void {
     const limit = durationRef.current > 0 ? durationRef.current : seconds
     const next = Math.max(0, Math.min(limit, seconds))
+    timeRef.current = next
+    playbackClock.value = next
+    paintedRef.current = { sec: Math.floor(next), cue: -1 }
     setTime(next)
     setSeekSignal({ time: next, nonce: Date.now() })
   }
@@ -1268,11 +1303,27 @@ export function WatchPlayerView({
 
   function handleTime(next: number): void {
     timeRef.current = next
-    setTime(next)
+    // The seek bar reads this shared clock on the UI thread every tick; the
+    // React tree below only repaints when the displayed second or the active
+    // subtitle cue changes. Repainting this whole screen (transcript, queue,
+    // related list) at the native 10Hz tick was the player's lag.
+    playbackClock.value = next
+    const sec = Math.floor(next)
+    const cue =
+      effectiveCues.length > 0 ? cueAtTime(effectiveCues, next - syncOffsetRef.current) : -1
+    if (sec !== paintedRef.current.sec || cue !== paintedRef.current.cue) {
+      paintedRef.current = { sec, cue }
+      setTime(next)
+    }
+  }
+
+  function handleDuration(next: number): void {
+    if (next > 0 && next !== durationRef.current) setDuration(next)
   }
 
   function handlePlaying(next: boolean): void {
     setPlaying(next)
+    if (!next) playbackClock.value = timeRef.current
   }
 
   function handleEnded(): void {
@@ -1799,6 +1850,10 @@ export function WatchPlayerView({
     setQueue([])
     setBubble(null)
     setRelated([])
+    timeRef.current = 0
+    playbackClock.value = 0
+    paintedRef.current = { sec: -1, cue: -1 }
+    setVideoSize(null)
     setTime(0)
     setStartAt(0)
     setDuration(0)
@@ -1934,8 +1989,9 @@ export function WatchPlayerView({
       ? cueWindow(effectiveCues, subtitleTime, settings.subtitleOverlayLines)
       : []
   const overlayIndexes = fullscreen ? fsOverlayCues : overlayCues
-  /** The deck sits below the picture now, so cues only clear the bottom edge. */
-  const overlayBottomInset = 12
+  /** Inline the deck sits below the picture; fullscreen it floats over it,
+      so cues must clear the measured deck height while it is showing. */
+  const overlayBottomInset = fullscreen ? (chromeVisible ? fsDeckHeight + 8 : 12) : 12
   const bubbleQueueWords = bubble ? queuedFor(queue, bubble.sentence) : null
   const bubbleQueued =
     bubble !== null &&
@@ -1975,7 +2031,7 @@ export function WatchPlayerView({
         quality={quality}
         fill
         onTime={handleTime}
-        onDurationChange={setDuration}
+        onDurationChange={handleDuration}
         onPlayingChange={handlePlaying}
         onQualitiesChange={setQualities}
         onEnded={handleEnded}
@@ -1991,12 +2047,15 @@ export function WatchPlayerView({
         seekSignal={seekSignal}
         toggleSignal={toggleSignal}
         fill
+        contentFit={fullscreen && fsFitCover ? 'cover' : 'contain'}
+        surfaceKey={fullscreen ? 'fs' : 'inline'}
         nativeControls={false}
         onTime={handleTime}
-        onDurationChange={setDuration}
+        onDurationChange={handleDuration}
         onPlayingChange={handlePlaying}
         onEnded={handleEnded}
         onPlaybackError={setPlaybackFailure}
+        onVideoSize={(width, height) => setVideoSize({ width, height })}
       />
     ) : source.kind === 'upload' && source.uri ? (
       <UploadPlayer
@@ -2008,12 +2067,15 @@ export function WatchPlayerView({
         seekSignal={seekSignal}
         toggleSignal={toggleSignal}
         fill
+        contentFit={fullscreen && fsFitCover ? 'cover' : 'contain'}
+        surfaceKey={fullscreen ? 'fs' : 'inline'}
         nativeControls={false}
         onTime={handleTime}
-        onDurationChange={setDuration}
+        onDurationChange={handleDuration}
         onPlayingChange={handlePlaying}
         onEnded={handleEnded}
         onPlaybackError={setPlaybackFailure}
+        onVideoSize={(width, height) => setVideoSize({ width, height })}
       />
     ) : (
       <View style={styles.placeholder}>
@@ -2216,7 +2278,14 @@ export function WatchPlayerView({
   const chromeProps = {
     playing,
     position,
+    clock: playbackClock,
     duration,
+    fitCover: fsFitCover,
+    canToggleFit: fullscreen && isLocalPlayer,
+    onToggleFit: () => setFsFitCover((value) => !value),
+    onHeightChange: (height: number) => {
+      if (height !== fsDeckHeight) setFsDeckHeight(height)
+    },
     seekSeconds: settings.playerSeekSeconds,
     fullscreen,
     canSeek,
@@ -2587,28 +2656,10 @@ export function WatchPlayerView({
                 }
           }
         >
-          <View
-            onLayout={(event: LayoutChangeEvent) => {
-              const next = event.nativeEvent.layout
-              if (Math.round(next.width) !== Math.round(picOuter.width) || Math.round(next.height) !== Math.round(picOuter.height)) {
-                setPicOuter({ width: next.width, height: next.height })
-              }
-            }}
-            style={fullscreen ? styles.pictureOuterFullscreen : undefined}
-          >
+          <View style={fullscreen ? styles.pictureOuterFullscreen : undefined}>
             <View
               ref={picInnerRef}
-              style={
-                fullscreen && picOuter.width > 0
-                  ? {
-                      width: Math.min(picOuter.width, picOuter.height * (16 / 9)),
-                      aspectRatio: 16 / 9,
-                      backgroundColor: '#000',
-                      overflow: 'hidden',
-                      position: 'relative',
-                    }
-                  : styles.pictureInline
-              }
+              style={fullscreen ? styles.pictureFullscreen : styles.pictureInline}
             >
               {playerElement}
               {fullscreen && isLocalPlayer && !subtitleMoveMode ? (
@@ -2714,6 +2765,11 @@ export function WatchPlayerView({
         accessibilityElementsHidden={fullscreen}
         importantForAccessibility={fullscreen ? 'no-hide-descendants' : 'auto'}
         onScroll={(event) => {
+          // While fullscreen the page behind is hidden; ignoring its scroll
+          // events keeps the exit offset intact, so leaving fullscreen puts
+          // the picture back exactly where it sat in the page instead of
+          // wherever the rotated layout happened to clamp the scroll to.
+          if (fullscreenRef.current) return
           stackScrollY.value = event.nativeEvent.contentOffset.y
         }}
         scrollEventThrottle={16}
@@ -3791,9 +3847,16 @@ const styles = StyleSheet.create({
   },
   pictureOuterFullscreen: {
     flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
     backgroundColor: '#000',
+  },
+  // Fullscreen the picture fills the whole screen edge to edge (the deck
+  // floats over it); the video's own scaling decides fit vs fill.
+  pictureFullscreen: {
+    flex: 1,
+    width: '100%',
+    backgroundColor: '#000',
+    overflow: 'hidden',
+    position: 'relative',
   },
   pictureInline: {
     width: '100%',

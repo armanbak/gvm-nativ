@@ -18,6 +18,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/field'
 import { Dialog, Sheet } from '@/components/ui/overlay'
 import { ToggleRow } from '@/features/settings/controls'
+import { DEFAULT_SERVER_HOST } from '@/lib/api'
 import {
   findConflictingLink,
   isProfileEmpty,
@@ -217,18 +218,22 @@ export function ServerLinkSection() {
 
   if (!profile) return null
 
-  const linked = Boolean(profile.serverUrl)
+  // New profiles carry the default server address from creation; they only
+  // count as linked once the user has chosen a sync account on it.
+  const linked = Boolean(profile.serverUrl && profile.serverUserId)
+  const hasServer = Boolean(profile.serverUrl)
   const linkedUrl = profile.serverUrl?.replace(/\/api\/?$/i, '') ?? null
   const dirty = status?.dirty ?? 0
   const lastError = status?.lastError ?? null
   const autoSync = status?.autoSync ?? true
 
   function openLink(): void {
+    const host = linkedUrl ?? DEFAULT_SERVER_HOST
     setLinkOpen(true)
-    setStep('address')
-    setAddress('')
+    setAddress(host)
     setBaseUrl(null)
     setUsers([])
+    // The user always picks the sync account themselves; never pre-select one.
     setSelectedId(null)
     setSession(null)
     setMode('merge')
@@ -236,6 +241,15 @@ export function ServerLinkSection() {
     setLinkError(null)
     setError(null)
     setNotice(null)
+    if (hasServer) {
+      // Already pointed at a server (the default for new profiles): go
+      // straight to choosing the sync account. Back leads to the address
+      // step for anyone using a different server.
+      setStep('profile')
+      void loadUsers(host)
+    } else {
+      setStep('address')
+    }
   }
 
   function closeLink(): void {
@@ -244,15 +258,17 @@ export function ServerLinkSection() {
     setLinkError(null)
   }
 
-  async function loadUsers(): Promise<void> {
+  async function loadUsers(target?: string): Promise<void> {
     if (busy) return
     setBusy('address')
     setLinkError(null)
     try {
-      const result = await fetchServerUsers(address)
+      const result = await fetchServerUsers(target ?? address)
       setBaseUrl(result.baseUrl)
       setUsers(result.users)
-      setSelectedId(result.users[0]?.id ?? null)
+      // No amount of convenience justifies silently syncing to the first
+      // account on the server: the user selects it explicitly.
+      setSelectedId(null)
       setNewName(profile?.name ?? '')
       setStep('profile')
     } catch (cause) {
@@ -413,10 +429,15 @@ export function ServerLinkSection() {
                 <AppText size="md" weight="600">
                   Sync across devices
                 </AppText>
+                {hasServer ? (
+                  <AppText size="xs" muted numberOfLines={1}>
+                    {`Server: ${linkedUrl} · no sync account chosen yet`}
+                  </AppText>
+                ) : null}
               </View>
             </View>
             <Button
-              title="Link to server"
+              title={hasServer ? 'Choose sync account' : 'Link to server'}
               variant="primary"
               full
               icon={<ArrowRight size={18} weight="bold" />}
@@ -600,7 +621,7 @@ export function ServerLinkSection() {
                 setAddress(value)
                 setLinkError(null)
               }}
-              placeholder="wortschatz.example.com"
+              placeholder={DEFAULT_SERVER_HOST}
               autoCapitalize="none"
               autoCorrect={false}
               keyboardType="url"
