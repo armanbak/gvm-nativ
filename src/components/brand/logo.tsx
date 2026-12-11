@@ -1,4 +1,4 @@
-import Svg, { Defs, LinearGradient, Path, Rect, Stop } from 'react-native-svg'
+import Svg, { Defs, G, LinearGradient, Path, Rect, Stop } from 'react-native-svg'
 import { useApp } from '@/state/app-provider'
 import { View } from 'react-native'
 import { AppText } from '@/components/ui/text'
@@ -22,13 +22,17 @@ export function LogoMark({ size = 40 }: { size?: number }) {
         </LinearGradient>
       </Defs>
       <Rect x="2" y="2" width="60" height="60" rx="15" fill="url(#logo-tile)" />
-      <Path
-        d="M12.5 14.5C14.5 26 17 38 20.5 44.5C22 47.5 25 47 26.5 43.5C28.5 38 30 31 31.5 28C32.5 25.5 34 26 34.8 30C36 36 37.5 41 39.5 44.5C41 47.5 44 47 45.5 43.5C47.5 37 49.5 25 51.5 14.5"
-        fill="none"
-        stroke="#FFFFFF"
-        strokeWidth="6.2"
-        strokeLinecap="round"
-      />
+      {/* Matrix = scale 0.78 about (32, 33): the same reduced W as the
+          launcher icon, so terminals clear every system mask. */}
+      <G transform="matrix(0.78 0 0 0.78 7.04 8.04)">
+        <Path
+          d="M12.5 14.5C14.5 26 17 38 20.5 44.5C22 47.5 25 47 26.5 43.5C28.5 38 30 31 31.5 28C32.5 25.5 34 26 34.8 30C36 36 37.5 41 39.5 44.5C41 47.5 44 47 45.5 43.5C47.5 37 49.5 25 51.5 14.5"
+          fill="none"
+          stroke="#FFFFFF"
+          strokeWidth="6.2"
+          strokeLinecap="round"
+        />
+      </G>
     </Svg>
   )
 }
