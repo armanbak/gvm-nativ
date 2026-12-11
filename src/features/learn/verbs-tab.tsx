@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ActivityIndicator, Pressable, View } from 'react-native'
+import { ActivityIndicator, Modal, Pressable, View } from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { CaretDown, SquaresFour } from 'phosphor-react-native'
 import { verbGroupKey, type Category, type Section, type StoredWord } from '@wortschatz/shared'
 import { useApp } from '@/state/app-provider'
@@ -9,6 +10,7 @@ import { Button } from '@/components/ui/button'
 import { WordCard } from '@/features/words/word-content'
 import { useWordActions } from '@/features/words/word-actions'
 import { useWordPages } from '@/features/library/use-word-pages'
+import { aboveTabBar } from '@/theme/chrome'
 
 interface Group {
   key: string
@@ -31,7 +33,13 @@ export function VerbsTab({
   sections: Section[]
 }) {
   const { theme, settings, dataVersion } = useApp()
+  const insets = useSafeAreaInsets()
   const pages = useWordPages(userId, {}, 200, dataVersion)
+  const { loadAll } = pages
+  // Drain every page: the first 200 words alone silently dropped later verbs.
+  useEffect(() => {
+    void loadAll()
+  }, [loadAll])
   const [status, setStatus] = useState<string | null>(null)
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set())
 
@@ -117,7 +125,7 @@ export function VerbsTab({
               accessibilityRole="button"
               accessibilityState={{ expanded }}
               onPress={() => toggle(group.key)}
-              style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}
+              style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, paddingVertical: 6 }}
             >
               <AppText size="lg" weight="700" style={{ flex: 1 }}>
                 {group.label}
@@ -137,8 +145,8 @@ export function VerbsTab({
             {expanded ? (
               <View
                 style={{
-                  marginTop: 12,
-                  paddingTop: 12,
+                  marginTop: 6,
+                  paddingTop: 6,
                   borderTopWidth: 1,
                   borderTopColor: theme.colors.border,
                   gap: 9,
@@ -164,27 +172,40 @@ export function VerbsTab({
 
       {actions.node}
 
-      {status ? (
+      {/* Viewport-pinned toast: an absolute pill inside the scroll content
+          landed at the very end of the list, off-screen mid-list. */}
+      <Modal
+        visible={!!status}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setStatus(null)}
+      >
         <View
+          pointerEvents="none"
           style={{
-            position: 'absolute',
-            left: 16,
-            right: 16,
-            bottom: 8,
-            borderRadius: 999,
-            borderWidth: 1,
-            borderColor: theme.colors.border,
-            backgroundColor: theme.colors.surface,
+            flex: 1,
+            justifyContent: 'flex-end',
             paddingHorizontal: 16,
-            paddingVertical: 9,
-            alignItems: 'center',
+            paddingBottom: aboveTabBar(insets.bottom) + 8,
           }}
         >
-          <AppText size="sm" weight="600" center>
-            {status}
-          </AppText>
+          <View
+            style={{
+              borderRadius: 999,
+              borderWidth: 1,
+              borderColor: theme.colors.border,
+              backgroundColor: theme.colors.surface,
+              paddingHorizontal: 16,
+              paddingVertical: 9,
+              alignItems: 'center',
+            }}
+          >
+            <AppText size="sm" weight="600" center>
+              {status}
+            </AppText>
+          </View>
         </View>
-      ) : null}
+      </Modal>
     </View>
   )
 }

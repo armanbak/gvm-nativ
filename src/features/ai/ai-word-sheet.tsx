@@ -24,7 +24,7 @@ import { Sheet } from '@/components/ui/overlay'
 import { aiRequest, describeApiError } from '@/lib/api'
 import { createWord, listLemmas } from '@/lib/words'
 import { aiMeanings, displayLemma, MeaningsList } from '@/features/words/word-content'
-import { rgba } from '@/theme/tokens'
+
 import { contextMeaningFor } from './context-meaning'
 
 export type AiWordTask =
@@ -152,7 +152,7 @@ function AiResult({
           style={{
             borderRadius: theme.radius.control,
             borderWidth: 1,
-            borderColor: rgba(theme.colors.accent, 0.35),
+            borderColor: theme.colors.border,
             backgroundColor: theme.colors.accentSoft,
             paddingHorizontal: 10,
             paddingVertical: 8,

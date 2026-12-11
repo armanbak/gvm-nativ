@@ -71,6 +71,14 @@ export function UploadPlayer({
   })
   /** Resuming after a bubble should not undo a pause the reader chose. */
   const resumeAfterPause = useRef(false)
+  /**
+   * Whether playback was ever intended (autoplay or a play toggle), as
+   * opposed to `player.playing`, which reads false during buffering and
+   * right after a cast handoff even though play() was requested. The
+   * `paused` effect resumes from this intent; the play/pause toggle is
+   * what clears it.
+   */
+  const playIntentRef = useRef(autoPlay)
   // A newly mounted player must not replay commands meant for the old one.
   const lastSeek = useRef(seekSignal?.nonce ?? 0)
   const lastToggle = useRef(toggleSignal?.nonce ?? 0)
@@ -151,7 +159,10 @@ export function UploadPlayer({
     void player
       .replaceAsync(uri)
       .then(() => {
-        if (!paused) player.play()
+        if (!paused) {
+          playIntentRef.current = true
+          player.play()
+        }
       })
       .catch((error: unknown) => {
         const message =
@@ -172,8 +183,7 @@ export function UploadPlayer({
     if (paused) {
       // Autoplay may not have flipped `playing` yet when a bubble opens right
       // after mount; the intent to play still has to survive the pause.
-      resumeAfterPause.current =
-        player.playing || (player.status !== 'readyToPlay' && autoPlay)
+      resumeAfterPause.current = playIntentRef.current
       player.pause()
     } else if (resumeAfterPause.current) {
       resumeAfterPause.current = false
@@ -184,8 +194,13 @@ export function UploadPlayer({
   useEffect(() => {
     if (!toggleSignal || toggleSignal.nonce === lastToggle.current) return
     lastToggle.current = toggleSignal.nonce
-    if (player.playing) player.pause()
-    else player.play()
+    if (player.playing) {
+      playIntentRef.current = false
+      player.pause()
+    } else {
+      playIntentRef.current = true
+      player.play()
+    }
   }, [player, toggleSignal])
 
   /* eslint-disable react-hooks/immutability -- expo-video players are mutable native handles */

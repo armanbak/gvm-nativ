@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ActivityIndicator, View } from 'react-native'
 import { Flask, Sparkle } from 'phosphor-react-native'
 import { GEMINI_MODELS, aiWordToWord, type AiWord } from '@wortschatz/shared'
@@ -63,6 +63,7 @@ export function AdjTab({
   const busy = status === 'loading'
 
   async function derive(lemmaOverride?: string) {
+    if (busy) return
     const raw = lemmaOverride ?? input
     const lemma = cleanLemma(raw)
     if (!lemma) {
@@ -94,6 +95,16 @@ export function AdjTab({
       setError(describeApiError(cause, 'Something went wrong while talking to Gemini.'))
     }
   }
+
+  // A history tap remounts this tab with the source prefilled; run it at once
+  // instead of leaving the learner to scroll up and press Derive.
+  useEffect(() => {
+    if (!initialSource) return
+    const timer = setTimeout(() => void derive(initialSource), 0)
+    return () => clearTimeout(timer)
+    // Mount only: replay remounts via key, so this never re-fires.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   async function save() {
     if (results.length === 0 || !resolved) return
@@ -136,6 +147,7 @@ export function AdjTab({
             setInput(value)
             if (fieldError) setFieldError(null)
           }}
+          style={{ marginBottom: 0 }}
         />
 
         <SegmentedControl
@@ -145,7 +157,7 @@ export function AdjTab({
           label="Derivation direction"
         />
 
-        <Select label="Model" value={model} options={MODEL_OPTIONS} onChange={setModel} />
+        <Select label="Model" value={model} options={MODEL_OPTIONS} onChange={setModel} style={{ marginBottom: 0 }} />
 
         <Button
           title={busy ? 'Deriving…' : 'Derive'}
@@ -165,10 +177,14 @@ export function AdjTab({
             <Chip
               key={sample}
               label={sample}
-              onPress={() => {
-                setInput(sample)
-                void derive(sample)
-              }}
+              onPress={
+                busy
+                  ? undefined
+                  : () => {
+                      setInput(sample)
+                      void derive(sample)
+                    }
+              }
             />
           ))}
         </View>

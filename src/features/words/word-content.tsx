@@ -702,6 +702,7 @@ export const WordCard = memo(function WordCard({
               accessibilityRole="checkbox"
               accessibilityState={{ checked: selected }}
               accessibilityLabel={`Select ${word.lemma}`}
+              hitSlop={8}
               onPress={() => onToggleSelect?.(word.id)}
               style={{
                 width: 24,
@@ -721,9 +722,9 @@ export const WordCard = memo(function WordCard({
             <WordBadge word={word} />
             {word.cefrLevel ? <WordLevelBadge level={word.cefrLevel} /> : null}
           </View>
-          <View style={{ marginLeft: 'auto', flexDirection: 'row', alignItems: 'center', gap: 2, flexShrink: 0 }}>
+          <View style={{ marginLeft: 'auto', flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 0 }}>
             <IconButton
-              size={36}
+              size={40}
               icon={
                 <Star
                   size={20}
@@ -739,8 +740,8 @@ export const WordCard = memo(function WordCard({
               accessibilityLabel={`Edit ${word.lemma}`}
               onPress={() => onAction('edit', word)}
               style={{
-                height: 36,
-                paddingHorizontal: 8,
+                height: 40,
+                paddingHorizontal: 10,
                 flexDirection: 'row',
                 alignItems: 'center',
                 gap: 6,
@@ -754,7 +755,7 @@ export const WordCard = memo(function WordCard({
               ) : null}
             </Pressable>
             <IconButton
-              size={36}
+              size={40}
               icon={<DotsThreeVertical size={20} color={theme.colors.textMuted} weight="bold" />}
               accessibilityLabel={`Actions for ${word.lemma}`}
               onPress={() => onAction('more', word)}

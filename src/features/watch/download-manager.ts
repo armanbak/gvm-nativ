@@ -18,6 +18,7 @@ import {
   downloadDestination,
   downloadsDirectory,
   fileSizeOf,
+  generateDownloadCover,
   getVideoDownload,
   removeVideoDownloadIfFile,
   saveVideoDownload,
@@ -1359,6 +1360,9 @@ async function runLocalJob(key: string, controller: AbortController): Promise<vo
       return
     }
     finishJob(key, false)
+    // Best-effort cover frame for the list; never fails the import. The
+    // list's backfill awaits this same extraction (deduped by videoId).
+    void generateDownloadCover(profileId, videoId, copied.uri)
   } catch (error) {
     if (cancelledKeys.has(key) || !ownsJob(key, controller)) {
       cleanupCancelledJob(key)

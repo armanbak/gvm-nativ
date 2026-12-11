@@ -51,7 +51,7 @@ function Help({ children, warning = false }: { children: string; warning?: boole
       size="xs"
       muted={!warning}
       color={warning ? theme.colors.warningStrong : undefined}
-      style={{ marginTop: 4 }}
+      style={{ marginTop: 4, marginBottom: 12 }}
     >
       {children}
     </AppText>
@@ -138,7 +138,7 @@ export function PlayerSection() {
           values a new session starts with. The player color theme only changes the control deck
           and subtitle lines — the picture frame stays black.
         </Help>
-        <View style={{ gap: 8, marginTop: 12 }}>
+        <View style={{ gap: 12, marginBottom: 12 }}>
           <Toggle
             label="Autoplay the next video in the queue"
             checked={settings.playerAutoplayNext}
@@ -183,46 +183,46 @@ export function PlayerSection() {
             updateSettings({ subtitleOverlayLines: Number(value) as 1 | 2 | 3 | 4 | 5 })
           }
         />
-        <View style={{ marginTop: 12 }}>
+        <View style={{ marginBottom: 12 }}>
           <Toggle
             label="Follow current subtitle line"
             checked={settings.subtitleFollow}
             onChange={(subtitleFollow) => updateSettings({ subtitleFollow })}
           />
         </View>
-        <View style={{ marginTop: 12 }}>
+        <View style={{ marginBottom: 12 }}>
           <Toggle
             label="Blur the video behind subtitles"
             checked={settings.subtitleBlur}
             onChange={(subtitleBlur) => updateSettings({ subtitleBlur })}
           />
         </View>
-        <View style={{ marginTop: 12 }}>
-          <InlineSegmentedRow
-            label="Word tap"
-            options={[
-              { value: 'persian', label: 'Persian + queue' },
-              { value: 'persian_only', label: 'Persian only' },
-              { value: 'queue', label: 'Queue only' },
-            ]}
-            value={settings.subtitleTap}
-            onChange={(value) => updateSettings({ subtitleTap: value as SubtitleTap })}
-          />
-        </View>
+        <InlineSegmentedRow
+          label="Word tap"
+          options={[
+            { value: 'persian', label: 'Persian + queue' },
+            { value: 'persian_only', label: 'Persian only' },
+            { value: 'queue', label: 'Queue only' },
+          ]}
+          value={settings.subtitleTap}
+          onChange={(value) => updateSettings({ subtitleTap: value as SubtitleTap })}
+        />
       </Section>
 
       <Section title="Subtitle position">
-        <Toggle
-          label="Use one position for every video"
-          checked={settings.playerUseGlobalLayout}
-          onChange={(playerUseGlobalLayout) => updateSettings({ playerUseGlobalLayout })}
-        />
+        <View style={{ marginBottom: 12 }}>
+          <Toggle
+            label="Use one position for every video"
+            checked={settings.playerUseGlobalLayout}
+            onChange={(playerUseGlobalLayout) => updateSettings({ playerUseGlobalLayout })}
+          />
+        </View>
         <Help>
           {settings.playerUseGlobalLayout
             ? 'All videos use the position below. Dragging inside a video still updates it for that session.'
             : 'Each video remembers its own position. The position below is the starting point for new videos.'}
         </Help>
-        <View style={{ gap: 16, marginTop: 16 }}>
+        <View style={{ gap: 16 }}>
           {(
             [
               { key: 'x', label: 'Horizontal', min: 4, max: 96, unit: '%' },
@@ -290,14 +290,12 @@ export function PlayerSection() {
           The instant Persian word bubble and its background prefetch use this model. Lite keeps
           taps fast; a larger model can give more careful meanings.
         </Help>
-        <View style={{ marginTop: 8 }}>
-          <Help>
-            Instant meanings always recognise separable verbs, fixed prepositions and phrases
-            (“fange … an” → “anfangen”, “warten auf”, “Angst vor”). Ordinary conjugated or plural
-            words keep the form you tapped.
-          </Help>
-        </View>
-        <View style={{ marginTop: 12 }}>
+        <Help>
+          Instant meanings always recognise separable verbs, fixed prepositions and phrases
+          (“fange … an” → “anfangen”, “warten auf”, “Angst vor”). Ordinary conjugated or plural
+          words keep the form you tapped.
+        </Help>
+        <View style={{ marginBottom: 12 }}>
           <Toggle
             label="Prefetch upcoming Persian"
             checked={settings.prefetchPersian}
@@ -316,43 +314,37 @@ export function PlayerSection() {
         ) : null}
         {settings.prefetchPersian ? (
           <>
-            <View style={{ marginTop: 12 }}>
-              <Select
-                label="Prefetch from level"
-                options={CEFR_LEVELS.map((level) => ({ value: level, label: level }))}
-                value={settings.prefetchMinLevel}
-                onChange={(value) => updateSettings({ prefetchMinLevel: value as CefrLevel })}
-              />
-            </View>
-            <View style={{ marginTop: 12 }}>
-              <Select
-                label="Keep next minutes ready"
-                options={PREFETCH_LOOKAHEAD_OPTIONS.map((minutes) => ({
-                  value: String(minutes),
-                  label: minutes === 1 ? '1 minute ahead' : `${minutes} minutes ahead`,
-                }))}
-                value={String(settings.prefetchLookaheadMinutes)}
-                onChange={(value) =>
-                  updateSettings({
-                    prefetchLookaheadMinutes: Number(value) as PrefetchLookaheadMinutes,
-                  })
-                }
-              />
-            </View>
+            <Select
+              label="Prefetch from level"
+              options={CEFR_LEVELS.map((level) => ({ value: level, label: level }))}
+              value={settings.prefetchMinLevel}
+              onChange={(value) => updateSettings({ prefetchMinLevel: value as CefrLevel })}
+            />
+            <Select
+              label="Keep next minutes ready"
+              options={PREFETCH_LOOKAHEAD_OPTIONS.map((minutes) => ({
+                value: String(minutes),
+                label: minutes === 1 ? '1 minute ahead' : `${minutes} minutes ahead`,
+              }))}
+              value={String(settings.prefetchLookaheadMinutes)}
+              onChange={(value) =>
+                updateSettings({
+                  prefetchLookaheadMinutes: Number(value) as PrefetchLookaheadMinutes,
+                })
+              }
+            />
           </>
         ) : null}
-        <View style={{ marginTop: 12 }}>
-          <Select
-            label="Queue limit"
-            options={[20, 50, 100, 200].map((value) => ({
-              value: String(value),
-              label: `${value} words`,
-            }))}
-            value={String(settings.queueLimit)}
-            onChange={(value) => updateSettings({ queueLimit: Number(value) as QueueLimit })}
-          />
-        </View>
-        <View style={{ marginTop: 12 }}>
+        <Select
+          label="Queue limit"
+          options={[20, 50, 100, 200].map((value) => ({
+            value: String(value),
+            label: `${value} words`,
+          }))}
+          value={String(settings.queueLimit)}
+          onChange={(value) => updateSettings({ queueLimit: Number(value) as QueueLimit })}
+        />
+        <View style={{ marginBottom: 12 }}>
           <Toggle
             label="Auto-fetch full meanings"
             checked={settings.autoFetchMeanings}
@@ -364,19 +356,17 @@ export function PlayerSection() {
           meanings up manually.
         </Help>
         {settings.autoFetchMeanings ? (
-          <View style={{ marginTop: 12 }}>
-            <Select
-              label="Auto-fetch batch size"
-              options={[3, 5, 10].map((value) => ({
-                value: String(value),
-                label: `Every ${value} words`,
-              }))}
-              value={String(settings.autoFetchBatchSize)}
-              onChange={(value) =>
-                updateSettings({ autoFetchBatchSize: Number(value) as 3 | 5 | 10 })
-              }
-            />
-          </View>
+          <Select
+            label="Auto-fetch batch size"
+            options={[3, 5, 10].map((value) => ({
+              value: String(value),
+              label: `Every ${value} words`,
+            }))}
+            value={String(settings.autoFetchBatchSize)}
+            onChange={(value) =>
+              updateSettings({ autoFetchBatchSize: Number(value) as 3 | 5 | 10 })
+            }
+          />
         ) : null}
       </Section>
     </>

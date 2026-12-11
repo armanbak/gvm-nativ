@@ -63,9 +63,11 @@ interface InputProps extends Omit<TextInputProps, 'style'> {
   error?: string
   style?: StyleProp<ViewStyle>
   right?: ReactNode
+  /** Minimum height of the bordered box itself (used by TextArea). */
+  minHeight?: number
 }
 
-export function Input({ label, error, style, right, onFocus, onBlur, ...rest }: InputProps) {
+export function Input({ label, error, style, right, minHeight, onFocus, onBlur, ...rest }: InputProps) {
   const { theme, settings } = useApp()
   const [focused, setFocused] = useState(false)
   return (
@@ -76,8 +78,10 @@ export function Input({ label, error, style, right, onFocus, onBlur, ...rest }: 
           {
             backgroundColor: theme.colors.surface,
             borderRadius: theme.radius.control,
-            minHeight: theme.layout.controlH,
+            minHeight: minHeight ?? theme.layout.controlH,
           },
+          // A tall multiline box keeps its text at the top instead of centred.
+          rest.multiline ? { alignItems: 'flex-start' as const } : null,
           // Do not add elevation here: on Android, changing elevation when the
           // input gains focus makes the EditText lose focus and closes the IME.
           // The accent border below is the Android focus treatment.
@@ -142,8 +146,8 @@ interface TextAreaProps extends InputProps {
   minHeight?: number
 }
 
-export function TextArea({ minHeight = 100, ...rest }: TextAreaProps) {
-  return <Input {...rest} multiline textAlignVertical="top" style={[{ minHeight }, rest.style]} />
+export function TextArea({ minHeight = 100, style, ...rest }: TextAreaProps) {
+  return <Input {...rest} multiline textAlignVertical="top" minHeight={minHeight} style={style} />
 }
 
 export interface Option {

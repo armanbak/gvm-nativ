@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
-import { Pressable, StyleSheet, View } from 'react-native'
+import { FlatList, Pressable, StyleSheet, View } from 'react-native'
 import { Image } from 'expo-image'
 import {
   setAudioModeAsync,
@@ -17,6 +17,7 @@ import {
   Play,
   Rewind,
 } from 'phosphor-react-native'
+import type { CaptionCue } from '@wortschatz/shared'
 import type { VideoDownload } from '@/lib/downloads'
 import { updateVideoDownloadPosition } from '@/lib/downloads'
 import type { MiniPlayerSession } from '@/state/miniplayer'
@@ -29,6 +30,8 @@ import { Slider } from '@/components/ui/field'
 import { cueAtTime, formatSeconds } from './helpers'
 
 const RATES = [0.75, 1, 1.25, 1.5, 2]
+
+const VIEWABILITY_CONFIG = { itemVisiblePercentThreshold: 50 }
 
 /**
  * The special player for audio-only downloads: artwork, transport + seek,
@@ -82,6 +85,31 @@ export function AudioPlayerView({
   const ended = duration > 0 && currentTime >= duration - 0.15 && !status.playing
   const activeCue = cueAtTime(download.cues, currentTime)
   const rate = RATES[rateIndex]!
+
+  // Transcript follow state: the list tracks the playing line until the
+  // reader drags it away; tapping a line (or Play) resumes following.
+  const listRef = useRef<FlatList<CaptionCue>>(null)
+  const visibleRangeRef = useRef({ first: 0, last: 0 })
+  const scrollFailRef = useRef(0)
+  const [following, setFollowing] = useState(true)
+  const onViewableItemsChanged = useCallback(
+    ({ viewableItems }: { viewableItems: { index: number | null | undefined }[] }) => {
+      if (viewableItems.length === 0) return
+      visibleRangeRef.current = {
+        first: viewableItems[0]!.index ?? 0,
+        last: viewableItems[viewableItems.length - 1]!.index ?? 0,
+      }
+    },
+    [],
+  )
+
+  useEffect(() => {
+    if (!following || activeCue < 0 || download.cues.length === 0) return
+    const { first, last } = visibleRangeRef.current
+    if (activeCue >= first - 2 && activeCue <= last + 2) return
+    scrollFailRef.current = 0
+    listRef.current?.scrollToIndex({ index: activeCue, animated: true, viewPosition: 0.35 })
+  }, [activeCue, following, download.cues.length])
 
   // Background-capable audio session + lock-screen controls while mounted.
   useEffect(() => {
@@ -191,6 +219,7 @@ export function AudioPlayerView({
       return
     }
     if (ended) void player.seekTo(0).catch(() => undefined)
+    setFollowing(true)
     player.play()
   }
 
@@ -407,6 +436,14 @@ export function AudioPlayerView({
             <AppText size="xs" weight="700" muted style={{ letterSpacing: 0.9 }}>
               TRANSCRIPT — TAP A LINE TO JUMP THERE
             </AppText>
+            {!following ? (
+              <Button
+                title="Jump to current line"
+                small
+                variant="ghost"
+                onPress={() => setFollowing(true)}
+              />
+            ) : null}
             <View
               style={[
                 styles.transcript,
@@ -417,49 +454,82 @@ export function AudioPlayerView({
                 },
               ]}
             >
-              {download.cues.map((cue, index) => {
-                const active = index === activeCue
-                return (
-                  <Pressable
-                    key={`${cue.start}-${index}`}
-                    accessibilityRole="button"
-                    accessibilityLabel={cue.text}
-                    onPress={() => {
-                      void player.seekTo(cue.start + 0.01).catch(() => undefined)
-                      if (!status.playing) player.play()
-                    }}
-                    style={({ pressed }) => ({
-                      flexDirection: 'row',
-                      gap: 12,
-                      paddingVertical: 8,
-                      paddingHorizontal: 12,
-                      borderRadius: 10,
-                      backgroundColor: active
-                        ? rgba(theme.colors.accent, 0.14)
-                        : 'transparent',
-                      opacity: pressed ? 0.75 : 1,
-                    })}
-                  >
-                    <AppText
-                      size="xs"
-                      weight="700"
-                      muted
-                      style={{ fontVariant: ['tabular-nums'], paddingTop: 3, minWidth: 44 }}
+              {/* Virtualized: a long audio mounts only the rows near the
+                  viewport instead of 1,000+ pressables in the page scroll. */}
+              <FlatList
+                ref={listRef}
+                data={download.cues}
+                keyExtractor={(cue, index) => `${cue.start}-${index}`}
+                extraData={activeCue}
+                nestedScrollEnabled
+                style={{ maxHeight: 380 }}
+                initialNumToRender={14}
+                maxToRenderPerBatch={14}
+                windowSize={7}
+                showsVerticalScrollIndicator={false}
+                onScrollBeginDrag={() => setFollowing(false)}
+                onViewableItemsChanged={onViewableItemsChanged}
+                viewabilityConfig={VIEWABILITY_CONFIG}
+                onScrollToIndexFailed={(info) => {
+                  scrollFailRef.current += 1
+                  if (scrollFailRef.current > 2) return
+                  listRef.current?.scrollToOffset({
+                    offset: info.averageItemLength * info.index,
+                    animated: false,
+                  })
+                  const target = info.index
+                  setTimeout(() => {
+                    listRef.current?.scrollToIndex({
+                      index: target,
+                      animated: true,
+                      viewPosition: 0.35,
+                    })
+                  }, 250)
+                }}
+                renderItem={({ item: cue, index }) => {
+                  const active = index === activeCue
+                  return (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={cue.text}
+                      onPress={() => {
+                        setFollowing(true)
+                        void player.seekTo(cue.start + 0.01).catch(() => undefined)
+                        if (!status.playing) player.play()
+                      }}
+                      style={({ pressed }) => ({
+                        flexDirection: 'row',
+                        gap: 12,
+                        paddingVertical: 8,
+                        paddingHorizontal: 12,
+                        borderRadius: 10,
+                        backgroundColor: active
+                          ? rgba(theme.colors.accent, 0.14)
+                          : 'transparent',
+                        opacity: pressed ? 0.75 : 1,
+                      })}
                     >
-                      {formatSeconds(cue.start)}
-                    </AppText>
-                    <AppText
-                      size="base"
-                      content
-                      weight={active ? '700' : '400'}
-                      color={active ? theme.colors.text : undefined}
-                      style={{ flex: 1 }}
-                    >
-                      {cue.text}
-                    </AppText>
-                  </Pressable>
-                )
-              })}
+                      <AppText
+                        size="xs"
+                        weight="700"
+                        muted
+                        style={{ fontVariant: ['tabular-nums'], paddingTop: 3, minWidth: 44 }}
+                      >
+                        {formatSeconds(cue.start)}
+                      </AppText>
+                      <AppText
+                        size="base"
+                        content
+                        weight={active ? '700' : '400'}
+                        color={active ? theme.colors.text : undefined}
+                        style={{ flex: 1 }}
+                      >
+                        {cue.text}
+                      </AppText>
+                    </Pressable>
+                  )
+                }}
+              />
             </View>
           </View>
         ) : null}

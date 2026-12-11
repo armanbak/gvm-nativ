@@ -4,6 +4,7 @@ import { useFocusEffect } from 'expo-router'
 import {
   CaretRight,
   DotsSixVertical,
+  Palette,
   PencilSimple,
   Plus,
   Trash,
@@ -37,6 +38,7 @@ import {
   type LibraryStats,
 } from '@/lib/words'
 import { categoryDotColor } from '@/features/words/word-content'
+import { bodySize } from '@/theme/tokens'
 
 function ProgressBar({ value, label }: { value: number; label: string }) {
   const { theme } = useApp()
@@ -80,6 +82,7 @@ function ColorPicker({
             accessibilityRole="radio"
             accessibilityState={{ selected: active }}
             accessibilityLabel={key}
+            hitSlop={5}
             onPress={() => onChange(key)}
             style={{
               width: 32,
@@ -138,15 +141,15 @@ function InlineName({
         {
           flex: 1,
           minWidth: 0,
-          minHeight: 36,
-          paddingHorizontal: 8,
-          paddingVertical: 4,
+          minHeight: 40,
+          paddingHorizontal: theme.layout.fieldPx,
+          paddingVertical: 6,
           borderRadius: theme.radius.control,
           borderWidth: 1,
           borderColor: focused ? theme.colors.border : 'transparent',
           backgroundColor: 'transparent',
           color: theme.colors.text,
-          fontSize: 16,
+          fontSize: bodySize(theme),
           fontWeight: '600',
         },
         style,
@@ -226,13 +229,13 @@ function SectionRow({
         <IconButton
           icon={<PencilSimple size={16} color={theme.colors.textMuted} />}
           accessibilityLabel={`Rename ${section.name}`}
-          size={34}
+          size={40}
           onPress={onEditStart}
         />
         <IconButton
           icon={<Trash size={16} color={theme.colors.textMuted} />}
           accessibilityLabel={`Delete ${section.name}`}
-          size={34}
+          size={40}
           onPress={onDelete}
         />
       </View>
@@ -307,7 +310,11 @@ function SectionsBlock({
     const trimmed = draftName.trim()
     setEditingId(null)
     if (!trimmed || trimmed === section.name) return
-    await updateSection(userId, section.id, { name: trimmed })
+    try {
+      await updateSection(userId, section.id, { name: trimmed })
+    } catch {
+      // Fall through: the refresh below restores the stored name.
+    }
     onChanged()
   }
 
@@ -439,13 +446,23 @@ function CategoryCard({
       setName(category.name)
       return
     }
-    await updateCategory(userId, category.id, { name: trimmed })
+    try {
+      await updateCategory(userId, category.id, { name: trimmed })
+    } catch {
+      setName(category.name)
+      return
+    }
     onChanged()
   }
 
   async function commitColor(next: CategoryColor) {
     setColor(next)
-    await updateCategory(userId, category.id, { color: next })
+    try {
+      await updateCategory(userId, category.id, { color: next })
+    } catch {
+      setColor(category.color)
+      return
+    }
     onChanged()
   }
 
@@ -466,21 +483,21 @@ function CategoryCard({
         <InlineName
           value={name}
           maxLength={60}
-          accessibilityLabel="Category name"
+          accessibilityLabel={`Name of category ${category.name}`}
           onChange={setName}
           onCommit={() => void commitName()}
         />
         <IconButton
-          icon={<PencilSimple size={16} color={theme.colors.textMuted} />}
+          icon={<Palette size={16} color={theme.colors.textMuted} />}
           accessibilityLabel={`Edit colour of ${category.name}`}
           active={colorOpen}
-          size={36}
+          size={40}
           onPress={() => setColorOpen((open) => !open)}
         />
         <IconButton
           icon={<Trash size={16} color={theme.colors.textMuted} />}
           accessibilityLabel={`Delete ${category.name}`}
-          size={36}
+          size={40}
           onPress={() => setPendingDelete(true)}
         />
         <IconButton
@@ -492,7 +509,7 @@ function CategoryCard({
             />
           }
           accessibilityLabel={`${expanded ? 'Hide' : 'Show'} sections of ${category.name}`}
-          size={36}
+          size={40}
           onPress={() => setExpanded((value) => !value)}
         />
       </View>
@@ -528,10 +545,10 @@ function CategoryCard({
       {expanded ? (
         <View
           style={{
-            marginTop: 12,
+            marginTop: 6,
             borderTopWidth: 1,
             borderTopColor: theme.colors.border,
-            paddingTop: 12,
+            paddingTop: 6,
           }}
         >
           <SectionsBlock
@@ -579,18 +596,26 @@ export function CategoriesScreen() {
   const adding = useRef(false)
   const [error, setError] = useState<string | null>(null)
   const [loaded, setLoaded] = useState(false)
+  const [loadFailed, setLoadFailed] = useState(false)
 
   const refresh = useCallback(async () => {
     if (!profile) return
-    const [nextCategories, nextSections, nextStats] = await Promise.all([
-      listCategories(profile.id),
-      listSections(profile.id),
-      libraryStats(profile.id),
-    ])
-    setCategories(nextCategories)
-    setSections(nextSections)
-    setStats(nextStats)
-    setLoaded(true)
+    try {
+      const [nextCategories, nextSections, nextStats] = await Promise.all([
+        listCategories(profile.id),
+        listSections(profile.id),
+        libraryStats(profile.id),
+      ])
+      setCategories(nextCategories)
+      setSections(nextSections)
+      setStats(nextStats)
+      setLoadFailed(false)
+    } catch {
+      // Without this the screen spun on "Loading…" forever after any failure.
+      setLoadFailed(true)
+    } finally {
+      setLoaded(true)
+    }
   }, [profile])
 
   useFocusEffect(
@@ -630,6 +655,7 @@ export function CategoriesScreen() {
         contentContainerStyle={{ gap: 16, paddingBottom: 8 }}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
+        automaticallyAdjustKeyboardInsets
       >
         <Card>
           <AppText size="xs" weight="700" muted style={{ letterSpacing: 0.7, textTransform: 'uppercase' }}>
@@ -673,6 +699,13 @@ export function CategoriesScreen() {
 
         {!loaded ? (
           <AppText muted>Loading categories…</AppText>
+        ) : loadFailed && categories.length === 0 ? (
+          <Card style={{ alignItems: 'center', paddingVertical: 28, gap: 10 }}>
+            <AppText size="md" weight="600" color={theme.colors.danger}>
+              Your categories could not be loaded.
+            </AppText>
+            <Button title="Try again" variant="outline" onPress={() => void refresh()} />
+          </Card>
         ) : categories.length === 0 ? (
           <AppText muted>You have no categories yet.</AppText>
         ) : (

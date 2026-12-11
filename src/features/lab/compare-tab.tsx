@@ -5,7 +5,7 @@ import { GEMINI_MODELS, type AiCompareResponse } from '@wortschatz/shared'
 import { useApp } from '@/state/app-provider'
 import { AppText } from '@/components/ui/text'
 import { Section as Card } from '@/components/ui/layout'
-import { Button, Chip } from '@/components/ui/button'
+import { Badge, Button, Chip } from '@/components/ui/button'
 import { Select, TextArea } from '@/components/ui/field'
 import { aiRequest, describeApiError } from '@/lib/api'
 
@@ -50,6 +50,7 @@ export function CompareTab({ userId, defaultModel }: { userId: string; defaultMo
   const busy = status === 'loading'
 
   async function compare() {
+    if (busy) return
     if (words.length < 2) {
       setFieldError('Type at least two German words.')
       return
@@ -92,6 +93,7 @@ export function CompareTab({ userId, defaultModel }: { userId: string; defaultMo
             setInput(value)
             if (fieldError) setFieldError(null)
           }}
+          style={{ marginBottom: 0 }}
         />
 
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 7 }}>
@@ -110,7 +112,7 @@ export function CompareTab({ userId, defaultModel }: { userId: string; defaultMo
           ))}
         </View>
 
-        <Select label="Model" value={model} options={MODEL_OPTIONS} onChange={setModel} />
+        <Select label="Model" value={model} options={MODEL_OPTIONS} onChange={setModel} style={{ marginBottom: 0 }} />
 
         <Button
           title={busy ? 'Comparing…' : 'Compare words'}
@@ -158,12 +160,12 @@ export function CompareTab({ userId, defaultModel }: { userId: string; defaultMo
           </Card>
 
           {answer.items.map((item) => (
-            <Card key={item.word} style={{ gap: 5 }}>
+            <Card key={item.word} style={{ gap: 8 }}>
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', gap: 7 }}>
                 <AppText size="lg" weight="700">
                   {item.word}
                 </AppText>
-                {item.level ? <Chip label={item.level} active /> : null}
+                {item.level ? <Badge>{item.level}</Badge> : null}
               </View>
               <AppText size="base" weight="600" style={{ writingDirection: 'rtl', textAlign: 'right' }}>
                 {item.meaning}
@@ -177,7 +179,6 @@ export function CompareTab({ userId, defaultModel }: { userId: string; defaultMo
                   backgroundColor: theme.colors.surface2,
                   paddingHorizontal: 10,
                   paddingVertical: 8,
-                  marginTop: 3,
                 }}
               >
                 <AppText size="sm" style={{ fontStyle: 'italic' }}>
@@ -199,7 +200,7 @@ export function CompareTab({ userId, defaultModel }: { userId: string; defaultMo
                     borderRadius: theme.radius.control,
                     backgroundColor: theme.colors.surface2,
                     padding: 10,
-                    gap: 3,
+                    gap: 6,
                   }}
                 >
                   <AppText size="sm" weight="700">

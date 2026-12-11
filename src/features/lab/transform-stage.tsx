@@ -41,9 +41,11 @@ export function TransformStage({
             borderRadius: 999,
             paddingHorizontal: 12,
             paddingVertical: 6,
+            maxWidth: '100%',
+            flexShrink: 1,
           }}
         >
-          <AppText size="base" weight="600">
+          <AppText size="base" weight="600" style={{ flexShrink: 1 }}>
             {source}
           </AppText>
         </View>
@@ -81,9 +83,11 @@ export function TransformStage({
               paddingHorizontal: 12,
               paddingVertical: 6,
               flexDirection: 'row',
+              maxWidth: '100%',
+              flexShrink: 1,
             }}
           >
-            <AppText size="base" weight="600" color={theme.colors.accentStrong}>
+            <AppText size="base" weight="600" color={theme.colors.accentStrong} style={{ flexShrink: 1 }}>
               {stem}
             </AppText>
             {affix ? (

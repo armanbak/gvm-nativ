@@ -78,6 +78,9 @@ export function ReviewScreen() {
   const [remaining, setRemaining] = useState(0)
   const [timerRunning, setTimerRunning] = useState(false)
   const [history, setHistory] = useState<ReviewHistoryEntry[]>([])
+  // True while the result on screen is a Verlauf entry, not a fresh check:
+  // Back then returns to the untouched draft instead of wiping it.
+  const [fromHistory, setFromHistory] = useState(false)
 
   const userId = profile?.id
 
@@ -177,6 +180,7 @@ export function ReviewScreen() {
       )
       setReview(answer.review)
       setInvalid(answer.invalid ?? [])
+      setFromHistory(false)
       setStatus('ready')
       setHistory(
         await addReviewHistory(userId, {
@@ -206,6 +210,19 @@ export function ReviewScreen() {
     setTimerRunning(false)
   }
 
+  /** Back from a result: a Verlauf entry keeps the half-written draft alive. */
+  function backFromResult(): void {
+    if (fromHistory) {
+      setReview(null)
+      setInvalid([])
+      setError(null)
+      setFromHistory(false)
+      setStatus('idle')
+      return
+    }
+    reset()
+  }
+
   return (
     <Page>
       <PageHeader title="Text Check" />
@@ -219,10 +236,12 @@ export function ReviewScreen() {
         />
       </View>
 
-      {mode === 'speaking' ? (
+      {/* Both modes stay mounted (hidden): switching Schreiben/Sprechen used
+          to destroy the speaking recording, topic and timer state. */}
+      <View style={mode === 'speaking' ? undefined : { display: 'none' }}>
         <SpeakingCheck />
-      ) : (
-        <View style={{ gap: 14 }}>
+      </View>
+      <View style={[{ gap: 14 }, mode === 'speaking' ? { display: 'none' } : null]}>
           {status !== 'ready' ? (
             <Card style={{ gap: 14 }}>
               <View style={{ gap: 4 }}>
@@ -230,7 +249,6 @@ export function ReviewScreen() {
                   options={LEVEL_OPTIONS}
                   value={level}
                   onChange={setLevel}
-                  scroll={false}
                   label="Your target level"
                 />
               </View>
@@ -275,6 +293,7 @@ export function ReviewScreen() {
                   value={promptTopic}
                   placeholder="Umwelt, Wohnen, Arbeit …"
                   onChangeText={setPromptTopic}
+                  style={{ marginBottom: 0 }}
                 />
 
                 <Button
@@ -349,6 +368,7 @@ export function ReviewScreen() {
                 maxLength={MAX_REVIEW_TEXT_CHARS}
                 placeholder="Gestern ich habe ein schönes Film gesehen …"
                 onChangeText={setText}
+                style={{ marginBottom: 0 }}
               />
 
               <View style={{ gap: 8 }}>
@@ -383,7 +403,7 @@ export function ReviewScreen() {
                       <IconButton
                         icon={<X size={15} color={theme.colors.textMuted} />}
                         accessibilityLabel="Remove photo"
-                        size={30}
+                        size={36}
                         onPress={() => {
                           setPhoto(null)
                           setPhotoError(null)
@@ -407,7 +427,7 @@ export function ReviewScreen() {
                 ) : null}
               </View>
 
-              <Select label="Model" value={model} options={MODEL_OPTIONS} onChange={setModel} />
+              <Select label="Model" value={model} options={MODEL_OPTIONS} onChange={setModel} style={{ marginBottom: 0 }} />
 
               <Button
                 title={status === 'loading' ? 'The examiner is reading…' : 'Check my text'}
@@ -449,11 +469,11 @@ export function ReviewScreen() {
           ) : null}
 
           {status === 'ready' && review ? (
-            <ReviewResult review={review} invalid={invalid} onReset={reset} />
+            <ReviewResult review={review} invalid={invalid} onReset={backFromResult} />
           ) : null}
 
           {history.length > 0 && userId ? (
-            <Card style={{ gap: 8, marginTop: 4 }}>
+            <Card style={{ gap: 8 }}>
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
                 <AppText size="base" weight="700">
                   Verlauf
@@ -488,6 +508,7 @@ export function ReviewScreen() {
                         setReview(entry.review)
                         setInvalid(entry.invalid)
                         setLevel(entry.level)
+                        setFromHistory(true)
                         setStatus('ready')
                       }}
                       style={({ pressed }) => ({ flex: 1, minWidth: 180, opacity: pressed ? 0.7 : 1 })}
@@ -504,7 +525,7 @@ export function ReviewScreen() {
                     <IconButton
                       icon={<Trash size={15} color={theme.colors.textMuted} />}
                       accessibilityLabel="Eintrag löschen"
-                      size={30}
+                      size={36}
                       onPress={() => {
                         void removeReviewHistory(userId, entry.id).then(setHistory)
                       }}
@@ -514,8 +535,7 @@ export function ReviewScreen() {
               </View>
             </Card>
           ) : null}
-        </View>
-      )}
+      </View>
     </Page>
   )
 }

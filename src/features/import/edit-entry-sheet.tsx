@@ -38,9 +38,24 @@ export function EditEntrySheet({
   const [draft, setDraft] = useState<Word | null>(() => (entry ? entryToWord(entry) : null))
   const [errors, setErrors] = useState<FieldErrors>({})
   const [attempted, setAttempted] = useState(false)
+  const [pendingType, setPendingType] = useState<WordType | null>(null)
 
   const patch = (next: WordPatch) =>
     setDraft((current) => (current ? ({ ...current, ...next } as Word) : null))
+
+  // Switching type rebuilds `details` from defaults; confirm inline (a
+  // nested Dialog inside this Sheet would stack two Modals) when grammar
+  // fields were entered for the current type.
+  function requestTypeChange(next: WordType): void {
+    if (!draft || next === draft.type) {
+      if (draft) setDraft(changeType(draft, next))
+      return
+    }
+    const entered =
+      JSON.stringify(draft.details) !== JSON.stringify(changeType(draft, draft.type).details)
+    if (entered) setPendingType(next)
+    else setDraft(changeType(draft, next))
+  }
 
   function save(): void {
     if (!draft || !entry) return
@@ -83,13 +98,14 @@ export function EditEntrySheet({
         {draft ? (
           <>
             <Section title="Identity">
-              <View style={{ gap: 10 }}>
+              <View style={{ gap: 12 }}>
                 <Input
                   label="Word"
                   value={draft.lemma}
                   maxLength={120}
                   error={attempted ? errors.lemma : undefined}
                   onChangeText={(lemma) => patch({ lemma })}
+                  style={{ marginBottom: 0 }}
                 />
                 <Select
                   label="Type"
@@ -98,8 +114,45 @@ export function EditEntrySheet({
                     value,
                     label: WORD_TYPE_LABELS[value],
                   }))}
-                  onChange={(type) => setDraft(changeType(draft, type as WordType))}
+                  onChange={(type) => requestTypeChange(type as WordType)}
+                  style={{ marginBottom: 0 }}
                 />
+                {pendingType ? (
+                  <View
+                    style={{
+                      borderWidth: 1,
+                      borderColor: theme.colors.danger,
+                      backgroundColor: theme.colors.dangerSoft,
+                      borderRadius: theme.radius.control,
+                      padding: 10,
+                      gap: 8,
+                    }}
+                  >
+                    <AppText size="sm">
+                      Changing the type discards the grammar details entered so far. Meanings
+                      and notes stay.
+                    </AppText>
+                    <View style={{ flexDirection: 'row', gap: 8 }}>
+                      <Button
+                        title="Keep type"
+                        small
+                        variant="outline"
+                        style={{ flex: 1 }}
+                        onPress={() => setPendingType(null)}
+                      />
+                      <Button
+                        title="Change anyway"
+                        small
+                        variant="danger"
+                        style={{ flex: 1 }}
+                        onPress={() => {
+                          setDraft(changeType(draft, pendingType))
+                          setPendingType(null)
+                        }}
+                      />
+                    </View>
+                  </View>
+                ) : null}
                 <Select
                   label="CEFR level"
                   value={draft.cefrLevel ?? ''}
@@ -110,6 +163,7 @@ export function EditEntrySheet({
                   onChange={(value) =>
                     patch({ cefrLevel: (value || null) as Word['cefrLevel'] })
                   }
+                  style={{ marginBottom: 0 }}
                 />
                 <SegmentedControl
                   options={KNOWN_STATUSES.map((value) => ({
@@ -135,6 +189,7 @@ export function EditEntrySheet({
                   value={draft.notes ?? ''}
                   error={attempted ? errors.notes : undefined}
                   onChangeText={(notes) => patch({ notes: notes || null })}
+                  style={{ marginBottom: 0 }}
                 />
               </View>
             </Section>

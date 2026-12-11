@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ActivityIndicator, View } from 'react-native'
 import { CheckCircle, Sparkle, Translate } from 'phosphor-react-native'
 import { GEMINI_MODELS, aiWordToWord, type AiWord } from '@wortschatz/shared'
@@ -48,6 +48,7 @@ export function FaDeTab({
   const busy = status === 'loading'
 
   async function translate(persianOverride?: string) {
+    if (busy) return
     const persian = (persianOverride ?? input).trim().slice(0, 120)
     if (!persian) {
       setFieldError('Type a Persian word first.')
@@ -79,6 +80,16 @@ export function FaDeTab({
       setError(describeApiError(cause, 'Something went wrong while talking to Gemini.'))
     }
   }
+
+  // A history tap remounts this tab with the source prefilled; run it at once
+  // instead of leaving the learner to scroll up and press Translate.
+  useEffect(() => {
+    if (!initialSource) return
+    const timer = setTimeout(() => void translate(initialSource), 0)
+    return () => clearTimeout(timer)
+    // Mount only: replay remounts via key, so this never re-fires.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   async function save() {
     const chosen = results[selected]
@@ -120,9 +131,10 @@ export function FaDeTab({
             setInput(value)
             if (fieldError) setFieldError(null)
           }}
+          style={{ marginBottom: 0 }}
         />
 
-        <Select label="Model" value={model} options={MODEL_OPTIONS} onChange={setModel} />
+        <Select label="Model" value={model} options={MODEL_OPTIONS} onChange={setModel} style={{ marginBottom: 0 }} />
 
         <Button
           title={busy ? 'Translating…' : 'Translate'}
@@ -142,10 +154,14 @@ export function FaDeTab({
             <Chip
               key={sample}
               label={sample}
-              onPress={() => {
-                setInput(sample)
-                void translate(sample)
-              }}
+              onPress={
+                busy
+                  ? undefined
+                  : () => {
+                      setInput(sample)
+                      void translate(sample)
+                    }
+              }
             />
           ))}
         </View>
@@ -187,7 +203,7 @@ export function FaDeTab({
                 ? 'Saved to your library'
                 : saving
                   ? 'Saving…'
-                  : `Save ${results[selected]?.lemma ?? 'word'} to library`
+                  : 'Save to library'
             }
             variant="primary"
             full

@@ -27,7 +27,7 @@ import { useApp } from '@/state/app-provider'
 import { rgba } from '@/theme/tokens'
 import { Page, PageHeader, Section } from '@/components/ui/layout'
 import { AppText } from '@/components/ui/text'
-import { Button, Chip, IconButton } from '@/components/ui/button'
+import { Badge, Button, Chip, IconButton } from '@/components/ui/button'
 import { Input, Toggle } from '@/components/ui/field'
 import { Dialog } from '@/components/ui/overlay'
 import {
@@ -473,7 +473,7 @@ export function FocusScreen() {
                       <AppText size="sm" weight="700" numberOfLines={1}>
                         {preset.name}
                       </AppText>
-                      <AppText size="xs" muted numberOfLines={1}>
+                      <AppText size="xs" muted>
                         {formatFocusDuration(preset.durationMinutes)} ·{' '}
                         {preset.mode === 'blocked' ? 'Only chosen apps' : 'Block everything'}{' '}
                         · {appsSummary}
@@ -539,7 +539,7 @@ export function FocusScreen() {
                 </View>
               ) : (
                 <Button
-                  title="Save current settings as a lock mode"
+                  title="Save as lock mode"
                   small
                   variant="outline"
                   icon={<Plus size={15} weight="bold" />}
@@ -611,7 +611,7 @@ export function FocusScreen() {
                     Wortschatz
                   </AppText>
                 </View>
-                <Chip label={mode === 'allowed' ? 'Built in' : 'Never blocked'} active />
+                <Badge>{mode === 'allowed' ? 'Built in' : 'Never blocked'}</Badge>
               </View>
 
               <View
@@ -632,7 +632,7 @@ export function FocusScreen() {
                     Settings, stores & launchers
                   </AppText>
                 </View>
-                <Chip label="Always blocked" />
+                <Badge>Always blocked</Badge>
               </View>
 
               {selectedApps.length > 0 ? (
@@ -702,6 +702,26 @@ export function FocusScreen() {
                 </AppText>
               </View>
             </Section>
+          ) : null}
+
+          {/* The edit banner lives in the Lock modes section far above; this
+              bar sits right after the last editable section so saving does
+              not mean scrolling back up. */}
+          {editingPresetId ? (
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              <Button
+                title="Save changes"
+                variant="primary"
+                style={{ flex: 1 }}
+                onPress={() => void savePresetEdit()}
+              />
+              <Button
+                title="Cancel"
+                variant="outline"
+                style={{ flex: 1 }}
+                onPress={() => setEditingPresetId(null)}
+              />
+            </View>
           ) : null}
 
           <FocusSchedulesSection

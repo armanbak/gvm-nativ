@@ -21,8 +21,8 @@ export function DetailsSection({
 }) {
   const shown = attempted ? errors : {}
   return (
-    <Section title="Grammar" style={{ marginBottom: 12 }}>
-      <View style={{ gap: 10 }}>
+    <Section title="Grammar">
+      <View style={{ gap: 12 }}>
         {word.type === 'noun' ? (
           <View style={{ flexDirection: 'row', gap: 10 }}>
             <View style={{ flex: 1 }}>
@@ -36,6 +36,7 @@ export function DetailsSection({
                     article: article as (typeof ARTICLES)[number],
                   })
                 }
+                style={{ marginBottom: 0 }}
               />
             </View>
             <View style={{ flex: 1 }}>
@@ -45,6 +46,7 @@ export function DetailsSection({
                 maxLength={80}
                 error={shown['details.plural']}
                 onChangeText={(plural) => onChange({ ...word.details, plural })}
+                style={{ marginBottom: 0 }}
               />
             </View>
           </View>
@@ -58,6 +60,7 @@ export function DetailsSection({
               maxLength={80}
               error={shown['details.mainVerb']}
               onChangeText={(mainVerb) => onChange({ ...word.details, mainVerb })}
+              style={{ marginBottom: 0 }}
             />
             <View style={{ flexDirection: 'row', gap: 10 }}>
               <View style={{ flex: 1 }}>
@@ -67,6 +70,7 @@ export function DetailsSection({
                   maxLength={80}
                   error={shown['details.praeteritum']}
                   onChangeText={(praeteritum) => onChange({ ...word.details, praeteritum })}
+                  style={{ marginBottom: 0 }}
                 />
               </View>
               <View style={{ flex: 1 }}>
@@ -78,6 +82,7 @@ export function DetailsSection({
                   onChangeText={(partizipPerfekt) =>
                     onChange({ ...word.details, partizipPerfekt })
                   }
+                  style={{ marginBottom: 0 }}
                 />
               </View>
             </View>
@@ -91,6 +96,7 @@ export function DetailsSection({
                   auxiliary: auxiliary as (typeof AUXILIARIES)[number],
                 })
               }
+              style={{ marginBottom: 0 }}
             />
             <Toggle
               label="Separable prefix"
@@ -117,6 +123,7 @@ export function DetailsSection({
                       | null,
                   })
                 }
+                style={{ marginBottom: 0 }}
               />
             ) : null}
           </>
@@ -134,6 +141,7 @@ export function DetailsSection({
                   onChangeText={(comparative) =>
                     onChange({ ...word.details, comparative: comparative || null })
                   }
+                  style={{ marginBottom: 0 }}
                 />
               </View>
               <View style={{ flex: 1 }}>
@@ -145,6 +153,7 @@ export function DetailsSection({
                   onChangeText={(superlative) =>
                     onChange({ ...word.details, superlative: superlative || null })
                   }
+                  style={{ marginBottom: 0 }}
                 />
               </View>
             </View>
@@ -154,6 +163,7 @@ export function DetailsSection({
               maxLength={80}
               error={shown['details.opposite']}
               onChangeText={(opposite) => onChange({ ...word.details, opposite: opposite || null })}
+              style={{ marginBottom: 0 }}
             />
           </>
         ) : null}
@@ -170,6 +180,7 @@ export function DetailsSection({
                   register: register as (typeof REGISTERS)[number],
                 })
               }
+              style={{ marginBottom: 0 }}
             />
             <TextArea
               label="Usage note"
@@ -180,6 +191,7 @@ export function DetailsSection({
               onChangeText={(usageNote) =>
                 onChange({ ...word.details, usageNote: usageNote || null })
               }
+              style={{ marginBottom: 0 }}
             />
           </>
         ) : null}

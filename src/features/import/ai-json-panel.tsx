@@ -163,6 +163,7 @@ export function AiJsonPanel() {
         minHeight={150}
         placeholder={'{"words": [...]}'}
         onChangeText={setText}
+        style={{ marginBottom: 0 }}
       />
       <Button
         title="Check it"
@@ -195,6 +196,7 @@ export function AiJsonPanel() {
         onChange={setTargetSectionId}
         categories={categories}
         sections={sections}
+        style={{ marginBottom: 0 }}
       />
 
       {input ? (

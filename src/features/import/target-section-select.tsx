@@ -66,17 +66,21 @@ export function TargetSectionSelect({
   onChange,
   categories,
   sections,
+  style,
 }: {
   value: string
   onChange: (sectionId: string) => void
   categories: Category[]
   sections: Section[]
+  /** Forwarded to the field shell (gap-managed parents pass marginBottom: 0). */
+  style?: { marginBottom?: number }
 }) {
   if (sections.length === 0) return null
   const byCategory = new Map(categories.map((category) => [category.id, category.name]))
   return (
     <Select
       label="File into section"
+      style={style}
       value={value}
       onChange={onChange}
       options={[

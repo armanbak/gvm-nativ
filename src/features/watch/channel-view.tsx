@@ -95,6 +95,7 @@ export function WatchChannelView({
   const [error, setError] = useState(false)
   const [loadingMore, setLoadingMore] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [retryNonce, setRetryNonce] = useState(0)
   const queryTab = tab === 'about' ? 'videos' : tab
 
   useEffect(() => {
@@ -117,7 +118,7 @@ export function WatchChannelView({
     return () => {
       cancelled = true
     }
-  }, [channelId, queryTab, profile?.id])
+  }, [channelId, queryTab, profile?.id, retryNonce])
 
   const videos = uniqueVideos([...(page?.videos ?? []), ...extraVideos])
   const playlists = uniquePlaylists([...(page?.playlists ?? []), ...extraPlaylists])
@@ -175,11 +176,12 @@ export function WatchChannelView({
               height: 96,
               borderRadius: 999,
               backgroundColor: theme.colors.surface2,
+              flexShrink: 0,
             }}
           />
-          <View style={{ gap: 8 }}>
-            <Pulse style={{ height: 20, width: 224, borderRadius: 4, backgroundColor: theme.colors.surface2 }} />
-            <Pulse style={{ height: 12, width: 144, borderRadius: 4, backgroundColor: theme.colors.surface2 }} />
+          <View style={{ flex: 1, minWidth: 0, gap: 8 }}>
+            <Pulse style={{ height: 20, width: '100%', borderRadius: 4, backgroundColor: theme.colors.surface2 }} />
+            <Pulse style={{ height: 12, width: '60%', borderRadius: 4, backgroundColor: theme.colors.surface2 }} />
           </View>
         </View>
         <VideoSkeleton count={6} />
@@ -187,7 +189,9 @@ export function WatchChannelView({
     )
   }
 
-  if (error || !channel) {
+  // A failed tab switch must not replace an already-loaded channel page;
+  // the full-page error is only for when nothing ever loaded.
+  if (!channel) {
     return (
       <View style={{ marginTop: 16 }}>
         <WatchEmpty
@@ -230,6 +234,35 @@ export function WatchChannelView({
           Back
         </AppText>
       </Pressable>
+
+      {error ? (
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 10,
+            borderRadius: theme.radius.control,
+            borderWidth: 1,
+            borderColor: theme.colors.danger,
+            backgroundColor: theme.colors.dangerSoft,
+            paddingHorizontal: 12,
+            paddingVertical: 10,
+          }}
+        >
+          <AppText size="sm" color={theme.colors.dangerStrong} style={{ flex: 1 }}>
+            This part of the channel could not be loaded.
+          </AppText>
+          <Button
+            title="Try again"
+            small
+            variant="outline"
+            onPress={() => {
+              setError(false)
+              setRetryNonce((nonce) => nonce + 1)
+            }}
+          />
+        </View>
+      ) : null}
 
       <View
         style={{

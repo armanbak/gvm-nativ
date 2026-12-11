@@ -21,7 +21,8 @@ import { AppText } from './text'
 import { SettingsButton } from './settings-button'
 import { LogoMark } from '@/components/brand/logo'
 import { useApp } from '@/state/app-provider'
-import { aboveTabBar } from '@/theme/chrome'
+import { useMiniPlayer } from '@/state/miniplayer'
+import { aboveTabBar, miniPlayerHeight } from '@/theme/chrome'
 
 interface PageProps {
   children: ReactNode
@@ -56,13 +57,18 @@ export function Page({
   onScroll,
 }: PageProps) {
   const { theme } = useApp()
+  const mini = useMiniPlayer()
   const insets = useSafeAreaInsets()
   const { width } = useWindowDimensions()
   // Web content column: 16px gutters on phones, 24/32 wider, max 1120 centred.
   const gutter = width >= 1024 ? 32 : width >= 768 ? 24 : 16
   const inner: StyleProp<ViewStyle> = [
     pad && { paddingHorizontal: gutter, width: '100%', maxWidth: 1120, alignSelf: 'center' },
-    aboveNav && { paddingBottom: aboveTabBar(insets.bottom) },
+    // With a cast miniplayer docked above the tab bar, reserve its height too
+    // so the last rows can scroll clear of it.
+    aboveNav && {
+      paddingBottom: aboveTabBar(insets.bottom) + (mini.session ? miniPlayerHeight(width) + 12 : 0),
+    },
     pad && { paddingTop: 16 },
     contentStyle,
   ]
@@ -98,6 +104,7 @@ export function Page({
               style={styles.flex}
               contentContainerStyle={inner}
               keyboardShouldPersistTaps="handled"
+              automaticallyAdjustKeyboardInsets
               showsVerticalScrollIndicator={false}
               refreshControl={refreshControl}
               onScroll={onScroll}

@@ -66,7 +66,7 @@ export function Stepper({
         flexDirection: 'row',
         alignItems: 'center',
         gap: 8,
-        marginBottom: 10,
+        marginBottom: 12,
       }}
     >
       <AppText size="sm" weight="600" style={{ flex: 1 }}>
@@ -123,7 +123,7 @@ export function ColorField({
   const [draft, setDraft] = useState(value)
   const shown = value || fallback
   return (
-    <View style={{ gap: 4, marginBottom: 10 }}>
+    <View style={{ gap: 4, marginBottom: 12 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
         <View
           style={{
@@ -185,6 +185,7 @@ export function Swatch({
       accessibilityRole="radio"
       accessibilityLabel={label}
       accessibilityState={{ checked: active }}
+      hitSlop={4}
       onPress={onPress}
       style={{
         width: 34,
@@ -287,5 +288,11 @@ export function ToggleRow({
   checked: boolean
   onChange: (checked: boolean) => void
 }) {
-  return <Toggle label={label} checked={checked} onChange={onChange} />
+  // Same 12px rhythm as OptionRow/Stepper/ColorField: bare Toggle has no
+  // margin, so stacked toggles used to sit border-to-border with no gap.
+  return (
+    <View style={{ marginBottom: 12 }}>
+      <Toggle label={label} checked={checked} onChange={onChange} />
+    </View>
+  )
 }

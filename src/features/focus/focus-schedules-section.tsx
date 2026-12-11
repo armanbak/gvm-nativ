@@ -177,7 +177,7 @@ export function FocusSchedulesSection({
                   <AppText size="base" weight="700" numberOfLines={1}>
                     {formatFocusScheduleRange(schedule)}
                   </AppText>
-                  <AppText size="xs" muted numberOfLines={1}>
+                  <AppText size="xs" muted>
                     {formatFocusScheduleDays(schedule.days)} ·{' '}
                     {formatFocusDuration(duration)} ·{' '}
                     {schedule.allowedPackages.length > 0
@@ -256,6 +256,10 @@ export function FocusSchedulesSection({
               style={{ marginTop: 1 }}
             />
             <View style={{ flex: 1, minWidth: 0 }}>
+              <AppText size="sm" style={{ marginBottom: 8 }}>
+                Schedules start at the exact time only when Android allows exact
+                alarms. Without permission they can start a few minutes late.
+              </AppText>
               <Button
                 title="Allow exact alarms"
                 small

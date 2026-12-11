@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Pressable, View } from 'react-native'
+import { Pressable, useWindowDimensions, View } from 'react-native'
 import { Image } from 'expo-image'
 import { LinearGradient } from 'expo-linear-gradient'
 import {
@@ -105,9 +105,19 @@ function FilterMenu<T extends string>({
   onOpenChange: (open: boolean) => void
 }) {
   const { theme } = useApp()
+  const { width: windowWidth } = useWindowDimensions()
+  const [alignRight, setAlignRight] = useState(false)
   const current = options.find((option) => option.value === value)?.label ?? value
   return (
-    <View style={{ position: 'relative', zIndex: open ? 50 : 1 }}>
+    <View
+      style={{ position: 'relative', zIndex: open ? 50 : 1 }}
+      onLayout={(event) => {
+        // Flip the menu to the trigger's right edge when it would overflow
+        // the screen (the row's own x is page-relative; gutter ≈ 16px).
+        const x = event.nativeEvent.layout.x
+        setAlignRight(x + 210 + 32 > windowWidth)
+      }}
+    >
       <Pressable
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}
@@ -135,11 +145,25 @@ function FilterMenu<T extends string>({
         <CaretDown size={11} weight="bold" color={theme.colors.textMuted} />
       </Pressable>
       {open ? (
+        <>
+        {/* Invisible backdrop: tapping anywhere outside closes the menu. */}
+        <Pressable
+          accessibilityLabel="Close filter menu"
+          onPress={() => onOpenChange(false)}
+          style={{
+            position: 'absolute',
+            top: -2000,
+            left: -2000,
+            right: -2000,
+            bottom: -2000,
+            zIndex: 49,
+          }}
+        />
         <View
           style={{
             position: 'absolute',
             top: 38,
-            left: 0,
+            ...(alignRight ? { right: 0 } : { left: 0 }),
             minWidth: 210,
             zIndex: 50,
             elevation: 24,
@@ -184,6 +208,7 @@ function FilterMenu<T extends string>({
             )
           })}
         </View>
+        </>
       ) : null}
     </View>
   )
@@ -200,6 +225,7 @@ export function WatchSearchView({
   onOpenChannels,
   onSavePlaylist,
   onFollowChannel,
+  onUnfollowChannel,
 }: {
   query: string
   followedIds: Set<string>
@@ -211,6 +237,7 @@ export function WatchSearchView({
   onOpenChannels: () => void
   onSavePlaylist: (playlist: YoutubePlaylistSummary) => void
   onFollowChannel?: (channel: YoutubeChannelSummary) => void
+  onUnfollowChannel?: (channelId: string) => void
 }) {
   const { theme, profile } = useApp()
   const [type, setType] = useState<YoutubeSearchType>('all')
@@ -837,9 +864,16 @@ export function WatchSearchView({
                           setFollowingId(null),
                         )
                       }
-                    : onFollowChannel
-                      ? () => onOpenChannel(channel.channelId)
-                      : undefined
+                    : onUnfollowChannel && followedIds.has(channel.channelId)
+                      ? () => {
+                          setFollowingId(channel.channelId)
+                          void Promise.resolve(onUnfollowChannel(channel.channelId)).finally(() =>
+                            setFollowingId(null),
+                          )
+                        }
+                      : onFollowChannel
+                        ? () => onOpenChannel(channel.channelId)
+                        : undefined
                 }
                 busy={followingId === channel.channelId}
               />

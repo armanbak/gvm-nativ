@@ -98,7 +98,7 @@ export function AccountSection() {
   return (
     <>
       <Section title="This profile" actions={null}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 14 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 12 }}>
           <View
             style={{
               width: 42,
@@ -137,9 +137,8 @@ export function AccountSection() {
           onSubmitEditing={() => void saveName()}
           returnKeyType="done"
           placeholder={profile.name}
-          style={{ marginBottom: 8 }}
         />
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 14 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 12 }}>
           <Button
             title="Save name"
             variant="outline"
@@ -155,7 +154,7 @@ export function AccountSection() {
           ) : null}
         </View>
         {error ? (
-          <AppText size="sm" color={theme.colors.danger} style={{ marginBottom: 10 }}>
+          <AppText size="sm" color={theme.colors.danger} style={{ marginBottom: 12 }}>
             {error}
           </AppText>
         ) : null}
@@ -217,7 +216,7 @@ export function AccountSection() {
 
       <Section title="Your data" actions={null}>
         <ExportPanel />
-        <View style={{ height: 10 }} />
+        <View style={{ height: 12 }} />
         <View style={{ gap: 8 }}>
           <Button
             title="Restore a backup"
@@ -259,7 +258,7 @@ export function AccountSection() {
           <AppText size="sm" muted style={{ marginTop: 4 }}>
             This cannot be undone.
           </AppText>
-          <View style={{ marginTop: 10 }}>
+          <View style={{ marginTop: 12 }}>
             <Input
               label="Type the profile name to confirm"
               value={typed}
@@ -268,10 +267,9 @@ export function AccountSection() {
               autoCapitalize="none"
               autoCorrect={false}
               onChangeText={setTyped}
-              style={{ marginBottom: 0 }}
             />
           </View>
-          <View style={{ marginTop: 10 }}>
+          <View>
             <Button
               title="Delete this profile"
               variant="danger"

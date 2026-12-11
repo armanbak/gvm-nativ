@@ -271,9 +271,12 @@ export function SubtitleOverlay({
       : 0
   const desiredTop = stage.height * (layout.y / 100) - height / 2 + (drag?.dy ?? 0)
   const normalLimit = Math.max(8, stage.height - (bottomInset ?? 0))
+  // The drag grip paints GRIP_GAP above the bubble, so while it is visible
+  // the bubble may not sit closer than that to the stage's top edge.
+  const minTop = moveMode || drag !== null || resizeWidth !== null ? GRIP_GAP : 8
   const top =
     stage.height > 0 && height > 0
-      ? clamp(desiredTop, 8, Math.max(8, normalLimit - height - 8))
+      ? clamp(desiredTop, minTop, Math.max(minTop, normalLimit - height - 8))
       : 0
 
   // Cue height, control visibility and the fullscreen deck all move the

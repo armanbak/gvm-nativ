@@ -43,6 +43,14 @@
           "dark": {
             "backgroundColor": "#0e1013",
             "image": "./assets/images/splash-icon.png"
+          },
+          "android": {
+            "image": "./assets/images/splash-android-icon.png",
+            "imageWidth": 288,
+            "dark": {
+              "backgroundColor": "#0e1013",
+              "image": "./assets/images/splash-android-icon.png"
+            }
           }
         }
       ],
@@ -80,7 +88,8 @@
           "enforceContrast": false
         }
       ],
-      "expo-asset"
+      "expo-asset",
+      "./plugins/withVectorAdaptiveIcon"
     ],
     "experiments": {
       "typedRoutes": true,

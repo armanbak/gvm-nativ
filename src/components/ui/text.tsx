@@ -1,6 +1,5 @@
 import { useApp } from '@/state/app-provider'
 import { fontFamily } from '@/theme/fonts'
-import type { Theme } from '@/theme/tokens'
 import { Text, type TextProps, type TextStyle } from 'react-native'
 
 export type TextSize = 'xs' | 'sm' | 'base' | 'md' | 'lg' | 'xl' | '2xl' | '3xl'
@@ -18,12 +17,6 @@ const SIZE: Record<TextSize, number> = {
 }
 
 export type FontWeightChoice = '300' | '400' | '500' | '600' | '700'
-
-export function textFamily(theme: Theme, weight: FontWeightChoice, content = false): string | undefined {
-  const settings = theme
-  void settings
-  return undefined
-}
 
 interface AppTextProps extends TextProps {
   size?: TextSize

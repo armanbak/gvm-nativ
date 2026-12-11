@@ -343,6 +343,7 @@ export function WatchPlaylistView({
             ) : (
               <Pressable
                 accessibilityRole="button"
+                accessibilityLabel="Save playlist"
                 accessibilityState={{ disabled: busy }}
                 disabled={busy}
                 onPress={() => void handleSave()}
@@ -359,9 +360,12 @@ export function WatchPlaylistView({
                 })}
               >
                 <BookmarkSimple size={15} weight="bold" color="#000" />
-                <AppText size="sm" weight="700" color="#000">
-                  {busy ? 'Saving…' : 'Save playlist'}
-                </AppText>
+                {/* Icon-only on narrow screens so the title keeps its room. */}
+                {wide || busy ? (
+                  <AppText size="sm" weight="700" color="#000">
+                    {busy ? 'Saving…' : 'Save playlist'}
+                  </AppText>
+                ) : null}
               </Pressable>
             )}
           </View>
@@ -458,6 +462,7 @@ export function WatchPlaylistView({
                       accessibilityRole="checkbox"
                       accessibilityState={{ checked }}
                       accessibilityLabel={`Select ${video.title}`}
+                      hitSlop={12}
                       onPress={() => toggleSelect(video.videoId)}
                       style={{
                         width: 20,

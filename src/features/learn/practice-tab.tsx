@@ -191,7 +191,7 @@ export function PracticeTab({
           <AppText size="base" muted center>
             You went through {deck.length} {deck.length === 1 ? 'card' : 'cards'}.
           </AppText>
-          <Button title="Start again" variant="primary" onPress={restart} style={{ marginTop: 8 }} />
+          <Button title="Start again" variant="primary" onPress={restart} />
         </Card>
       ) : (
         <>
@@ -230,15 +230,26 @@ export function PracticeTab({
 
           <View style={{ flexDirection: 'row', gap: 8 }}>
             <Button
-              title="Still learning"
+              accessibilityLabel="Still learning"
               variant="outline"
               icon={<Circle size={17} color={theme.colors.text} />}
               disabled={graded}
               onPress={() => void mark('unknown')}
-              style={{ flex: 1 }}
-            />
+              style={{ flex: 1, paddingHorizontal: 10 }}
+            >
+              <AppText
+                size="base"
+                weight="600"
+                color={theme.colors.text}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.8}
+              >
+                Still learning
+              </AppText>
+            </Button>
             <Button
-              title="I know this"
+              accessibilityLabel="I know this"
               variant="primary"
               icon={
                 <CheckCircle
@@ -248,8 +259,19 @@ export function PracticeTab({
               }
               disabled={graded}
               onPress={() => void mark('known')}
-              style={{ flex: 1 }}
-            />
+              style={{ flex: 1, paddingHorizontal: 10 }}
+            >
+              <AppText
+                size="base"
+                weight="600"
+                color={theme.colors.onAccent}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.8}
+              >
+                I know this
+              </AppText>
+            </Button>
           </View>
 
           <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
@@ -277,7 +299,7 @@ export function PracticeTab({
                 alignItems: 'center',
                 gap: 6,
                 paddingHorizontal: 12,
-                paddingVertical: 8,
+                paddingVertical: 11,
                 opacity: pressed ? 0.6 : 1,
               })}
             >

@@ -186,13 +186,14 @@ function Unit({
           selectTextOnFocus
           accessibilityLabel={label}
           style={{
-            width: 40,
+            width: 44,
+            minHeight: 44,
             textAlign: 'center',
             color: theme.colors.text,
             fontSize: Math.round(21 * theme.font.textScale),
             fontWeight: '700',
             fontVariant: ['tabular-nums'],
-            paddingVertical: 7,
+            paddingVertical: 9,
           }}
         />
         <StepButton label={`Increase ${label}`} onPress={onPlus}>
@@ -218,10 +219,10 @@ function StepButton({
       accessibilityRole="button"
       accessibilityLabel={label}
       onPress={onPress}
-      hitSlop={3}
+      hitSlop={4}
       style={({ pressed }) => ({
-        width: 30,
-        height: 38,
+        width: 36,
+        height: 44,
         alignItems: 'center',
         justifyContent: 'center',
         backgroundColor: pressed ? theme.colors.surface2 : 'transparent',

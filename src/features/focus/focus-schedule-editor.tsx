@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ActivityIndicator, View } from 'react-native'
+import { ActivityIndicator, BackHandler, View } from 'react-native'
 import { router } from 'expo-router'
 import { AppWindow, CheckCircle, X } from 'phosphor-react-native'
 import { useApp } from '@/state/app-provider'
 import { rgba } from '@/theme/tokens'
 import { StackPage } from '@/components/ui/stack-page'
+import { Dialog } from '@/components/ui/overlay'
 import { Section } from '@/components/ui/layout'
 import { AppText } from '@/components/ui/text'
 import { Button, Chip } from '@/components/ui/button'
@@ -42,6 +43,22 @@ function goBackToFocus(): void {
   else router.replace('/focus')
 }
 
+function scheduleSnapshot(
+  startMinutes: number,
+  endMinutes: number,
+  days: number[],
+  enabled: boolean,
+  allowedPackages: string[],
+): string {
+  return JSON.stringify({
+    startMinutes,
+    endMinutes,
+    days: [...days].sort((a, b) => a - b),
+    enabled,
+    allowedPackages: [...allowedPackages].sort(),
+  })
+}
+
 /** Create or edit one recurring focus window. */
 export function FocusScheduleEditor({ id }: { id?: string }) {
   const { theme } = useApp()
@@ -58,6 +75,8 @@ export function FocusScheduleEditor({ id }: { id?: string }) {
   const [pickerOpen, setPickerOpen] = useState(false)
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
+  const [baseline, setBaseline] = useState<string | null>(null)
+  const [confirmLeave, setConfirmLeave] = useState(false)
   const initialized = useRef(false)
   const missing = id !== undefined && !loading && !schedules.some((s) => s.id === id)
 
@@ -65,7 +84,11 @@ export function FocusScheduleEditor({ id }: { id?: string }) {
     if (initialized.current || loading) return
     if (!id) {
       initialized.current = true
-      return
+      const timer = setTimeout(
+        () => setBaseline(scheduleSnapshot(9 * 60, 12 * 60, [1, 2, 3, 4, 5], true, [])),
+        0,
+      )
+      return () => clearTimeout(timer)
     }
     const existing = schedules.find((schedule) => schedule.id === id)
     if (!existing) return
@@ -78,6 +101,15 @@ export function FocusScheduleEditor({ id }: { id?: string }) {
       setDays(existing.days)
       setEnabled(existing.enabled)
       setAllowedPackages(existing.allowedPackages)
+      setBaseline(
+        scheduleSnapshot(
+          existing.startMinutes,
+          existing.endMinutes,
+          existing.days,
+          existing.enabled,
+          existing.allowedPackages,
+        ),
+      )
     }, 0)
     return () => clearTimeout(timer)
   }, [id, loading, schedules])
@@ -118,6 +150,30 @@ export function FocusScheduleEditor({ id }: { id?: string }) {
   )
   const duration = focusScheduleDurationMinutes({ startMinutes, endMinutes })
   const overnight = endMinutes <= startMinutes
+
+  const dirty =
+    baseline !== null &&
+    scheduleSnapshot(startMinutes, endMinutes, days, enabled, allowedPackages) !== baseline
+  const dirtyRef = useRef(false)
+  // eslint-disable-next-line react-hooks/refs -- latest dirtiness for the back handler
+  dirtyRef.current = dirty
+
+  function leave(): void {
+    if (dirtyRef.current) {
+      setConfirmLeave(true)
+      return
+    }
+    goBackToFocus()
+  }
+
+  useEffect(() => {
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (!dirtyRef.current) return false
+      setConfirmLeave(true)
+      return true
+    })
+    return () => subscription.remove()
+  }, [])
 
   function toggleApp(packageName: string): void {
     setAllowedPackages((current) =>
@@ -205,7 +261,11 @@ export function FocusScheduleEditor({ id }: { id?: string }) {
   }
 
   return (
-    <StackPage title={id ? 'Edit schedule' : 'New schedule'} showSettings={false}>
+    <StackPage
+      title={id ? 'Edit schedule' : 'New schedule'}
+      showSettings={false}
+      onBackPress={leave}
+    >
       <View style={{ gap: 14 }}>
         {schedulesError ? (
           <Section title="Could not read the schedules">
@@ -383,7 +443,7 @@ export function FocusScheduleEditor({ id }: { id?: string }) {
             variant="outline"
             style={{ flex: 1 }}
             disabled={saving}
-            onPress={goBackToFocus}
+            onPress={leave}
           />
           <Button
             title={id ? 'Save schedule' : 'Add schedule'}
@@ -405,6 +465,32 @@ export function FocusScheduleEditor({ id }: { id?: string }) {
         onToggle={toggleApp}
         onClose={() => setPickerOpen(false)}
         onRetry={() => void loadApps()}
+      />
+
+      <Dialog
+        visible={confirmLeave}
+        onClose={() => setConfirmLeave(false)}
+        title="Discard changes?"
+        description="This schedule has unsaved edits."
+        footer={
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            <Button
+              title="Keep editing"
+              variant="outline"
+              style={{ flex: 1 }}
+              onPress={() => setConfirmLeave(false)}
+            />
+            <Button
+              title="Discard"
+              variant="danger"
+              style={{ flex: 1 }}
+              onPress={() => {
+                setConfirmLeave(false)
+                goBackToFocus()
+              }}
+            />
+          </View>
+        }
       />
     </StackPage>
   )

@@ -331,6 +331,11 @@ export function PracticeReader() {
     <Page>
       <PageHeader title="Read" />
 
+      <View style={{ gap: 12 }}>
+      {/* While a passage is open the generator and saved list hide, so the
+          text starts at the top instead of below the fold. */}
+      {!passage ? (
+        <>
       <Card style={{ gap: 12 }}>
         <View style={{ flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 8 }}>
           <AppText size="lg" weight="700">
@@ -354,6 +359,7 @@ export function PracticeReader() {
           onChangeText={setTopic}
           placeholder="Umwelt, Reisen, Arbeit …"
           maxLength={120}
+          style={{ marginBottom: 0 }}
         />
         <Button
           title={generating ? 'Wird geschrieben…' : 'Text erzeugen'}
@@ -376,22 +382,22 @@ export function PracticeReader() {
           <AppText size="base" weight="700">
             Gespeicherte Texte ({savedTexts.length})
           </AppText>
-          {savedTexts.map((entry) => (
+          {savedTexts.map((entry, index) => (
             <View
               key={entry.id}
               style={{
                 flexDirection: 'row',
                 alignItems: 'center',
                 gap: 8,
-                borderTopWidth: 1,
+                borderTopWidth: index > 0 ? 1 : 0,
                 borderTopColor: theme.colors.border,
-                paddingTop: 8,
+                paddingTop: index > 0 ? 8 : 0,
               }}
             >
               <Pressable
                 accessibilityRole="button"
                 onPress={() => openSaved(entry)}
-                style={{ flex: 1, minWidth: 0 }}
+                style={{ flex: 1, minWidth: 0, minHeight: 44, justifyContent: 'center' }}
               >
                 <AppText size="sm" weight="600">
                   {entry.title}
@@ -409,6 +415,8 @@ export function PracticeReader() {
           ))}
         </Card>
       ) : null}
+        </>
+      ) : null}
 
       {passage ? (
         <Card style={{ gap: 12 }}>
@@ -424,7 +432,7 @@ export function PracticeReader() {
               alignItems: 'center',
               gap: 6,
               alignSelf: 'flex-start',
-              paddingVertical: 4,
+              paddingVertical: 8,
               paddingRight: 12,
               opacity: pressed ? 0.7 : 1,
             })}
@@ -501,16 +509,16 @@ export function PracticeReader() {
                 </AppText>
               ) : (
                 <>
-                  {queue.map((entry) => (
+                  {queue.map((entry, index) => (
                     <View
                       key={entry}
                       style={{
                         flexDirection: 'row',
                         alignItems: 'center',
                         gap: 8,
-                        borderTopWidth: 1,
+                        borderTopWidth: index > 0 ? 1 : 0,
                         borderTopColor: theme.colors.border,
-                        paddingTop: 6,
+                        paddingTop: index > 0 ? 6 : 0,
                       }}
                     >
                       <AppText size="sm" style={{ flex: 1 }}>
@@ -683,7 +691,8 @@ export function PracticeReader() {
                           borderWidth: 1,
                           borderColor: border,
                           backgroundColor: background,
-                          padding: 9,
+                          paddingVertical: 11,
+                          paddingHorizontal: 12,
                         }}
                       >
                         <View
@@ -762,6 +771,7 @@ export function PracticeReader() {
           </View>
         </Card>
       ) : null}
+      </View>
 
       <AiWordSheet
         visible={aiSeed !== null}

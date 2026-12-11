@@ -65,7 +65,9 @@ export function Button({
     },
     soft: {
       background: theme.colors.accentSoft,
-      border: withAlpha(theme.colors.accent, 0.14),
+      // Neutral border like outline/inputs: an accent-tinted border read as
+      // a brighter, coloured edge next to the neutral ones in gray themes.
+      border: theme.colors.border,
       color: theme.colors.accentStrong,
     },
     outline: {
@@ -84,7 +86,9 @@ export function Button({
       color: '#ffffff',
     },
   }[variant]
-  const height = small ? Math.max(32, theme.layout.controlH - 8) : theme.layout.controlH
+  const height = small
+    ? Math.min(theme.layout.controlH, Math.max(36, theme.layout.controlH - 4))
+    : theme.layout.controlH
   const shadow =
     variant === 'primary'
       ? {
@@ -236,6 +240,7 @@ export function Chip({
       accessibilityRole={onPress ? 'button' : undefined}
       accessibilityLabel={accessibilityLabel}
       onPress={onPress}
+      hitSlop={onPress ? { top: 8, bottom: 8, left: 4, right: 4 } : undefined}
       style={({ pressed }) => ({
         flexDirection: 'row',
         alignItems: 'center',
@@ -248,7 +253,9 @@ export function Chip({
         borderColor: active
           ? large
             ? 'transparent'
-            : withAlpha(color ?? theme.colors.accent, 0.35)
+            : color
+              ? withAlpha(color, 0.35)
+              : theme.colors.borderStrong
           : theme.colors.border,
         backgroundColor: active
           ? withAlpha(color ?? theme.colors.accent, theme.mode === 'dark' ? 0.18 : 0.12)

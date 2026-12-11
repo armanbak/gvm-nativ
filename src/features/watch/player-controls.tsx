@@ -171,9 +171,14 @@ function SeekBar({
   )
   /* eslint-enable react-hooks/immutability */
 
+  // The mapper runs on the UI runtime: it must not call plain JS functions
+  // (clamp above) — worklets cannot synchronously call back into JS, and
+  // doing so crashes the process. Inline the clamping arithmetic instead.
   const ratio = useDerivedValue(() => {
     const shown = scrubbing.value === 1 ? scrubPos.value : clock.value
-    return duration > 0 ? clamp(shown / duration) : 0
+    if (duration <= 0) return 0
+    const value = shown / duration
+    return value < 0 ? 0 : value > 1 ? 1 : value
   }, [duration, clock, scrubbing, scrubPos])
 
   const fillStyle = useAnimatedStyle(() => ({

@@ -145,11 +145,22 @@ export function WatchScreen() {
   const [playlistsError, setPlaylistsError] = useState(false)
   const [library, setLibrary] = useState<VideoGroupWithVideos[]>([])
   const [libraryLoading, setLibraryLoading] = useState(true)
+  const [libraryError, setLibraryError] = useState(false)
   const [history, setHistory] = useState<WatchHistoryItem[]>([])
   const [historyLoading, setHistoryLoading] = useState(true)
   const [historyError, setHistoryError] = useState(false)
   const [followingStarterBusy, setFollowingStarterBusy] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
+
+  // A new sub-view starts at the top of the page; returning from the player
+  // keeps the offset so the list is where the reader left it.
+  const prevViewRef = useRef(view)
+  useEffect(() => {
+    const previous = prevViewRef.current
+    prevViewRef.current = view
+    if (previous === 'player') return
+    pageScrollRef.current?.scrollTo({ y: 0, animated: false })
+  }, [view, channelId, playlistId])
 
   const retryRef = useRef(0)
   const selectedChannelIds = settings.watchFeedChannelIds
@@ -174,18 +185,48 @@ export function WatchScreen() {
       setChannelsError(true)
       return [] as FollowedChannel[]
     })
+    let libraryOk = true
+    const libraryPromise = listLibrary(profile.id).catch(() => {
+      libraryOk = false
+      setLibraryError(true)
+      return null
+    })
+    // Every read is guarded the same way: one failing query (e.g. the DB
+    // busy while a download writes) must not strand the other lists on
+    // their loading skeletons or throw the whole load away.
+    let playlistsOk = true
+    const playlistsPromise = listSavedPlaylists(profile.id).catch(() => {
+      playlistsOk = false
+      setPlaylistsError(true)
+      return null
+    })
+    let historyOk = true
+    const historyPromise = listWatchHistory(profile.id).catch(() => {
+      historyOk = false
+      setHistoryError(true)
+      return null
+    })
     const [nextChannels, nextPlaylists, nextLibrary, nextHistory] = await Promise.all([
       channelsPromise,
-      listSavedPlaylists(profile.id),
-      listLibrary(profile.id),
-      listWatchHistory(profile.id),
+      playlistsPromise,
+      libraryPromise,
+      historyPromise,
     ])
     // Only a successful read clears the error; the catch already set it.
     if (channelsOk) setChannelsError(false)
     setChannels(nextChannels)
-    setPlaylists(nextPlaylists)
-    setLibrary(nextLibrary)
-    setHistory(nextHistory)
+    if (playlistsOk) {
+      setPlaylistsError(false)
+      if (nextPlaylists) setPlaylists(nextPlaylists)
+    }
+    if (libraryOk) {
+      setLibraryError(false)
+      if (nextLibrary) setLibrary(nextLibrary)
+    }
+    if (historyOk) {
+      setHistoryError(false)
+      if (nextHistory) setHistory(nextHistory)
+    }
     setChannelsLoading(false)
     setPlaylistsLoading(false)
     setLibraryLoading(false)
@@ -209,6 +250,9 @@ export function WatchScreen() {
     if (!profile) return
     try {
       setLibrary(await listLibrary(profile.id))
+      setLibraryError(false)
+    } catch {
+      setLibraryError(true)
     } finally {
       setLibraryLoading(false)
     }
@@ -854,13 +898,22 @@ export function WatchScreen() {
             <DownloadSimple size={18} weight="bold" color={theme.colors.accentStrong} />
           </View>
           <View style={{ flex: 1, minWidth: 0 }}>
-            <AppText size="sm" weight="700" numberOfLines={1}>
-              {runningJob
-                ? `${runningJob.video.title} · ${Math.round(jobPercent(runningJob) * 100)}%`
-                : queuedCount > 0
+            {runningJob ? (
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                <AppText size="sm" weight="700" numberOfLines={1} style={{ flex: 1 }}>
+                  {runningJob.video.title}
+                </AppText>
+                <AppText size="sm" weight="700" style={{ flexShrink: 0 }}>
+                  {Math.round(jobPercent(runningJob) * 100)}%
+                </AppText>
+              </View>
+            ) : (
+              <AppText size="sm" weight="700" numberOfLines={1}>
+                {queuedCount > 0
                   ? `${queuedCount} waiting in the download queue`
                   : `${pausedCount} paused download${pausedCount === 1 ? '' : 's'}`}
-            </AppText>
+              </AppText>
+            )}
             <AppText size="xs" muted numberOfLines={1}>
               {[
                 runningJob ? 'Downloading now' : null,
@@ -922,6 +975,7 @@ export function WatchScreen() {
           </AppText>
           <Pressable
             accessibilityLabel="Dismiss message"
+            hitSlop={6}
             onPress={() => setNotice(null)}
             style={{ width: 32, height: 32, alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}
           >
@@ -964,6 +1018,7 @@ export function WatchScreen() {
           onOpenChannels={() => setView('channels')}
           onSavePlaylist={(playlist) => void handleSavePlaylist(playlist)}
           onFollowChannel={handleFollowChannel}
+          onUnfollowChannel={handleUnfollowChannel}
         />
       ) : null}
 
@@ -1047,7 +1102,7 @@ export function WatchScreen() {
         <WatchLibraryView
           library={library}
           loading={libraryLoading}
-          error={false}
+          error={libraryError}
           onPlay={handlePlayLibraryVideo}
           onChanged={() => {
             void reloadLibrary()

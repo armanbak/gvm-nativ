@@ -1,6 +1,5 @@
-import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react'
+import { useRef, useState, type ComponentRef, type ReactNode } from 'react'
 import {
-  Dimensions,
   Modal,
   Pressable,
   ScrollView,
@@ -9,6 +8,7 @@ import {
   useWindowDimensions,
 } from 'react-native'
 import { router } from 'expo-router'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
@@ -125,7 +125,8 @@ function MenuLabel({ children }: { children: string }) {
  */
 export function SettingsButton({ size = 40 }: { size?: number }) {
   const { theme, settings, updateSettings, profile, profiles, signIn, signOut } = useApp()
-  const { height: windowHeight } = useWindowDimensions()
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions()
+  const insets = useSafeAreaInsets()
   const reduceMotion = theme.motion === 'reduced'
 
   const [open, setOpen] = useState(false)
@@ -134,26 +135,13 @@ export function SettingsButton({ size = 40 }: { size?: number }) {
   const [signingOut, setSigningOut] = useState(false)
   const [switchError, setSwitchError] = useState<string | null>(null)
   const [switchingId, setSwitchingId] = useState<string | null>(null)
-  const [isPressed, setIsPressed] = useState(false)
   const buttonRef = useRef<ComponentRef<typeof View>>(null)
 
-  // Web trigger motion: gear rotates to 90° while open (spring stiffness 420,
-  // damping 22), the button itself squeezes to 0.9 while pressed.
+  // Springs are driven straight from the press/open handlers below: routing
+  // them through state + effects added a render cycle of lag to every tap.
   const rotation = useSharedValue(0)
   const pressScale = useSharedValue(1)
-  useEffect(() => {
-    rotation.value = reduceMotion
-      ? open
-        ? 90
-        : 0
-      : withSpring(open ? 90 : 0, { stiffness: 420, damping: 22 })
-  }, [open, reduceMotion, rotation])
-
-  useEffect(() => {
-    pressScale.value = reduceMotion || !isPressed
-      ? 1
-      : withSpring(0.9, { stiffness: 500, damping: 30 })
-  }, [isPressed, reduceMotion, pressScale])
+  const panelProgress = useSharedValue(0)
 
   const gearStyle = useAnimatedStyle(() => ({
     transform: [{ rotate: `${rotation.value}deg` }],
@@ -161,16 +149,6 @@ export function SettingsButton({ size = 40 }: { size?: number }) {
   const buttonScaleStyle = useAnimatedStyle(() => ({
     transform: [{ scale: pressScale.value }],
   }))
-
-  // Web panel entrance: fade + rise from y −6 at 0.97 scale (spring 480/34).
-  const panelProgress = useSharedValue(0)
-  useEffect(() => {
-    if (!open) return
-    panelProgress.value = reduceMotion ? 1 : 0
-    if (!reduceMotion) {
-      panelProgress.value = withSpring(1, { stiffness: 480, damping: 34 })
-    }
-  }, [open, reduceMotion, panelProgress])
   const panelStyle = useAnimatedStyle(() => ({
     opacity: panelProgress.value,
     transform: [
@@ -188,25 +166,31 @@ export function SettingsButton({ size = 40 }: { size?: number }) {
 
   function openMenu(): void {
     setSwitchError(null)
-    let placed = false
-    const place = (top: number, right: number) => {
-      placed = true
-      setAnchor({ top, right })
-      setOpen(true)
+    // Open instantly at the computed anchor (page gutter + header offsets),
+    // then refine once measureInWindow reports the real position. Waiting
+    // for the measurement (or racing a 120ms fallback) made the panel lag
+    // and then jump when the late measurement landed.
+    const gutter = windowWidth >= 1024 ? 32 : windowWidth >= 768 ? 24 : 16
+    setAnchor({ top: insets.top + 26 + size, right: gutter })
+    setOpen(true)
+    rotation.set(reduceMotion ? 90 : withSpring(90, { stiffness: 420, damping: 22 }))
+    if (reduceMotion) {
+      panelProgress.set(1)
+    } else {
+      panelProgress.set(0)
+      panelProgress.set(withSpring(1, { stiffness: 480, damping: 34 }))
     }
-    // Anchor the panel under the button, right-aligned (web: align="end",
-    // sideOffset 6). measureInWindow is the header's own precedent.
     buttonRef.current?.measureInWindow((x, y, width, height) => {
-      place(y + height + 6, Math.max(8, Dimensions.get('window').width - (x + width)))
+      setAnchor({
+        top: y + height + 6,
+        right: Math.max(8, windowWidth - (x + width)),
+      })
     })
-    // Fallback if the ref has no window position yet (top-right corner).
-    setTimeout(() => {
-      if (!placed) place(64, 16)
-    }, 120)
   }
 
   function closeMenu(): void {
     setOpen(false)
+    rotation.set(reduceMotion ? 0 : withSpring(0, { stiffness: 420, damping: 22 }))
   }
 
   function goSettings(): void {
@@ -269,8 +253,12 @@ export function SettingsButton({ size = 40 }: { size?: number }) {
           accessibilityState={{ expanded: open }}
           hitSlop={8}
           onPress={() => (open ? closeMenu() : openMenu())}
-          onPressIn={() => setIsPressed(true)}
-          onPressOut={() => setIsPressed(false)}
+          onPressIn={() => {
+            if (!reduceMotion) pressScale.set(withSpring(0.9, { stiffness: 500, damping: 30 }))
+          }}
+          onPressOut={() => {
+            if (!reduceMotion) pressScale.set(withSpring(1, { stiffness: 500, damping: 30 }))
+          }}
             style={({ pressed }) => [
               styles.base,
               {
@@ -444,7 +432,7 @@ const styles = StyleSheet.create({
   inner: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   panel: {
     position: 'absolute',
-    width: 248,
+    width: 224,
     borderWidth: 1,
     padding: 4,
     shadowColor: '#000000',

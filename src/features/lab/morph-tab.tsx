@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ActivityIndicator, View } from 'react-native'
 import { ArrowCounterClockwise, Flask, Sparkle } from 'phosphor-react-native'
 import { GEMINI_MODELS, aiWordToWord, type AiWord } from '@wortschatz/shared'
@@ -61,6 +61,7 @@ export function MorphTab({
   const busy = status === 'loading'
 
   async function transform(lemmaOverride?: string) {
+    if (busy) return
     const raw = lemmaOverride ?? input
     const lemma = cleanLemma(raw)
     if (!lemma) {
@@ -92,6 +93,16 @@ export function MorphTab({
       setError(describeApiError(cause, 'Something went wrong while talking to Gemini.'))
     }
   }
+
+  // A history tap remounts this tab with the source prefilled; run it at once
+  // instead of leaving the learner to scroll up and press Transform.
+  useEffect(() => {
+    if (!initialSource) return
+    const timer = setTimeout(() => void transform(initialSource), 0)
+    return () => clearTimeout(timer)
+    // Mount only: replay remounts via key, so this never re-fires.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   async function save() {
     if (results.length === 0 || !resolved) return
@@ -146,6 +157,7 @@ export function MorphTab({
             setInput(value)
             if (fieldError) setFieldError(null)
           }}
+          style={{ marginBottom: 0 }}
         />
 
         <SegmentedControl
@@ -160,6 +172,7 @@ export function MorphTab({
           value={model}
           options={MODEL_OPTIONS}
           onChange={setModel}
+          style={{ marginBottom: 0 }}
         />
 
         <Button
@@ -180,10 +193,14 @@ export function MorphTab({
             <Chip
               key={sample}
               label={sample}
-              onPress={() => {
-                setInput(sample)
-                void transform(sample)
-              }}
+              onPress={
+                busy
+                  ? undefined
+                  : () => {
+                      setInput(sample)
+                      void transform(sample)
+                    }
+              }
             />
           ))}
         </View>

@@ -209,7 +209,7 @@ export function Dialog({
         'landscape-right',
       ]}
     >
-      <View style={[styles.fill, styles.dialogFill]}>
+      <KeyboardAvoidingView behavior="padding" style={[styles.fill, styles.dialogFill]}>
         <Animated.View
           style={[styles.scrim, { backgroundColor: theme.colors.scrim }, scrimStyle]}
         >
@@ -225,6 +225,7 @@ export function Dialog({
               borderWidth: 1,
               borderRadius: radius ?? theme.radius.card,
               padding: theme.layout.cardPadLg,
+              maxHeight: '88%',
             },
             panelStyle,
           ]}
@@ -247,12 +248,18 @@ export function Dialog({
               />
             ) : null}
           </View>
-          {description ? (
-            <AppText size="base" muted style={{ marginTop: 8 }}>
-              {description}
-            </AppText>
-          ) : null}
-          {children}
+          <ScrollView
+            style={{ flexShrink: 1 }}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+          >
+            {description ? (
+              <AppText size="base" muted style={{ marginTop: 8 }}>
+                {description}
+              </AppText>
+            ) : null}
+            {children}
+          </ScrollView>
           {footer ? (
             rowFooter ? (
               <View style={{ marginTop: 20, flexDirection: 'row', gap: 8 }}>{footer}</View>
@@ -261,7 +268,7 @@ export function Dialog({
             )
           ) : null}
         </Animated.View>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   )
 }

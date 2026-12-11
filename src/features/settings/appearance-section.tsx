@@ -311,7 +311,7 @@ export function AppearanceSection() {
               One tap sets mode, palette, accent, background and corners. Porcelain Ink is the default for new profiles.
             </AppText>
             {PRESET_GROUPS.map((group) => (
-              <View key={group.title} style={{ marginBottom: 10 }}>
+              <View key={group.title} style={{ marginBottom: 12 }}>
                 <AppText size="xs" weight="700" muted style={{ letterSpacing: 0.9, textTransform: 'uppercase', marginBottom: 6 }}>
                   {group.title}
                 </AppText>
@@ -371,7 +371,7 @@ export function AppearanceSection() {
                 ),
               )}
             </View>
-            <View style={{ marginTop: 8 }}>
+            <View style={{ marginTop: 12 }}>
               <ColorField
                 label="Custom accent"
                 value={settings.customAccent}
@@ -393,7 +393,7 @@ export function AppearanceSection() {
                 />
               ))}
             </View>
-            <View style={{ marginTop: 8 }}>
+            <View style={{ marginTop: 12 }}>
               <Stepper
                 label="Intensity"
                 value={Math.round(settings.backgroundIntensity * 100)}
@@ -468,7 +468,7 @@ export function AppearanceSection() {
                 />
               ))}
             </View>
-            <View style={{ marginTop: 10 }}>
+            <View style={{ marginTop: 12 }}>
               <OptionRow
                 label="Interface weight"
                 options={WEIGHT_OPTIONS}
@@ -490,7 +490,7 @@ export function AppearanceSection() {
                 />
               ))}
             </View>
-            <View style={{ marginTop: 10 }}>
+            <View style={{ marginTop: 12 }}>
               <OptionRow
                 label="Learning weight"
                 options={WEIGHT_OPTIONS}

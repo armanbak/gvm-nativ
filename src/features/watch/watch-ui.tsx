@@ -39,7 +39,7 @@ import type {
   YoutubeVideoSummary,
 } from '@wortschatz/shared'
 import { useApp } from '@/state/app-provider'
-import { rgba } from '@/theme/tokens'
+import { bodySize, rgba } from '@/theme/tokens'
 import { AppText } from '@/components/ui/text'
 import { IconButton } from '@/components/ui/button'
 import { formatSeconds, relativeDate, watchProgress, durationLabel } from './helpers'
@@ -304,9 +304,23 @@ export function VideoCard({
   const duration = durationLabel(video)
   return (
     <View style={{ width, minWidth: 0 }}>
-      <Pressable onPress={onPlay} accessibilityLabel={`Play ${video.title}`}>
-        <Thumbnail uri={video.thumbnailUrl} duration={duration} progress={progress} onRemove={onRemove} />
-      </Pressable>
+      <View>
+        <Pressable onPress={onPlay} accessibilityLabel={`Play ${video.title}`}>
+          <Thumbnail uri={video.thumbnailUrl} duration={duration} progress={progress} />
+        </Pressable>
+        {/* Sibling overlay, not nested inside the play pressable: nested
+            pressables rely on responder capture and break across platforms. */}
+        {onRemove ? (
+          <Pressable
+            accessibilityLabel="Remove from history"
+            hitSlop={6}
+            onPress={onRemove}
+            style={styles.removeBadge}
+          >
+            <Trash size={15} color="#fff" weight="bold" />
+          </Pressable>
+        ) : null}
+      </View>
       <View style={{ flexDirection: 'row', gap: 10, marginTop: 10 }}>
         {showAvatar ? (
           <Pressable
@@ -755,7 +769,7 @@ export function HistoryRow({
   const { theme } = useApp()
   const { width } = useWindowDimensions()
   const progress = watchProgress(item)
-  const thumbWidth = width >= 640 ? 190 : 118
+  const thumbWidth = width >= 640 ? 190 : Math.min(118, Math.round(width * 0.3))
   const resumeText =
     item.positionSeconds > 1 ? ` · Resume at ${formatSeconds(item.positionSeconds)}` : ''
   return (
@@ -966,13 +980,14 @@ export function WatchSearchBar({
             minWidth: 0,
             height: '100%',
             paddingHorizontal: 10,
-            fontSize: 14,
+            fontSize: bodySize(theme),
             color: theme.colors.text,
           }}
         />
         {value ? (
           <Pressable
             accessibilityLabel="Clear search"
+            hitSlop={6}
             onPress={() => {
               onChange('')
               setSuggestions([])
@@ -1025,10 +1040,11 @@ export function WatchSearchBar({
             shadowOffset: { width: 0, height: 12 },
           }}
         >
+          <ScrollView style={{ maxHeight: 264 }} keyboardShouldPersistTaps="handled">
           {suggestions.map((suggestion) => (
             <Pressable
               key={suggestion}
-              onPress={() => choose(suggestion)}
+              onPressIn={() => choose(suggestion)}
               style={({ pressed }) => ({
                 flexDirection: 'row',
                 alignItems: 'center',
@@ -1044,6 +1060,7 @@ export function WatchSearchBar({
               </AppText>
             </Pressable>
           ))}
+          </ScrollView>
         </View>
       ) : null}
     </View>

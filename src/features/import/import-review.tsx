@@ -232,7 +232,7 @@ export function ImportReview({
   }
 
   return (
-    <View style={{ gap: 10 }}>
+    <View style={{ gap: 12 }}>
       {onBack ? (
         <Pressable
           accessibilityRole="button"
@@ -266,6 +266,7 @@ export function ImportReview({
 
       {duplicates > 0 ? (
         <Select
+          style={{ marginBottom: 0 }}
           label={`For all ${duplicates} ${duplicates === 1 ? 'duplicate' : 'duplicates'}`}
           value={bulkChoice}
           options={[
@@ -429,7 +430,7 @@ function ReviewRowCard({
               backgroundColor: theme.colors.surface2,
               color: theme.colors.text,
               paddingHorizontal: 10,
-              paddingVertical: 8,
+              paddingVertical: 10,
               fontSize: 15,
               textAlign: 'right',
             }}
@@ -441,6 +442,7 @@ function ReviewRowCard({
               value={row.choice}
               options={ROW_CHOICES}
               onChange={(value) => onChoice(value as ImportChoice)}
+              style={{ marginBottom: 0 }}
             />
           ) : null}
 

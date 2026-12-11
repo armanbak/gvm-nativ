@@ -1,5 +1,6 @@
-import { useState } from 'react'
-import { Pressable, View } from 'react-native'
+import { useCallback, useState } from 'react'
+import { BackHandler, Pressable, View } from 'react-native'
+import { useFocusEffect } from 'expo-router'
 import * as Clipboard from 'expo-clipboard'
 import { ArrowCounterClockwise, ArrowLeft, ClipboardText, MicrophoneStage } from 'phosphor-react-native'
 import {
@@ -33,6 +34,17 @@ export function SpeakingResult({
   const severityColor = (severity: string) =>
     severity === 'major' ? theme.colors.danger : severity === 'medium' ? theme.colors.warningStrong : theme.colors.textMuted
 
+  // Hardware back returns to the form, matching the on-screen Back.
+  useFocusEffect(
+    useCallback(() => {
+      const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+        onReset()
+        return true
+      })
+      return () => subscription.remove()
+    }, [onReset]),
+  )
+
   return (
     <View style={{ gap: 10 }}>
       <Pressable
@@ -44,7 +56,7 @@ export function SpeakingResult({
           alignItems: 'center',
           gap: 6,
           alignSelf: 'flex-start',
-          paddingVertical: 4,
+          paddingVertical: 8,
           paddingRight: 12,
           opacity: pressed ? 0.7 : 1,
         })}

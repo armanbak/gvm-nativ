@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { Pressable, View } from 'react-native'
+import { Pressable, useWindowDimensions, View } from 'react-native'
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -38,6 +38,10 @@ export function FlashCard({
   onToggleStar: () => void
 }) {
   const { theme } = useApp()
+  const { height: windowHeight } = useWindowDimensions()
+  // Keep the grade controls on screen: cap the card at ~38% of the viewport
+  // (a fixed 300px pushed them below the fold on small phones).
+  const cardMinHeight = Math.min(300, Math.max(200, Math.round(windowHeight * 0.38)))
   const article = word.type === 'noun' ? word.details.article : null
   const tone = articleColor(theme, article)
 
@@ -64,7 +68,7 @@ export function FlashCard({
     return (
       <Pressable accessibilityRole="button" accessibilityLabel="Hide the answer" onPress={onFlip}>
         <Animated.View style={turnStyle}>
-        <Section style={{ minHeight: 300, gap: 12 }}>
+        <Section style={{ minHeight: cardMinHeight, gap: 12 }}>
           <AppText size="xs" weight="700" muted style={{ letterSpacing: 0.8, textTransform: 'uppercase' }}>
             {word.lemma} · {WORD_TYPE_LABELS[word.type]}
           </AppText>
@@ -78,7 +82,7 @@ export function FlashCard({
   return (
     <Pressable accessibilityRole="button" accessibilityLabel="Show the answer" onPress={onFlip}>
       <Animated.View style={turnStyle}>
-      <Section style={{ minHeight: 300, justifyContent: 'center' }}>
+      <Section style={{ minHeight: cardMinHeight, justifyContent: 'center' }}>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={word.isImportant ? 'Unstar this word' : 'Star this word'}
@@ -110,7 +114,16 @@ export function FlashCard({
                 {article}
               </AppText>
             ) : null}
-            <AppText size="2xl" weight="700" color={tone} style={{ letterSpacing: -0.6 }} center>
+            <AppText
+              size="2xl"
+              weight="700"
+              color={tone}
+              center
+              numberOfLines={2}
+              adjustsFontSizeToFit
+              minimumFontScale={0.65}
+              style={{ letterSpacing: -0.6, flexShrink: 1 }}
+            >
               {word.lemma}
             </AppText>
           </View>

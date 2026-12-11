@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { ActivityIndicator, BackHandler, View } from 'react-native'
+import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react'
+import { ActivityIndicator, BackHandler, ScrollView, View } from 'react-native'
 import { router } from 'expo-router'
 import { Sparkle, Trash } from 'phosphor-react-native'
 import {
@@ -38,6 +38,8 @@ export function WordEditor({ wordId }: { wordId: string | null }) {
   const [confirmLeave, setConfirmLeave] = useState(false)
   const [notFound, setNotFound] = useState(false)
   const [aiOpen, setAiOpen] = useState(false)
+  const [pendingType, setPendingType] = useState<WordType | null>(null)
+  const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -78,6 +80,19 @@ export function WordEditor({ wordId }: { wordId: string | null }) {
     setDraft((current) => (current ? ({ ...current, ...next } as Word) : null))
   }, [])
 
+  // Switching type rebuilds `details` from defaults; when the reader has
+  // entered grammar fields for the current type, confirm before discarding.
+  function requestTypeChange(next: WordType): void {
+    if (!draft || next === draft.type) {
+      if (draft) setDraft(changeType(draft, next))
+      return
+    }
+    const entered =
+      JSON.stringify(draft.details) !== JSON.stringify(changeType(draft, draft.type).details)
+    if (entered) setPendingType(next)
+    else setDraft(changeType(draft, next))
+  }
+
   const navigateBack = useCallback(() => {
     if (router.canGoBack()) router.back()
     else router.replace('/library')
@@ -115,7 +130,12 @@ export function WordEditor({ wordId }: { wordId: string | null }) {
     const found = validate(draft)
     setErrors(found)
     setAttempted(true)
-    if (Object.keys(found).length > 0) return
+    if (Object.keys(found).length > 0) {
+      // The banner sits at the top of the form; saving from the bottom
+      // otherwise leaves the failure invisible.
+      scrollRef.current?.scrollTo({ y: 0, animated: true })
+      return
+    }
     setBusy(true)
     try {
       if (isNew) {
@@ -183,6 +203,7 @@ export function WordEditor({ wordId }: { wordId: string | null }) {
     <StackPage
       title={isNew ? 'Add word' : draft.lemma || 'Edit word'}
       onBackPress={leave}
+      scrollRef={scrollRef}
       actions={
         !isNew ? (
           <IconButton
@@ -216,7 +237,7 @@ export function WordEditor({ wordId }: { wordId: string | null }) {
         ) : null}
 
         <Section title="Identity">
-          <View style={{ gap: 10 }}>
+          <View style={{ gap: 12 }}>
             <Input
               label="Word"
               value={draft.lemma}
@@ -224,6 +245,7 @@ export function WordEditor({ wordId }: { wordId: string | null }) {
               autoCapitalize="none"
               error={attempted ? errors.lemma : undefined}
               onChangeText={(lemma) => patch({ lemma })}
+              style={{ marginBottom: 0 }}
             />
             <Button
               title="Generate this entry with AI"
@@ -237,7 +259,8 @@ export function WordEditor({ wordId }: { wordId: string | null }) {
               label="Type"
               value={draft.type}
               options={WORD_TYPES.map((value) => ({ value, label: WORD_TYPE_LABELS[value] }))}
-              onChange={(type) => setDraft(changeType(draft, type as WordType))}
+              onChange={(type) => requestTypeChange(type as WordType)}
+              style={{ marginBottom: 0 }}
             />
             <Select
               label="CEFR level"
@@ -247,17 +270,17 @@ export function WordEditor({ wordId }: { wordId: string | null }) {
                 ...CEFR_LEVELS.map((value) => ({ value, label: value })),
               ]}
               onChange={(value) => patch({ cefrLevel: (value || null) as Word['cefrLevel'] })}
+              style={{ marginBottom: 0 }}
             />
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-              <AppText size="base" style={{ flex: 1 }}>
-                Learning status
-              </AppText>
+            <View style={{ gap: 8 }}>
+              <AppText size="base">Learning status</AppText>
               <SegmentedControl
                 options={KNOWN_STATUSES.map((value) => ({
                   value,
                   label: KNOWN_STATUS_LABELS[value],
                 }))}
                 value={draft.knownStatus}
+                scroll={false}
                 onChange={(knownStatus) =>
                   patch({ knownStatus: knownStatus as Word['knownStatus'] })
                 }
@@ -275,6 +298,7 @@ export function WordEditor({ wordId }: { wordId: string | null }) {
               minHeight={80}
               error={attempted ? errors.notes : undefined}
               onChangeText={(notes) => patch({ notes: notes || null })}
+              style={{ marginBottom: 0 }}
             />
           </View>
         </Section>
@@ -293,7 +317,7 @@ export function WordEditor({ wordId }: { wordId: string | null }) {
           onChange={(meanings) => patch({ meanings })}
         />
 
-        <View style={{ flexDirection: 'row', gap: 8, marginTop: 4 }}>
+        <View style={{ flexDirection: 'row', gap: 8 }}>
           <Button title="Cancel" variant="outline" onPress={leave} style={{ flex: 1 }} />
           <Button
             title={busy ? 'Saving…' : 'Save'}
@@ -349,6 +373,32 @@ export function WordEditor({ wordId }: { wordId: string | null }) {
               loading={busy}
               onPress={() => void remove()}
               style={{ flex: 1 }}
+            />
+          </View>
+        }
+      />
+
+      <Dialog
+        visible={pendingType !== null}
+        onClose={() => setPendingType(null)}
+        title="Change word type?"
+        description="Changing the type discards the grammar details entered so far (plural, verb forms…). Meanings and notes stay."
+        footer={
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            <Button
+              title="Keep type"
+              variant="outline"
+              style={{ flex: 1 }}
+              onPress={() => setPendingType(null)}
+            />
+            <Button
+              title="Change anyway"
+              variant="danger"
+              style={{ flex: 1 }}
+              onPress={() => {
+                if (draft && pendingType) setDraft(changeType(draft, pendingType))
+                setPendingType(null)
+              }}
             />
           </View>
         }

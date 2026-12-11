@@ -1,4 +1,6 @@
 import { Directory, File, Paths } from 'expo-file-system'
+import { createVideoPlayer } from 'expo-video'
+import { ImageManipulator, SaveFormat } from 'expo-image-manipulator'
 import type { CaptionCue } from '@wortschatz/shared'
 import { getDb, newId, nowIso } from './db'
 
@@ -103,6 +105,65 @@ export function fileSizeOf(file: File): number | null {
   }
 }
 
+/** Cover extractions already running, so import-time and list-time work share one pass. */
+const coverInFlight = new Map<string, Promise<string | null>>()
+
+/**
+ * Extracts a cover frame (1s in, falling back to the first frame) from a saved
+ * video file, stores it as a JPEG beside the media in documents, and records
+ * it as the row's thumbnail. Best-effort: unsupported files simply keep the
+ * placeholder cover. Concurrent calls for the same video share one extraction.
+ */
+export function generateDownloadCover(
+  userId: string,
+  videoId: string,
+  fileUri: string,
+): Promise<string | null> {
+  const existing = coverInFlight.get(videoId)
+  if (existing) return existing
+  const pending = (async (): Promise<string | null> => {
+    const player = createVideoPlayer(fileUri)
+    try {
+      let savedUri: string | null = null
+      for (const time of [1, 0]) {
+        try {
+          const [thumbnail] = await player.generateThumbnailsAsync([time], {
+            maxWidth: 640,
+          })
+          if (!thumbnail) continue
+          // The thumbnail is a native bitmap ref; render + save it through
+          // the manipulator to turn it into a real JPEG file we can keep.
+          const rendered = await ImageManipulator.manipulate(thumbnail).renderAsync()
+          const saved = await rendered.saveAsync({ format: SaveFormat.JPEG, compress: 0.75 })
+          savedUri = saved.uri
+          break
+        } catch {
+          /* no frame at this timestamp (very short clip?) — try the next one */
+        }
+      }
+      if (!savedUri) return null
+      const safe = videoId.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 64) || 'video'
+      const destination = new File(downloadsDirectory(), `${safe}-cover.jpg`)
+      deleteDownloadedFile(destination.uri)
+      await new File(savedUri).copy(destination)
+      deleteDownloadedFile(savedUri)
+      await updateVideoDownloadMeta(userId, videoId, { thumbnailUrl: destination.uri })
+      return destination.uri
+    } catch {
+      return null
+    } finally {
+      try {
+        player.release()
+      } catch {
+        /* already released */
+      }
+    }
+  })()
+  coverInFlight.set(videoId, pending)
+  void pending.finally(() => coverInFlight.delete(videoId))
+  return pending
+}
+
 function fromRow(row: DownloadRow): VideoDownload {
   let cues: CaptionCue[] = []
   try {
@@ -128,7 +189,7 @@ function fromRow(row: DownloadRow): VideoDownload {
     title: row.title,
     channelId: row.channel_id,
     channelTitle: row.channel_title,
-    thumbnailUrl: row.thumbnail_url,
+    thumbnailUrl: row.thumbnail_url ? resolveFileUri(row.thumbnail_url) : row.thumbnail_url,
     durationSeconds: row.duration_seconds,
     fileUri: resolveFileUri(row.file_uri),
     fileSize: row.file_size,
@@ -221,7 +282,7 @@ export async function saveVideoDownload(
        title = excluded.title,
        channel_id = excluded.channel_id,
        channel_title = excluded.channel_title,
-       thumbnail_url = excluded.thumbnail_url,
+       thumbnail_url = COALESCE(excluded.thumbnail_url, video_downloads.thumbnail_url),
        duration_seconds = excluded.duration_seconds,
        file_uri = excluded.file_uri,
        file_size = excluded.file_size,
@@ -260,6 +321,8 @@ export interface VideoDownloadMetaPatch {
   groupId?: string | null
   /** Assigned word category; `null` clears the assignment. */
   categoryId?: string | null
+  /** Cover image URI (local files); `undefined` keeps the current cover. */
+  thumbnailUrl?: string | null
 }
 
 /**
@@ -287,6 +350,10 @@ export async function updateVideoDownloadMeta(
   if (patch.categoryId !== undefined) {
     sets.push('category_id = ?')
     values.push(patch.categoryId)
+  }
+  if (patch.thumbnailUrl !== undefined) {
+    sets.push('thumbnail_url = ?')
+    values.push(patch.thumbnailUrl ? patch.thumbnailUrl.slice(0, 2000) : null)
   }
   if (sets.length === 0) return
   const db = await getDb()
@@ -344,6 +411,10 @@ export async function deleteVideoDownload(
   const record = await getVideoDownload(userId, videoId)
   if (!record) return null
   deleteDownloadedFile(record.fileUri)
+  // Local covers are files in the downloads folder; remote thumbnails are not.
+  if (record.thumbnailUrl.startsWith('file://')) {
+    deleteDownloadedFile(record.thumbnailUrl)
+  }
   const db = await getDb()
   await db.runAsync(
     'DELETE FROM video_downloads WHERE user_id = ? AND video_id = ?',

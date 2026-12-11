@@ -60,7 +60,7 @@ export function ReviewResult({
           alignItems: 'center',
           gap: 6,
           alignSelf: 'flex-start',
-          paddingVertical: 4,
+          paddingVertical: 8,
           paddingRight: 12,
           opacity: pressed ? 0.7 : 1,
         })}

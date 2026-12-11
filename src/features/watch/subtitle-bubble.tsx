@@ -111,7 +111,10 @@ export function SubtitleBubble({
 
   if (!visible) return null
 
-  const width = Math.min(MAX_WIDTH, viewport.width - MARGIN * 2)
+  const width = Math.min(
+    MAX_WIDTH,
+    Math.max(200, viewport.width - insets.left - insets.right - MARGIN * 2),
+  )
   const screenTop = insets.top + MARGIN
   const screenBottom = viewport.height - insets.bottom - MARGIN
   // Prefer the picture when it is tall enough for the whole popover. Inline
@@ -149,7 +152,10 @@ export function SubtitleBubble({
   const top = placed
     ? Math.max(topLimit, Math.min(rawTop, bottomLimit - height))
     : -9999
-  const left = Math.max(MARGIN, Math.min(point.x - width / 2, viewport.width - width - MARGIN))
+  const left = Math.max(
+    insets.left + MARGIN,
+    Math.min(point.x - width / 2, viewport.width - insets.right - MARGIN - width),
+  )
   const rtl = { writingDirection: 'rtl' as const, textAlign: 'right' as const }
   const fullForm = lemma && lemma.toLocaleLowerCase('de') !== word.toLocaleLowerCase('de')
   const sourceLabel =
@@ -237,7 +243,7 @@ export function SubtitleBubble({
                 ) : null}
               </View>
               <IconButton
-                size={28}
+                size={36}
                 accessibilityLabel="Close meaning"
                 icon={<X size={14} weight="bold" color={theme.colors.textMuted} />}
                 onPress={onClose}

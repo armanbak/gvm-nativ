@@ -32,8 +32,12 @@ function ExamplesEditor({
   const { theme } = useApp()
   const update = (index: number, patch: Partial<Example>) =>
     onChange(examples.map((example, i) => (i === index ? { ...example, ...patch } : example)))
+  // The delete button aligns to the input box: label line-height + its 6px
+  // gap (FieldShell). Derived from the theme so large text scales stay aligned.
+  const labelOffset =
+    Math.round(Math.round(12 * theme.font.textScale * theme.font.scale) * (theme.classic ? 1.5 : 1.55)) + 6
   return (
-    <View style={{ gap: 6 }}>
+    <View style={{ gap: 8 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
         <AppText size="xs" weight="700" muted style={{ letterSpacing: 0.7, textTransform: 'uppercase' }}>
           Examples
@@ -47,6 +51,11 @@ function ExamplesEditor({
           onPress={() => onChange([...examples, { german: '' }])}
         />
       </View>
+      {examples.length <= 2 ? (
+        <AppText size="xs" muted>
+          At least 2 examples are required.
+        </AppText>
+      ) : null}
       {examples.map((example, index) => (
         <View key={index} style={{ flexDirection: 'row', gap: 4, alignItems: 'flex-start' }}>
           <View style={{ flex: 1 }}>
@@ -56,6 +65,7 @@ function ExamplesEditor({
               maxLength={300}
               error={errors[`meanings.${meaningIndex}.examples.${index}.german`]}
               onChangeText={(german) => update(index, { german })}
+              style={{ marginBottom: 0 }}
             />
           </View>
           {examples.length > 2 ? (
@@ -63,7 +73,7 @@ function ExamplesEditor({
               icon={<Trash size={17} color={theme.colors.textMuted} />}
               accessibilityLabel={`Remove example ${index + 1}`}
               onPress={() => onChange(examples.filter((_, i) => i !== index))}
-              style={{ marginTop: 28 }}
+              style={{ marginTop: labelOffset }}
             />
           ) : null}
         </View>
@@ -89,7 +99,7 @@ function SimilarWordsEditor({
       similarWords.map((similar, i) => (i === index ? { ...similar, ...patch } : similar)),
     )
   return (
-    <View style={{ gap: 6 }}>
+    <View style={{ gap: 8 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
         <AppText size="xs" weight="700" muted style={{ letterSpacing: 0.7, textTransform: 'uppercase' }}>
           Don’t confuse with
@@ -111,7 +121,7 @@ function SimilarWordsEditor({
             borderWidth: 1,
             borderColor: theme.colors.border,
             padding: 8,
-            gap: 4,
+            gap: 8,
           }}
         >
           <Input
@@ -120,6 +130,7 @@ function SimilarWordsEditor({
             maxLength={60}
             error={errors[`meanings.${meaningIndex}.similarWords.${index}.word`]}
             onChangeText={(word) => update(index, { word })}
+            style={{ marginBottom: 0 }}
           />
           <TextArea
             label="Difference in Persian"
@@ -128,7 +139,8 @@ function SimilarWordsEditor({
             minHeight={60}
             error={errors[`meanings.${meaningIndex}.similarWords.${index}.differenceFa`]}
             onChangeText={(differenceFa) => update(index, { differenceFa })}
-            style={{ writingDirection: 'rtl' } as never}
+            textAlign="right"
+            style={{ marginBottom: 0 }}
           />
           <Button
             title="Remove similar word"
@@ -160,8 +172,8 @@ export function MeaningsSection({
     onChange(meanings.map((meaning, i) => (i === index ? { ...meaning, ...patch } : meaning)))
 
   return (
-    <Section title="Meanings and examples" style={{ marginBottom: 12 }}>
-      <View style={{ gap: 10 }}>
+    <Section title="Meanings and examples">
+      <View style={{ gap: 12 }}>
         {meanings.map((meaning, index) => {
           const prefix = `meanings.${index}`
           const makeMain = () =>
@@ -188,7 +200,7 @@ export function MeaningsSection({
                     alignItems: 'center',
                     gap: 5,
                     paddingHorizontal: 10,
-                    paddingVertical: 5,
+                    paddingVertical: 8,
                     borderRadius: 999,
                     backgroundColor: meaning.isMain
                       ? theme.colors.accentSoft
@@ -217,7 +229,7 @@ export function MeaningsSection({
                   <IconButton
                     icon={<Trash size={16} color={theme.colors.textMuted} />}
                     accessibilityLabel={`Remove meaning ${index + 1}`}
-                    size={30}
+                    size={36}
                     onPress={() => {
                       const kept = meanings.filter((_, i) => i !== index)
                       const [first, ...rest] = kept
@@ -236,7 +248,8 @@ export function MeaningsSection({
                 minHeight={64}
                 error={shown[`${prefix}.persian`]}
                 onChangeText={(persian) => update(index, { persian })}
-                style={{ writingDirection: 'rtl' } as never}
+                textAlign="right"
+                style={{ marginBottom: 0 }}
               />
               <TextArea
                 label="German explanation"
@@ -245,6 +258,7 @@ export function MeaningsSection({
                 minHeight={64}
                 error={shown[`${prefix}.germanExplanation`]}
                 onChangeText={(germanExplanation) => update(index, { germanExplanation })}
+                style={{ marginBottom: 0 }}
               />
 
               <View style={{ flexDirection: 'row', gap: 8 }}>
@@ -260,10 +274,13 @@ export function MeaningsSection({
                         prepositionCase: preposition ? meaning.prepositionCase : null,
                       })
                     }
+                    style={{ marginBottom: 0 }}
                   />
                 </View>
-                {meaning.preposition ? (
-                  <View style={{ flex: 1 }}>
+                {/* The case slot is always reserved so typing a preposition
+                    does not shrink the field from full to half width. */}
+                <View style={{ flex: 1 }}>
+                  {meaning.preposition ? (
                     <Select
                       label="Case"
                       value={meaning.prepositionCase ?? ''}
@@ -281,9 +298,10 @@ export function MeaningsSection({
                             | null,
                         })
                       }
+                      style={{ marginBottom: 0 }}
                     />
-                  </View>
-                ) : null}
+                  ) : null}
+                </View>
               </View>
 
               <ExamplesEditor

@@ -106,6 +106,9 @@ export function LibraryFab({
     insets.bottom,
   )
   const anchorSide = effectiveSpot?.side ?? 'right'
+  // The menu renders above the FAB; when the dragged spot sits near the top
+  // there is no room, so flip the menu below the FAB instead of clipping it.
+  const menuBelow = height - anchorBottom - FAB_SIZE < 186
   // Precomputed for the drag worklet: imported helpers cannot run on the UI
   // thread, so the limits travel as plain numbers.
   const maxFabY = Math.max(
@@ -295,6 +298,7 @@ export function LibraryFab({
             importantForAccessibility={open ? 'auto' : 'no-hide-descendants'}
             style={[
               styles.menu,
+              menuBelow ? { top: FAB_SIZE + 8, bottom: 'auto', flexDirection: 'column' } : null,
               alignRight ? { right: 0, alignItems: 'flex-end' } : { left: 0, alignItems: 'flex-start' },
             ]}
           >

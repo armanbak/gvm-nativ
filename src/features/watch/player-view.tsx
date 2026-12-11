@@ -668,6 +668,24 @@ export function WatchPlayerView({
       source.kind === 'offline' ||
       (source.kind === 'upload' && !!source.uri))
 
+  /**
+   * Back casts the video (YouTube included) into the miniplayer instead of
+   * dropping playback; the cast's ✕ (or expanding it) is how the reader
+   * leaves it for good. Read through a ref so the hardware-back
+   * subscription stays stable across renders.
+   */
+  const backRef = useRef(() => {})
+  backRef.current = () => {
+    if (canMinimize) {
+      // Pass the playing state explicitly: `paused` already reads true the
+      // moment hardware back blurs this screen, which would cast the video
+      // as paused while the miniplayer autoplays it anyway (desynced icon).
+      minimizeRef.current(playing)
+      return
+    }
+    onBack()
+  }
+
   // Leaving the Watch tab mid-playback casts the video into the miniplayer
   // instead of just pausing it, so it keeps playing over the other tabs.
   // Remembered while focused, because `paused` flips true the moment blur lands.
@@ -698,17 +716,17 @@ export function WatchPlayerView({
     }, [fullscreen]),
   )
 
-  // Outside fullscreen the player is a sub-view of Watch, so back returns to
-  // the list that opened it instead of closing the app.
+  // Outside fullscreen the player is a sub-view of Watch, so back casts
+  // into the miniplayer instead of closing the app (see backRef).
   useFocusEffect(
     useCallback(() => {
       if (fullscreen) return
       const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
-        onBack()
+        backRef.current()
         return true
       })
       return () => subscription.remove()
-    }, [fullscreen, onBack]),
+    }, [fullscreen]),
   )
 
   // The controls stay on screen until the Hide button dismisses them. Playback
@@ -942,9 +960,14 @@ export function WatchPlayerView({
 
   async function pickVideo(): Promise<void> {
     try {
+      // copyToCacheDirectory:false — return the picked file's own URI
+      // (content:// on Android) immediately instead of copying a possibly
+      // huge video into the cache first, which stalled the pending-upload
+      // panel below. Playback, the miniplayer cast and the offline-copy job
+      // all read this URI directly (expo-file-system streams the copy).
       const result = await DocumentPicker.getDocumentAsync({
         type: 'video/*',
-        copyToCacheDirectory: true,
+        copyToCacheDirectory: false,
         multiple: false,
       })
       if (result.canceled) return
@@ -2439,7 +2462,7 @@ export function WatchPlayerView({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Back"
-            onPress={onBack}
+            onPress={() => backRef.current()}
             style={({ pressed }) => ({
               flexDirection: 'row',
               alignItems: 'center',
@@ -3297,7 +3320,7 @@ export function WatchPlayerView({
           title="Back"
           variant="outline"
           icon={<ArrowLeft size={16} weight="bold" />}
-          onPress={onBack}
+          onPress={() => backRef.current()}
         />
       </ScrollView>
 

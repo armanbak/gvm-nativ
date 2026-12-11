@@ -175,7 +175,6 @@ export function SpeakingCheck() {
             options={LEVEL_OPTIONS}
             value={level}
             onChange={(value) => setLevel(value as ExamLevel)}
-            scroll={false}
             label="Target level"
           />
 
@@ -184,6 +183,7 @@ export function SpeakingCheck() {
             value={provider}
             options={PROVIDER_OPTIONS}
             onChange={(value) => setProvider(value as ExamProvider)}
+            style={{ marginBottom: 0 }}
           />
 
           {mode === 'presentation' ? (
@@ -228,6 +228,7 @@ export function SpeakingCheck() {
                 maxLength={120}
                 placeholder="Mein Lieblingshobby, Umwelt, Wohnen …"
                 onChangeText={setTopic}
+                style={{ marginBottom: 0 }}
               />
 
               <Button
@@ -297,6 +298,7 @@ export function SpeakingCheck() {
               maxLength={MAX_SPEECH_TARGET_CHARS}
               placeholder="Am Wochenende probiere ich neue Rezepte aus, manchmal zusammen mit Freunden."
               onChangeText={setTarget}
+              style={{ marginBottom: 0 }}
             />
           )}
 
@@ -307,7 +309,7 @@ export function SpeakingCheck() {
             label={mode === 'presentation' ? 'Record presentation' : 'Record sentence'}
           />
 
-          <Select label="Model" value={model} options={MODEL_OPTIONS} onChange={setModel} />
+          <Select label="Model" value={model} options={MODEL_OPTIONS} onChange={setModel} style={{ marginBottom: 0 }} />
 
           <Button
             title={status === 'loading' ? 'The examiner is listening…' : 'Check my speaking'}

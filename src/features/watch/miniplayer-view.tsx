@@ -53,6 +53,14 @@ function MiniPlayerCard({ session }: { session: MiniPlayerSession }) {
   const [position, setPosition] = useState<{ x: number; y: number } | null>(null)
   const dragBase = useRef({ x: 0, y: 0 })
   const movedRef = useRef(false)
+  /** Cast-handoff churn guard (see the file player's onPlayingChange). */
+  const mountedAtRef = useRef(0)
+  const lastTrueAtRef = useRef(0)
+  const userToggledRef = useRef(false)
+
+  useEffect(() => {
+    mountedAtRef.current = Date.now()
+  }, [])
 
   const width = miniWidth(screenWidth)
   const videoHeight = Math.round((width * 9) / 16)
@@ -179,6 +187,7 @@ function MiniPlayerCard({ session }: { session: MiniPlayerSession }) {
   }
 
   function handleToggle(): void {
+    userToggledRef.current = true
     const next = !playing
     setPlaying(next)
     mini.setPlaying(next)
@@ -200,12 +209,13 @@ function MiniPlayerCard({ session }: { session: MiniPlayerSession }) {
         },
       ]}
     >
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`${session.title} — tap to open the full player`}
-        onPress={handleExpand}
-        style={{ width: '100%', height: videoHeight, backgroundColor: '#000' }}
-      >
+      <View style={{ width: '100%', height: videoHeight, backgroundColor: '#000' }}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`${session.title} — tap to open the full player`}
+          onPress={handleExpand}
+          style={StyleSheet.absoluteFill}
+        >
         {session.kind === 'audio' ? (
           <MiniAudioBody
             session={session}
@@ -263,6 +273,19 @@ function MiniPlayerCard({ session }: { session: MiniPlayerSession }) {
               session.durationRef.current = duration
             }}
             onPlayingChange={(next) => {
+              if (next) {
+                lastTrueAtRef.current = Date.now()
+              } else if (
+                !userToggledRef.current &&
+                Date.now() - mountedAtRef.current < 2000 &&
+                Date.now() - lastTrueAtRef.current < 300
+              ) {
+                // Cast handoff churn: expo-video can emit a false in the
+                // same millisecond as the initial true while the full
+                // player tears down. Mirroring it would pause the cast on
+                // its first frame (and the toggle could not resume it).
+                return
+              }
               setPlaying(next)
               mini.setPlaying(next)
             }}
@@ -272,7 +295,17 @@ function MiniPlayerCard({ session }: { session: MiniPlayerSession }) {
             }}
           />
         ) : null}
-      </Pressable>
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Close miniplayer"
+          onPress={handleClose}
+          hitSlop={6}
+          style={styles.closeOverlay}
+        >
+          <X size={14} weight="bold" color="#fff" />
+        </Pressable>
+      </View>
       <View style={[styles.bar, { height: barHeight }]}>
         <Pressable
           accessibilityRole="button"
@@ -295,12 +328,6 @@ function MiniPlayerCard({ session }: { session: MiniPlayerSession }) {
             )
           }
           onPress={handleToggle}
-        />
-        <IconButton
-          size={36}
-          accessibilityLabel="Close miniplayer"
-          icon={<X size={16} color={theme.colors.textMuted} />}
-          onPress={handleClose}
         />
       </View>
     </View>
@@ -444,5 +471,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 2,
     paddingHorizontal: 10,
+  },
+  closeOverlay: {
+    position: 'absolute',
+    top: 6,
+    right: 6,
+    width: 28,
+    height: 28,
+    borderRadius: 999,
+    backgroundColor: 'rgba(0,0,0,0.55)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 2,
   },
 })

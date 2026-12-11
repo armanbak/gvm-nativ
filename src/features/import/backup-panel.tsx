@@ -153,6 +153,7 @@ export function BackupPanel() {
         minHeight={130}
         placeholder={'{"format":"wortschatz-export", …}'}
         onChangeText={(value) => apply(value, null)}
+        style={{ marginBottom: 0 }}
       />
 
       <View style={{ gap: 6 }}>
@@ -168,11 +169,11 @@ export function BackupPanel() {
           onChange={(value) => setMode(value as ImportMode)}
           label="How to apply the backup"
         />
-        <AppText size="sm" muted>
-          {mode === 'replace'
-            ? 'Deletes every word, section and category first.'
-            : null}
-        </AppText>
+        {mode === 'replace' ? (
+          <AppText size="sm" muted>
+            Deletes every word, section and category first.
+          </AppText>
+        ) : null}
       </View>
 
       <ErrorList issues={issues} />
@@ -255,6 +256,7 @@ export function BackupPanel() {
               value={typed}
               autoCapitalize="characters"
               onChangeText={setTyped}
+              style={{ marginBottom: 0 }}
             />
             <Button
               title={busy ? 'Working…' : 'Replace everything'}

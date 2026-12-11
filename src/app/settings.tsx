@@ -45,7 +45,7 @@ export default function SettingsScreen() {
 
       <ScrollView
         style={{ flex: 1 }}
-        contentContainerStyle={{ gap: 14, paddingBottom: 28 }}
+        contentContainerStyle={{ gap: 12, paddingBottom: 28 }}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
       >

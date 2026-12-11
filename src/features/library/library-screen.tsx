@@ -67,6 +67,8 @@ import {
 } from '@/lib/words'
 import { cachedScope, loadScope, saveScope, type BrowsedScope } from '@/lib/scope'
 import { tabBarHeight } from '@/theme/chrome'
+import { bodySize } from '@/theme/tokens'
+import { fontFamily as resolveFontFamily } from '@/theme/fonts'
 import { FilterSheet } from './filter-sheet'
 import { LibraryFab } from './library-fab'
 import { useWordPages } from './use-word-pages'
@@ -130,7 +132,7 @@ function MenuRow({
 }
 
 function SearchField({ value, onChange }: { value: string; onChange: (value: string) => void }) {
-  const { theme } = useApp()
+  const { theme, settings } = useApp()
   const [draft, setDraft] = useState(value)
   const [lastValue, setLastValue] = useState(value)
 
@@ -155,7 +157,7 @@ function SearchField({ value, onChange }: { value: string; onChange: (value: str
         borderRadius: theme.radius.control,
         backgroundColor: theme.colors.surface,
         minHeight: theme.layout.controlH,
-        paddingHorizontal: 12,
+        paddingHorizontal: theme.layout.fieldPx,
       }}
     >
       <MagnifyingGlass size={18} color={theme.colors.textMuted} />
@@ -170,8 +172,12 @@ function SearchField({ value, onChange }: { value: string; onChange: (value: str
         style={{
           flex: 1,
           color: theme.colors.text,
-          fontSize: 15,
-          paddingVertical: 9,
+          fontSize: bodySize(theme),
+          fontFamily: resolveFontFamily(
+            theme.classic ? 'inter' : settings.fontFamily,
+            Number(theme.font.uiWeight),
+          ),
+          paddingVertical: 10,
         }}
       />
       {draft ? (
@@ -182,7 +188,7 @@ function SearchField({ value, onChange }: { value: string; onChange: (value: str
             setDraft('')
             onChange('')
           }}
-          hitSlop={8}
+          hitSlop={12}
         >
           <X size={16} color={theme.colors.textMuted} />
         </Pressable>
@@ -660,24 +666,6 @@ export function LibraryScreen() {
         </View>
       </View>
 
-      {status && !selectMode ? (
-        <View
-          style={{
-            marginBottom: 10,
-            borderRadius: 999,
-            borderWidth: 1,
-            borderColor: theme.colors.border,
-            backgroundColor: theme.colors.surface,
-            paddingHorizontal: 14,
-            paddingVertical: 7,
-            alignSelf: 'center',
-          }}
-        >
-          <AppText size="sm" weight="600" center>
-            {status}
-          </AppText>
-        </View>
-      ) : null}
     </>
   )
 
@@ -689,6 +677,8 @@ export function LibraryScreen() {
         <FlatList
           style={{ flex: 1 }}
           showsVerticalScrollIndicator={false}
+          automaticallyAdjustKeyboardInsets
+          keyboardShouldPersistTaps="handled"
           data={pages.words}
           keyExtractor={(word) => word.id}
           renderItem={renderWord}
@@ -768,6 +758,37 @@ export function LibraryScreen() {
           onAddManual={() => router.push('/words/new')}
           onSelect={() => setSelectMode(true)}
         />
+      ) : null}
+
+      {/* Viewport-pinned status toast: in the list header it was invisible
+          mid-list and shoved the content down whenever it appeared. */}
+      {status && !selectMode ? (
+        <View
+          pointerEvents="none"
+          style={{
+            position: 'absolute',
+            left: 16,
+            right: 16,
+            bottom: tabBarHeight(insets.bottom) + 8,
+            alignItems: 'center',
+            paddingRight: 72,
+          }}
+        >
+          <View
+            style={{
+              borderRadius: 999,
+              borderWidth: 1,
+              borderColor: theme.colors.border,
+              backgroundColor: theme.colors.surface,
+              paddingHorizontal: 14,
+              paddingVertical: 7,
+            }}
+          >
+            <AppText size="sm" weight="600" center>
+              {status}
+            </AppText>
+          </View>
+        </View>
       ) : null}
 
       {selectMode ? (

@@ -1,5 +1,6 @@
-import { Fragment, useCallback, useEffect, useState } from 'react'
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native'
+import { Image } from 'expo-image'
 import { router } from 'expo-router'
 import * as DocumentPicker from 'expo-document-picker'
 import { File } from 'expo-file-system'
@@ -21,6 +22,7 @@ import {
   copyIntoDownloads,
   deleteDownloadedFile,
   formatBytes,
+  generateDownloadCover,
   listVideoDownloads,
   updateVideoDownloadCues,
   updateVideoDownloadMeta,
@@ -108,6 +110,14 @@ export function LocalVideosScreen() {
   const [sheetError, setSheetError] = useState<string | null>(null)
   const [importPasting, setImportPasting] = useState(false)
   const [subsPasting, setSubsPasting] = useState(false)
+  /**
+   * Durable documents copy of the picked file, started in the background at
+   * pick time (see pickVideo). Awaited by finalizeImport; deleted if the
+   * import sheet is dismissed first.
+   */
+  const stagedCopyRef = useRef<ReturnType<typeof copyIntoDownloads> | null>(null)
+  /** Videos whose cover extraction already ran (or failed) this session. */
+  const coverAttemptedRef = useRef<Set<string>>(new Set())
   const [pastedText, setPastedText] = useState('')
 
   const profileId = profile?.id ?? null
@@ -143,6 +153,29 @@ export function LocalVideosScreen() {
       cancelled = true
     }
   }, [profileId, revision])
+
+  // Files imported before covers existed (or whose import-time extraction
+  // failed) get one background attempt each; a failed attempt is remembered
+  // for the session so an unextractable file is not retried on every render.
+  useEffect(() => {
+    if (!profileId || !loaded) return
+    const missing = rows.filter(
+      (row) => !row.thumbnailUrl && !coverAttemptedRef.current.has(row.videoId),
+    )
+    if (missing.length === 0) return
+    let cancelled = false
+    void (async () => {
+      for (const row of missing) {
+        if (cancelled) return
+        coverAttemptedRef.current.add(row.videoId)
+        await generateDownloadCover(profileId, row.videoId, row.fileUri)
+      }
+      if (!cancelled) await reload()
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [profileId, loaded, rows, reload])
 
   const reloadCategories = useCallback(async () => {
     if (!profileId) return
@@ -288,9 +321,14 @@ export function LocalVideosScreen() {
 
   async function pickVideo(): Promise<void> {
     try {
+      // copyToCacheDirectory:false — the picker returns the picked file's own
+      // URI immediately. With the default (true) it first copies the whole
+      // video into the cache before returning, which made this sheet appear
+      // to hang for large files; awaiting a second documents copy before
+      // opening it doubled that wait.
       const result = await DocumentPicker.getDocumentAsync({
         type: 'video/*',
-        copyToCacheDirectory: true,
+        copyToCacheDirectory: false,
         multiple: false,
       })
       if (result.canceled) return
@@ -302,17 +340,19 @@ export function LocalVideosScreen() {
       setImportTitle(stripExtension(asset.name))
       setImportCategoryId('')
       setImportNewCategory('')
-      // Stage a durable copy in documents right away: the picker cache URI
-      // can be swept while an import sits paused in the queue, which would
-      // make a later resume impossible. The queued copy job reuses this file.
-      let stagedUri = asset.uri
-      try {
-        stagedUri = (await copyIntoDownloads(asset.uri, asset.name)).uri
-      } catch {
-        setSheetError('That video file could not be copied onto this phone.')
-        return
-      }
-      setPendingImport({ name: asset.name, uri: stagedUri, size: asset.size ?? null })
+      // Stage a durable copy in documents in the background, in parallel
+      // with the sheet below: the picked URI (a content:// grant on Android)
+      // can expire or be swept while an import sits paused in the queue,
+      // which would make a later resume impossible. The queued copy job
+      // reuses this file (runLocalJob's already-staged check), and
+      // finalizeImport awaits it — by then the reader has usually finished
+      // naming the video / choosing subtitles above it.
+      stagedCopyRef.current = copyIntoDownloads(asset.uri, asset.name)
+      // finalizeImport / sheet dismissal own the outcome; swallow here so a
+      // failed background copy is not an unhandled rejection while the sheet
+      // is open (finalize falls back to the picked URI and the job retries).
+      stagedCopyRef.current.catch(() => undefined)
+      setPendingImport({ name: asset.name, uri: asset.uri, size: asset.size ?? null })
       void reloadCategories()
     } catch {
       setSheetError('That video file could not be opened.')
@@ -355,18 +395,33 @@ export function LocalVideosScreen() {
       )
       return
     }
+    // Close the sheet before awaiting the background documents copy (still
+    // running for a large file): the copy job's card shows the progress
+    // ("Keeping this file on the phone…") instead of a frozen sheet.
+    const pending = pendingImport
+    const staged = stagedCopyRef.current
+    stagedCopyRef.current = null
+    setPendingImport(null)
+    setImportPasting(false)
+    setPastedText('')
+    setSheetError(null)
+    let uri = pending.uri
+    try {
+      uri = (await staged)?.uri ?? uri
+    } catch {
+      // The staging copy failed; the queued job retries the copy from the
+      // picked URI and surfaces any failure in its card (with Resume).
+    }
     void startLocalDownload(profileId, {
-      name: pendingImport.name,
+      name: pending.name,
       title,
       groupId: assignment.groupId,
       categoryId: assignment.categoryId,
-      uri: pendingImport.uri,
+      uri,
       cues,
       durationSeconds: null,
-      sourceKey: uploadKeyFor(pendingImport.name, pendingImport.size, pendingImport.uri),
-    }).catch(() => {
-      setSheetError('This video could not be added to the copy queue.')
-    })
+      sourceKey: uploadKeyFor(pending.name, pending.size, pending.uri),
+    }).catch(() => undefined)
     // A filed video gets its word section (named after the video, inside its
     // category) immediately — learned words then land there automatically.
     if (assignment.categoryId) {
@@ -376,10 +431,6 @@ export function LocalVideosScreen() {
         title,
       }).catch(() => null)
     }
-    setPendingImport(null)
-    setImportPasting(false)
-    setPastedText('')
-    setSheetError(null)
     void reloadCategories()
     void reloadLibrary()
   }
@@ -703,15 +754,24 @@ export function LocalVideosScreen() {
                 onPress={() => openPlayer(row)}
                 style={styles.thumb}
               >
-                <View
-                  style={[
-                    styles.thumbImage,
-                    styles.thumbFallback,
-                    { backgroundColor: theme.colors.surface2 },
-                  ]}
-                >
-                  <VideoCamera size={22} weight="fill" color={theme.colors.textMuted} />
-                </View>
+                {row.thumbnailUrl ? (
+                  <Image
+                    source={{ uri: row.thumbnailUrl }}
+                    style={styles.thumbImage}
+                    contentFit="cover"
+                    transition={120}
+                  />
+                ) : (
+                  <View
+                    style={[
+                      styles.thumbImage,
+                      styles.thumbFallback,
+                      { backgroundColor: theme.colors.surface2 },
+                    ]}
+                  >
+                    <VideoCamera size={22} weight="fill" color={theme.colors.textMuted} />
+                  </View>
+                )}
                 <View style={styles.thumbPlay}>
                   <Play size={13} weight="fill" color="#fff" />
                 </View>
@@ -796,8 +856,17 @@ export function LocalVideosScreen() {
         visible={pendingImport !== null}
         onClose={() => {
           // Dismissing before the import starts: drop the staged copy so a
-          // cancelled pick never leaves an orphan file behind.
-          if (pendingImport) deleteDownloadedFile(pendingImport.uri)
+          // cancelled pick never leaves an orphan file behind. The copy may
+          // still be running — delete its file once it settles.
+          const staged = stagedCopyRef.current
+          stagedCopyRef.current = null
+          if (staged) {
+            void staged
+              .then((file) => deleteDownloadedFile(file.uri))
+              .catch(() => undefined)
+          } else if (pendingImport) {
+            deleteDownloadedFile(pendingImport.uri)
+          }
           setPendingImport(null)
           setImportPasting(false)
           setPastedText('')

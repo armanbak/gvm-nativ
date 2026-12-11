@@ -1,5 +1,5 @@
-import { useCallback, useState } from 'react'
-import { Pressable, View } from 'react-native'
+import { useCallback, useRef, useState, type ComponentRef } from 'react'
+import { Pressable, ScrollView, View } from 'react-native'
 import { useFocusEffect } from 'expo-router'
 import { ClockCounterClockwise, Trash } from 'phosphor-react-native'
 import { useApp } from '@/state/app-provider'
@@ -39,6 +39,7 @@ export function LabScreen() {
   const [history, setHistory] = useState<LabHistoryEntry[]>([])
   const [replay, setReplay] = useState<{ kind: LabHistoryEntry['kind']; source: string } | null>(null)
   const [replaySeq, setReplaySeq] = useState(0)
+  const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null)
 
   const reloadHistory = useCallback(async () => {
     if (!profile) return
@@ -63,12 +64,13 @@ export function LabScreen() {
     else setTab('morph')
     setReplay({ kind: entry.kind, source: entry.source })
     setReplaySeq((seq) => seq + 1)
+    scrollRef.current?.scrollTo({ y: 0, animated: true })
   }
 
   if (!profile) return null
 
   return (
-    <Page>
+    <Page scrollRef={scrollRef}>
       <PageHeader title="Word Lab" />
 
       <View style={{ marginBottom: 14 }}>
@@ -114,7 +116,7 @@ export function LabScreen() {
       )}
 
       {tab !== 'compare' && history.length > 0 ? (
-        <Card style={{ marginTop: 14, gap: 8 }}>
+        <Card style={{ marginTop: 12, gap: 8 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
               <ClockCounterClockwise size={15} color={theme.colors.textMuted} />
@@ -125,13 +127,13 @@ export function LabScreen() {
             <IconButton
               icon={<Trash size={16} color={theme.colors.textMuted} />}
               accessibilityLabel="Clear history"
-              size={32}
+              size={36}
               onPress={() => {
                 void clearLabHistory(profile.id).then(() => setHistory([]))
               }}
             />
           </View>
-          <View style={{ gap: 2 }}>
+          <View style={{ gap: 4 }}>
             {history.map((entry) => (
               <Pressable
                 key={entry.id}
@@ -143,7 +145,7 @@ export function LabScreen() {
                   alignItems: 'center',
                   gap: 6,
                   paddingHorizontal: 8,
-                  paddingVertical: 7,
+                  paddingVertical: 10,
                   borderRadius: theme.radius.control,
                   backgroundColor: pressed ? theme.colors.surface2 : 'transparent',
                 })}

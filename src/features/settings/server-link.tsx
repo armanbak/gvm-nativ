@@ -446,7 +446,7 @@ export function ServerLinkSection() {
           </>
         ) : (
           <>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 10 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 12 }}>
               <CheckCircle size={20} color={theme.colors.success} weight="fill" />
               <View style={{ flex: 1, minWidth: 0 }}>
                 <AppText size="sm" weight="600" numberOfLines={1}>
@@ -458,7 +458,7 @@ export function ServerLinkSection() {
               </View>
             </View>
 
-            <View style={{ gap: 4, marginBottom: 10 }}>
+            <View style={{ gap: 4, marginBottom: 12 }}>
               <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 12 }}>
                 <AppText size="sm" muted>
                   Last sync
@@ -478,7 +478,7 @@ export function ServerLinkSection() {
             </View>
 
             {lastError ? (
-              <View style={{ flexDirection: 'row', gap: 6, marginBottom: 10 }}>
+              <View style={{ flexDirection: 'row', gap: 6, marginBottom: 12 }}>
                 <WarningCircle size={16} color={theme.colors.danger} />
                 <AppText size="xs" color={theme.colors.danger} style={{ flex: 1 }}>
                   {lastError}
@@ -492,7 +492,7 @@ export function ServerLinkSection() {
               onChange={(next) => void toggleAuto(next)}
             />
 
-            <View style={{ gap: 8, marginTop: 10 }}>
+            <View style={{ gap: 8 }}>
               <Button
                 title="Sync now"
                 variant="outline"
@@ -515,12 +515,12 @@ export function ServerLinkSection() {
         )}
 
         {error ? (
-          <AppText size="sm" color={theme.colors.danger} style={{ marginTop: 10 }}>
+          <AppText size="sm" color={theme.colors.danger} style={{ marginTop: 12 }}>
             {error}
           </AppText>
         ) : null}
         {notice ? (
-          <AppText size="sm" color={theme.colors.success} style={{ marginTop: 10 }}>
+          <AppText size="sm" color={theme.colors.success} style={{ marginTop: 12 }}>
             {notice}
           </AppText>
         ) : null}

@@ -162,7 +162,9 @@ export function AudioRecorder({
       const permission = await requestRecordingPermissionsAsync()
       if (!permission.granted) {
         setError(
-          'Microphone access is blocked. Allow the microphone for Wortschatz in Android settings, then try again — or upload a recording.',
+          `Microphone access is blocked. Allow the microphone for Wortschatz in ${
+            Platform.OS === 'ios' ? 'iPhone Settings' : 'Android settings'
+          }, then try again — or upload a recording.`,
         )
         return
       }

@@ -118,7 +118,7 @@ function QuestionCard({
         {prompt}
       </AppText>
 
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 4 }}>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
         {question.options.map((option) => {
           const isCorrect = option === question.correct
           const isPicked = option === picked
@@ -130,7 +130,10 @@ function QuestionCard({
                 ? 'wrong'
                 : 'dim'
           return (
-            <View key={option} style={{ flexBasis: '46%', flexGrow: 1 }}>
+            <View
+              key={option}
+              style={{ flexBasis: question.options.length === 3 ? '31%' : '46%', flexGrow: 1 }}
+            >
               <Option
                 label={option}
                 article={question.kind === 'article' ? option : null}
@@ -312,7 +315,7 @@ export function QuizTab({
         <AppText size="base" muted center>
           {perfect ? 'Every answer was right. Nicely done.' : 'Worth another round — the misses will come back.'}
         </AppText>
-        <View style={{ flexDirection: 'row', gap: 8, marginTop: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
+        <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
           <Button
             title="Again"
             variant="primary"

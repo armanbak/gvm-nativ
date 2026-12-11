@@ -1,5 +1,5 @@
 import { router } from 'expo-router'
-import type { ReactNode } from 'react'
+import type { ComponentRef, ReactNode, Ref } from 'react'
 import { Pressable, ScrollView, View } from 'react-native'
 import { ArrowLeft } from 'phosphor-react-native'
 import { useApp } from '@/state/app-provider'
@@ -20,6 +20,7 @@ export function StackPage({
   showSettings = true,
   background = false,
   onBackPress,
+  scrollRef,
 }: {
   title: string
   children: ReactNode
@@ -30,6 +31,8 @@ export function StackPage({
   background?: boolean
   /** Overrides the default back navigation (dirty-form guards etc.). */
   onBackPress?: () => void
+  /** Lets a form scroll to its error banner after a failed save. */
+  scrollRef?: Ref<ComponentRef<typeof ScrollView>>
 }) {
   const { theme } = useApp()
   const goBack =
@@ -91,9 +94,11 @@ export function StackPage({
       </View>
       {scroll ? (
         <ScrollView
+          ref={scrollRef}
           style={{ flex: 1 }}
-          contentContainerStyle={{ flexGrow: 1 }}
+          contentContainerStyle={{ flexGrow: 1, paddingBottom: 24 }}
           keyboardShouldPersistTaps="handled"
+          automaticallyAdjustKeyboardInsets
           showsVerticalScrollIndicator={false}
         >
           {children}

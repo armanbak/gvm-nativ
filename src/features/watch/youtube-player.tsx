@@ -8,6 +8,7 @@ import {
   View,
 } from 'react-native'
 import { Image } from 'expo-image'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { WebView, type WebViewMessageEvent } from 'react-native-webview'
 import { Play, WarningCircle } from 'phosphor-react-native'
 import { useApp } from '@/state/app-provider'
@@ -214,6 +215,7 @@ export function YouTubePlayer({
   /** Only resume after a bubble closes if playback was running before it. */
   const resumeAfterPause = useRef(false)
   const { theme } = useApp()
+  const insets = useSafeAreaInsets()
   const [ready, setReady] = useState(false)
   const [playerError, setPlayerError] = useState<number | null>(null)
   const [slow, setSlow] = useState(false)
@@ -455,7 +457,7 @@ export function YouTubePlayer({
         </View>
       ) : null}
       {slow && !ready && playerError === null ? (
-        <View style={styles.slowNote}>
+        <View style={[styles.slowNote, { bottom: Math.max(8, insets.bottom + 4) }]}>
           <AppText size="xs" weight="600" color="#fff" center>
             YouTube is taking a while.
           </AppText>
@@ -471,7 +473,12 @@ export function YouTubePlayer({
         </View>
       ) : null}
       {playerError !== null ? (
-        <View style={[styles.errorBar, { backgroundColor: theme.colors.surface2 }]}>
+        <View
+          style={[
+            styles.errorBar,
+            { backgroundColor: theme.colors.surface2, paddingBottom: Math.max(8, insets.bottom) },
+          ]}
+        >
           <WarningCircle size={16} color={theme.colors.textMuted} weight="bold" />
           <AppText size="sm" muted style={{ flex: 1 }}>
             YouTube reported this video cannot be embedded here — it may be restricted. Subtitles

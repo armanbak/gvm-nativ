@@ -276,6 +276,7 @@ export function WordListPanel() {
         minHeight={140}
         placeholder={'Bahnhof\nübermorgen, sich beeilen'}
         onChangeText={setText}
+        style={{ marginBottom: 0 }}
       />
       {overLimit ? (
         <AppText size="xs" weight="600" color={theme.colors.danger}>
@@ -283,7 +284,7 @@ export function WordListPanel() {
         </AppText>
       ) : null}
 
-      <Select label="Model" value={model} options={MODEL_OPTIONS} onChange={setModel} />
+      <Select label="Model" value={model} options={MODEL_OPTIONS} onChange={setModel} style={{ marginBottom: 0 }} />
 
       <Card style={{ gap: 10 }}>
         <AppText size="base" weight="700">
@@ -333,6 +334,7 @@ export function WordListPanel() {
           value={marking}
           options={MARKING_OPTIONS}
           onChange={(value) => setMarking(value as ExtractMarking)}
+          style={{ marginBottom: 0 }}
         />
         <Button
           title={readingPhoto ? 'Reading the photo…' : 'Read words'}
@@ -355,6 +357,7 @@ export function WordListPanel() {
         onChange={setTargetSectionId}
         categories={categories}
         sections={sections}
+        style={{ marginBottom: 0 }}
       />
 
       <CopyPromptButton />

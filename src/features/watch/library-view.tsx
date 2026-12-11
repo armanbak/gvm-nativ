@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { ActivityIndicator, Pressable, useWindowDimensions, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import {
+  ArrowsLeftRight,
   CaretDown,
   Check,
   FolderPlus,
@@ -19,7 +20,8 @@ import { AppText } from '@/components/ui/text'
 import { Button, IconButton } from '@/components/ui/button'
 import { Input, Select } from '@/components/ui/field'
 import { Dialog } from '@/components/ui/overlay'
-import { tabBarHeight } from '@/theme/chrome'
+import { miniPlayerHeight, tabBarHeight } from '@/theme/chrome'
+import { useMiniPlayer } from '@/state/miniplayer'
 import {
   createLibraryVideo,
   createVideoGroup,
@@ -41,9 +43,13 @@ export interface LibraryFabActions {
 /** Floating add menu (web LibraryFab): accent circle + Add group/video pills. */
 export function LibraryFab({ onAddGroup, onAddVideo }: LibraryFabActions) {
   const { theme } = useApp()
+  const mini = useMiniPlayer()
   const insets = useSafeAreaInsets()
+  const { width } = useWindowDimensions()
   const [open, setOpen] = useState(false)
-  const bottom = tabBarHeight(insets.bottom) + 24
+  // Lift the FAB clear of the docked cast miniplayer, which shares this corner.
+  const bottom =
+    tabBarHeight(insets.bottom) + 24 + (mini.session ? miniPlayerHeight(width) + 12 : 0)
 
   function pill(label: string, Icon: typeof FolderPlus, action: () => void): React.ReactNode {
     return (
@@ -389,7 +395,7 @@ export function WatchLibraryView({
         ) : null}
       </View>
 
-      <View style={{ marginTop: 12, gap: 12, paddingBottom: 96 }}>
+      <View style={{ gap: 12, paddingBottom: 96 }}>
         {error ? (
           <View
             style={{
@@ -601,7 +607,7 @@ export function WatchLibraryView({
                         <Pressable
                           onPress={() => onPlay(video)}
                           accessibilityLabel={`Play ${video.title}`}
-                          style={{ width: wide ? 168 : 132, flexShrink: 0 }}
+                          style={{ width: wide ? 168 : 96, flexShrink: 0 }}
                         >
                           <Thumbnail
                             uri={
@@ -624,12 +630,21 @@ export function WatchLibraryView({
                           </AppText>
                         </View>
                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2, flexShrink: 0 }}>
-                          <Button
-                            title="Move"
-                            small
-                            variant="ghost"
-                            onPress={() => setMovingVideo({ id: video.id, groupId: group.id })}
-                          />
+                          {wide ? (
+                            <Button
+                              title="Move"
+                              small
+                              variant="ghost"
+                              onPress={() => setMovingVideo({ id: video.id, groupId: group.id })}
+                            />
+                          ) : (
+                            <IconButton
+                              size={36}
+                              accessibilityLabel={`Move ${video.title}`}
+                              icon={<ArrowsLeftRight size={16} color={theme.colors.textMuted} />}
+                              onPress={() => setMovingVideo({ id: video.id, groupId: group.id })}
+                            />
+                          )}
                           <IconButton
                             size={36}
                             accessibilityLabel={`Rename ${video.title}`}

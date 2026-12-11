@@ -31,7 +31,10 @@ export function LearnScreen() {
   const [ready, setReady] = useState(false)
 
   const reload = useCallback(async () => {
-    if (!profile) return
+    if (!profile) {
+      setReady(true)
+      return
+    }
     try {
       const [nextCategories, nextSections, stored] = await Promise.all([
         listCategories(profile.id),
