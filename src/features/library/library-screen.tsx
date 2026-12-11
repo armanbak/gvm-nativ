@@ -47,7 +47,7 @@ import { AppText } from '@/components/ui/text'
 import { Button, Chip, IconButton } from '@/components/ui/button'
 import { SegmentedControl } from '@/components/ui/field'
 import { Dialog, Sheet } from '@/components/ui/overlay'
-import { FadeInUp, Pulse } from '@/components/ui/motion'
+import { Pulse } from '@/components/ui/motion'
 import {
   WordCard,
   categoryDotColor,
@@ -76,6 +76,10 @@ const SORT_OPTIONS = [
   { value: 'az', label: 'A–Z' },
   { value: 'important', label: 'Starred' },
 ]
+
+function WordSeparator() {
+  return <View style={{ height: 8 }} />
+}
 
 function wordAsText(word: StoredWord): string {
   const head = word.type === 'noun' ? `${word.details.article} ${word.lemma}` : word.lemma
@@ -595,21 +599,86 @@ export function LibraryScreen() {
   }, [])
 
   const renderWord = useCallback(
-    ({ item, index }: { item: StoredWord; index: number }) => (
-      <FadeInUp index={index} animate={index < 12} duration={300}>
-        <WordCard
-          word={item}
-          showPersian={settings.showPersian}
-          selectMode={selectMode}
-          selected={selected.has(item.id)}
-          inSection={scope.scope === 'section'}
-          onToggleSelect={toggleSelect}
-          onAction={handleCardAction}
-          onSetMain={setMain}
-        />
-      </FadeInUp>
+    ({ item }: { item: StoredWord }) => (
+      <WordCard
+        word={item}
+        showPersian={settings.showPersian}
+        selectMode={selectMode}
+        selected={selected.has(item.id)}
+        inSection={scope.scope === 'section'}
+        onToggleSelect={toggleSelect}
+        onAction={handleCardAction}
+        onSetMain={setMain}
+      />
     ),
     [settings.showPersian, selectMode, selected, scope.scope, toggleSelect, handleCardAction, setMain],
+  )
+
+  // Title, category rail, search and status scroll away with the words —
+  // the whole page is one list, exactly as it was in the old ScrollView.
+  const listHeader = (
+    <>
+      <PageHeader
+        title="Library"
+        actions={
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            {settings.showDuplicates ? (
+              <Button
+                title="Duplicates"
+                variant="outline"
+                small
+                icon={<Copy size={16} color={theme.colors.text} />}
+                onPress={() => void openDuplicates()}
+              />
+            ) : null}
+          </View>
+        }
+      />
+
+      <ScopeRail categories={categories} sections={sections} scope={scope} onSelect={chooseScope} />
+
+      <View style={{ marginTop: 12, marginBottom: 12, gap: 8 }}>
+        <SearchField
+          value={filters.q}
+          onChange={(q) => setFilters((current) => ({ ...current, q }))}
+        />
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <View style={{ flex: 1 }}>
+            <SegmentedControl
+              options={SORT_OPTIONS}
+              value={sort}
+              onChange={(value) => setSort(value as SortOrder)}
+            />
+          </View>
+          <Button
+            title={filtered ? `Filters · ${activeFilterCount(filters)}` : 'Filters'}
+            variant="outline"
+            small
+            icon={<Funnel size={16} color={theme.colors.text} />}
+            onPress={() => setFilterOpen(true)}
+          />
+        </View>
+      </View>
+
+      {status && !selectMode ? (
+        <View
+          style={{
+            marginBottom: 10,
+            borderRadius: 999,
+            borderWidth: 1,
+            borderColor: theme.colors.border,
+            backgroundColor: theme.colors.surface,
+            paddingHorizontal: 14,
+            paddingVertical: 7,
+            alignSelf: 'center',
+          }}
+        >
+          <AppText size="sm" weight="600" center>
+            {status}
+          </AppText>
+        </View>
+      ) : null}
+    </>
   )
 
   if (!profile) return null
@@ -617,81 +686,21 @@ export function LibraryScreen() {
   return (
     <View style={{ flex: 1 }}>
       <Page scroll={false} aboveNav={false}>
-        <PageHeader
-          title="Library"
-          actions={
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-              {settings.showDuplicates ? (
-                <Button
-                  title="Duplicates"
-                  variant="outline"
-                  small
-                  icon={<Copy size={16} color={theme.colors.text} />}
-                  onPress={() => void openDuplicates()}
-                />
-              ) : null}
-            </View>
-          }
-        />
-
-        <ScopeRail categories={categories} sections={sections} scope={scope} onSelect={chooseScope} />
-
-        <View style={{ marginTop: 12, marginBottom: 12, gap: 8 }}>
-          <SearchField
-            value={filters.q}
-            onChange={(q) => setFilters((current) => ({ ...current, q }))}
-          />
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            <View style={{ flex: 1 }}>
-              <SegmentedControl
-                options={SORT_OPTIONS}
-                value={sort}
-                onChange={(value) => setSort(value as SortOrder)}
-              />
-            </View>
-            <Button
-              title={filtered ? `Filters · ${activeFilterCount(filters)}` : 'Filters'}
-              variant="outline"
-              small
-              icon={<Funnel size={16} color={theme.colors.text} />}
-              onPress={() => setFilterOpen(true)}
-            />
-          </View>
-        </View>
-
-        {status && !selectMode ? (
-          <View
-            style={{
-              marginBottom: 10,
-              borderRadius: 999,
-              borderWidth: 1,
-              borderColor: theme.colors.border,
-              backgroundColor: theme.colors.surface,
-              paddingHorizontal: 14,
-              paddingVertical: 7,
-              alignSelf: 'center',
-            }}
-          >
-            <AppText size="sm" weight="600" center>
-              {status}
-            </AppText>
-          </View>
-        ) : null}
-
         <FlatList
           style={{ flex: 1 }}
+          showsVerticalScrollIndicator={false}
           data={pages.words}
           keyExtractor={(word) => word.id}
           renderItem={renderWord}
+          ListHeaderComponent={listHeader}
+          ItemSeparatorComponent={WordSeparator}
           contentContainerStyle={{
-            gap: 8,
             flexGrow: 1,
             paddingBottom: tabBarHeight(insets.bottom) + (selectMode ? 96 : 8),
           }}
           initialNumToRender={8}
           maxToRenderPerBatch={6}
           windowSize={9}
-          removeClippedSubviews
           onEndReachedThreshold={0.6}
           onEndReached={() => {
             if (pages.hasMore && !pages.fetchingMore) void pages.loadMore()
