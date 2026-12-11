@@ -210,7 +210,7 @@ const DARK_ON_ACCENT: Record<string, string> = {
   indigo: '#101218', ocean: '#10161c', teal: '#101616', emerald: '#101613',
   amber: '#16130c', coral: '#1a1211', rose: '#1a1113', violet: '#14111a',
   graphite: '#12141a', sky: '#0c161b', lime: '#14180b', fuchsia: '#19101a',
-  copper: '#1a120b',
+  copper: '#1a120b', iris: '#10121c', sage: '#0f1710', crimson: '#1a1011',
 }
 
 export function buildTheme(settings: Settings, mode: ThemeMode): Theme {

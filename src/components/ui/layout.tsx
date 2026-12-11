@@ -1,4 +1,4 @@
-import { useEffect, type ComponentRef, type ReactNode, type Ref } from 'react'
+import { useEffect, useState, type ComponentRef, type ReactNode, type Ref } from 'react'
 import {
   ScrollView,
   StyleSheet,
@@ -10,13 +10,13 @@ import {
 } from 'react-native'
 import { LinearGradient } from 'expo-linear-gradient'
 import Animated, {
-  Easing,
   useAnimatedStyle,
   useSharedValue,
   withTiming,
 } from 'react-native-reanimated'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { BackgroundLayer } from './background'
+import { EASE_OUT_EXPO } from './motion'
 import { AppText } from './text'
 import { SettingsButton } from './settings-button'
 import { LogoMark } from '@/components/brand/logo'
@@ -66,26 +66,49 @@ export function Page({
     pad && { paddingTop: 16 },
     contentStyle,
   ]
+  // The page's one entrance animation: a single fade-and-rise of the whole
+  // content column on the UI thread. Cards used to animate individually on
+  // mount, which fought the data load for the JS thread on every page.
+  const reduced = theme.motion === 'reduced'
+  const entrance = useSharedValue(reduced ? 1 : 0)
+  // Once the entrance settles the wrapper goes back to a plain view: a
+  // permanent transform above a FlatList can clip its off-screen cells.
+  const [entered, setEntered] = useState(reduced)
+  useEffect(() => {
+    if (reduced) {
+      entrance.value = 1
+      return
+    }
+    entrance.value = withTiming(1, { duration: 320, easing: EASE_OUT_EXPO })
+    const timer = setTimeout(() => setEntered(true), 360)
+    return () => clearTimeout(timer)
+  }, [entrance, reduced])
+  const entranceStyle = useAnimatedStyle(() => ({
+    opacity: entrance.value,
+    transform: [{ translateY: (1 - entrance.value) * 12 }],
+  }))
   return (
     <View style={[styles.root, { backgroundColor: theme.colors.bg }, style]}>
       {background ? <BackgroundLayer /> : null}
       <SafeAreaView style={styles.flex} edges={edges}>
-        {scroll ? (
-          <ScrollView
-            ref={scrollRef}
-            style={styles.flex}
-            contentContainerStyle={inner}
-            keyboardShouldPersistTaps="handled"
-            showsVerticalScrollIndicator={false}
-            refreshControl={refreshControl}
-            onScroll={onScroll}
-            scrollEventThrottle={16}
-          >
-            {children}
-          </ScrollView>
-        ) : (
-          <View style={[styles.flex, inner]}>{children}</View>
-        )}
+        <Animated.View style={[styles.flex, entered ? undefined : entranceStyle]}>
+          {scroll ? (
+            <ScrollView
+              ref={scrollRef}
+              style={styles.flex}
+              contentContainerStyle={inner}
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+              refreshControl={refreshControl}
+              onScroll={onScroll}
+              scrollEventThrottle={16}
+            >
+              {children}
+            </ScrollView>
+          ) : (
+            <View style={[styles.flex, inner]}>{children}</View>
+          )}
+        </Animated.View>
       </SafeAreaView>
     </View>
   )
@@ -116,11 +139,13 @@ export function PageHeader({
     accentGrow.value =
       theme.motion === 'reduced'
         ? 1
-        : withTiming(1, { duration: 620, easing: Easing.bezier(0.22, 1, 0.36, 1) })
+        : withTiming(1, { duration: 620, easing: EASE_OUT_EXPO })
   }, [accentGrow, theme.motion])
+  // transformOrigin + scaleX: the rule grows from its left edge on the GPU,
+  // instead of animating `width`, which re-laid-out the header every frame.
   const accentStyle = useAnimatedStyle(() => ({
-    width: 8 + accentGrow.value * 32,
     opacity: accentGrow.value,
+    transform: [{ scaleX: Math.max(accentGrow.value, 0.001) }],
   }))
   return (
     <View style={[styles.header, theme.classic && { marginBottom: 16 }]}>
@@ -134,10 +159,12 @@ export function PageHeader({
             <Animated.View
               style={[
                 {
+                  width: 40,
                   height: 4,
                   borderRadius: 999,
                   overflow: 'hidden',
                   marginBottom: 10,
+                  transformOrigin: 'left center',
                 },
                 accentStyle,
               ]}
@@ -178,27 +205,20 @@ interface SectionProps {
   style?: StyleProp<ViewStyle>
 }
 
-/** A settings/content card with an optional small uppercase heading. */
+/**
+ * A settings/content card with an optional small uppercase heading.
+ *
+ * Deliberately static: this card backs every word in the library list, and
+ * giving each one its own mount animation meant dozens of Reanimated views
+ * competing with the page load. Pages animate once as a whole (see `Page`);
+ * lists that want a stagger wrap items in `FadeInUp`.
+ */
 export function Section({ title, children, actions, style }: SectionProps) {
   const { theme } = useApp()
   const { width } = useWindowDimensions()
   const glass = theme.cardStyle === 'glass'
-  const rise = useSharedValue(theme.motion === 'reduced' ? 1 : 0)
-  useEffect(() => {
-    rise.value =
-      theme.motion === 'reduced'
-        ? 1
-        : withTiming(1, { duration: 520, easing: Easing.bezier(0.22, 1, 0.36, 1) })
-  }, [rise, theme.motion])
-  const riseStyle = useAnimatedStyle(() => ({
-    opacity: rise.value,
-    transform: [
-      { translateY: (1 - rise.value) * 10 },
-      { scale: 0.996 + rise.value * 0.004 },
-    ],
-  }))
   return (
-    <Animated.View
+    <View
       style={[
         {
           backgroundColor: glass ? withAlpha(theme.colors.surface, 0.74) : theme.colors.surface,
@@ -216,7 +236,6 @@ export function Section({ title, children, actions, style }: SectionProps) {
           shadowOffset: { width: 0, height: theme.classic ? 2 : 8 },
           elevation: theme.cardStyle === 'flat' ? 0 : 2,
         },
-        riseStyle,
         style,
       ]}
     >
@@ -233,7 +252,7 @@ export function Section({ title, children, actions, style }: SectionProps) {
         </View>
       ) : null}
       {children}
-    </Animated.View>
+    </View>
   )
 }
 

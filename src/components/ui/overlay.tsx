@@ -4,6 +4,7 @@ import Animated, {
   Easing,
   useAnimatedStyle,
   useSharedValue,
+  withSpring,
   withTiming,
 } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -53,7 +54,7 @@ export function Sheet({
     progress.value = visible
       ? reduce
         ? 1
-        : withTiming(1, { duration: 220, easing: Easing.out(Easing.cubic) })
+        : withSpring(1, { damping: 26, stiffness: 260, mass: 0.9 })
       : reduce
         ? 0
         : withTiming(0, { duration: 180, easing: Easing.in(Easing.cubic) })
@@ -61,7 +62,7 @@ export function Sheet({
 
   const scrimStyle = useAnimatedStyle(() => ({ opacity: progress.value }))
   const sheetStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: (1 - progress.value) * 52 }],
+    transform: [{ translateY: (1 - progress.value) * 48 }],
   }))
 
   return (
@@ -176,6 +177,23 @@ export function Dialog({
   titleIcon,
 }: DialogProps) {
   const { theme } = useApp()
+  const reduce = theme.motion === 'reduced'
+  const progress = useSharedValue(0)
+  useEffect(() => {
+    progress.value = visible
+      ? reduce
+        ? 1
+        : withSpring(1, { damping: 24, stiffness: 300, mass: 0.8 })
+      : 0
+  }, [visible, reduce, progress])
+  const scrimStyle = useAnimatedStyle(() => ({ opacity: progress.value }))
+  const panelStyle = useAnimatedStyle(() => ({
+    opacity: progress.value,
+    transform: [
+      { scale: 0.94 + progress.value * 0.06 },
+      { translateY: (1 - progress.value) * 10 },
+    ],
+  }))
   return (
     <Modal
       visible={visible}
@@ -192,17 +210,24 @@ export function Dialog({
       ]}
     >
       <View style={[styles.fill, styles.dialogFill]}>
-        <Pressable style={[styles.scrim, { backgroundColor: theme.colors.scrim }]} onPress={onClose} />
-        <View
-          style={{
-            width: '100%',
-            maxWidth,
-            backgroundColor: theme.colors.surface,
-            borderColor: theme.colors.border,
-            borderWidth: 1,
-            borderRadius: radius ?? theme.radius.card,
-            padding: theme.layout.cardPadLg,
-          }}
+        <Animated.View
+          style={[styles.scrim, { backgroundColor: theme.colors.scrim }, scrimStyle]}
+        >
+          <Pressable style={styles.fill} onPress={onClose} accessibilityLabel="Close dialog" />
+        </Animated.View>
+        <Animated.View
+          style={[
+            {
+              width: '100%',
+              maxWidth,
+              backgroundColor: theme.colors.surface,
+              borderColor: theme.colors.border,
+              borderWidth: 1,
+              borderRadius: radius ?? theme.radius.card,
+              padding: theme.layout.cardPadLg,
+            },
+            panelStyle,
+          ]}
         >
           <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 16 }}>
             <View style={{ flex: 1, minWidth: 0 }}>
@@ -235,7 +260,7 @@ export function Dialog({
               <View style={{ marginTop: 16, gap: 8 }}>{footer}</View>
             )
           ) : null}
-        </View>
+        </Animated.View>
       </View>
     </Modal>
   )

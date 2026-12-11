@@ -1,15 +1,8 @@
 import { Stack, DarkTheme, DefaultTheme, ThemeProvider } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
-import { useEffect, useRef, type ReactNode } from 'react'
-import {
-  ActivityIndicator,
-  Platform,
-  StyleSheet,
-  View,
-  type ViewInstance,
-} from 'react-native'
+import { useEffect, type ReactNode } from 'react'
+import { ActivityIndicator, Platform, View } from 'react-native'
 import { NavigationBar } from 'expo-navigation-bar'
-import { BlurTargetView, BlurView } from 'expo-blur'
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
 import { IconContext } from 'phosphor-react-native'
@@ -24,16 +17,17 @@ import { rgba } from '@/theme/tokens'
 
 /**
  * Android's system navigation area is transparent under edge-to-edge, so the
- * app paints it. Blur whatever is behind that strip, then lay a translucent
- * theme-coloured tint over it; the system buttons are themed here as well. The
- * blur target is a sibling of the backdrop, never part of it.
+ * app paints it with a flat theme-coloured strip; the system buttons are
+ * themed here as well. A real blur over a full-screen target was tried first,
+ * but it re-rendered the whole window into a backdrop snapshot on every
+ * frame — scrolling and page transitions visibly stuttered — so the strip is
+ * a plain translucent tint now.
  */
 function AppFrame({ children }: { children: ReactNode }) {
   const { theme, themeMode } = useApp()
   const { immersive } = useImmersiveChrome()
   const insets = useSafeAreaInsets()
-  const blurTarget = useRef<ViewInstance>(null)
-  const showBackdrop = Platform.OS === 'android' && !immersive && insets.bottom > 0
+  const showStrip = Platform.OS === 'android' && !immersive && insets.bottom > 0
 
   return (
     <View style={{ flex: 1, backgroundColor: theme.colors.bg }}>
@@ -48,18 +42,12 @@ function AppFrame({ children }: { children: ReactNode }) {
             style={themeMode === 'dark' ? 'light' : 'dark'}
             hidden={immersive}
           />
-          <BlurTargetView
-            ref={blurTarget}
-            collapsable={false}
-            style={{ flex: 1, backgroundColor: theme.colors.bg }}
-          >
-            {children}
-          </BlurTargetView>
+          <View style={{ flex: 1, backgroundColor: theme.colors.bg }}>{children}</View>
         </>
       ) : (
         children
       )}
-      {showBackdrop ? (
+      {showStrip ? (
         <View
           pointerEvents="none"
           style={{
@@ -68,30 +56,11 @@ function AppFrame({ children }: { children: ReactNode }) {
             right: 0,
             bottom: 0,
             height: insets.bottom,
-            overflow: 'hidden',
+            backgroundColor: rgba(theme.colors.bg, themeMode === 'dark' ? 0.92 : 0.94),
             zIndex: 100,
             elevation: 100,
           }}
-        >
-          <BlurView
-            blurTarget={blurTarget}
-            blurMethod="dimezisBlurViewSdk31Plus"
-            intensity={themeMode === 'dark' ? 58 : 48}
-            tint={themeMode === 'dark' ? 'dark' : 'light'}
-            style={StyleSheet.absoluteFill}
-          />
-          <View
-            style={[
-              StyleSheet.absoluteFill,
-              {
-                backgroundColor: rgba(
-                  theme.colors.bg,
-                  themeMode === 'dark' ? 0.76 : 0.82,
-                ),
-              },
-            ]}
-          />
-        </View>
+        />
       ) : null}
     </View>
   )

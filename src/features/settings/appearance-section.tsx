@@ -1,4 +1,6 @@
-import { View } from 'react-native'
+import { useEffect } from 'react'
+import { Pressable, View } from 'react-native'
+import { Check } from 'phosphor-react-native'
 import type {
   AccentColor,
   BackgroundStyle,
@@ -34,8 +36,8 @@ import { Section } from '@/components/ui/layout'
 import { AppText } from '@/components/ui/text'
 import { Button } from '@/components/ui/button'
 import { OptionRow, Swatch, ChoiceChip, ColorField, Stepper, ToggleRow } from './controls'
-import { FONT_LABELS, fontFamily } from '@/theme/fonts'
-import { ACCENTS } from '@/theme/palettes'
+import { FONT_LABELS, fontFamily, loadFontFamilies } from '@/theme/fonts'
+import { ACCENTS, PACK_COLORS } from '@/theme/palettes'
 
 /** Neutral palettes offered independently of the named presets. */
 const PACKS: { value: ThemePack; label: string; swatches: string[] }[] = [
@@ -50,12 +52,18 @@ const PACKS: { value: ThemePack; label: string; swatches: string[] }[] = [
   { value: 'plum', label: 'Plum', swatches: ['#f6f1f8', '#e8dcee', '#261d2b'] },
   { value: 'coffee', label: 'Coffee', swatches: ['#f4f0eb', '#e6ddd3', '#281f19'] },
   { value: 'mono', label: 'Mono', swatches: ['#f4f4f6', '#e4e4e8', '#1b1b1f'] },
+  { value: 'porcelain', label: 'Porcelain', swatches: ['#f8f9fb', '#e4e8ef', '#161b24'] },
+  { value: 'ink', label: 'Ink', swatches: ['#eef2f8', '#d9e2ee', '#14202f'] },
+  { value: 'pine', label: 'Pine', swatches: ['#eff5f1', '#d9e7de', '#16241d'] },
+  { value: 'terra', label: 'Terra', swatches: ['#f7f1ea', '#e9ddce', '#2a2019'] },
+  { value: 'lilac', label: 'Lilac', swatches: ['#f4f2f8', '#e2ddef', '#211b2c'] },
 ]
 
 const ACCENT_LABELS: Record<string, string> = {
   indigo: 'Indigo', ocean: 'Ocean', teal: 'Teal', emerald: 'Emerald', amber: 'Amber',
   coral: 'Coral', rose: 'Rose', violet: 'Violet', graphite: 'Graphite', sky: 'Sky',
-  lime: 'Lime', fuchsia: 'Fuchsia', copper: 'Copper',
+  lime: 'Lime', fuchsia: 'Fuchsia', copper: 'Copper', iris: 'Iris', sage: 'Sage',
+  crimson: 'Crimson',
 }
 
 const HIGHLIGHT_SWATCHES: Record<HighlightColor, string> = {
@@ -73,33 +81,132 @@ const BACKGROUND_LABELS: Record<BackgroundStyle, string> = {
   sakura: 'Sakura', nebula: 'Nebula', 'forest-mist': 'Forest mist', linen: 'Linen',
 }
 
-const PRESETS: {
+interface ThemePreset {
   id: string
   name: string
+  blurb: string
+  mode: ThemeChoice
   pack: ThemePack
-  accent: AccentColor
+  accent: Exclude<AccentColor, 'custom'>
   background: BackgroundStyle
   cardStyle: CardStyle
   corners: CornerStyle
-  swatches: string[]
-}[] = [
-  { id: 'linen', name: 'Linen', pack: 'warm', accent: 'indigo', background: 'aura', cardStyle: 'elevated', corners: 'soft', swatches: ['#f5f2ec', '#5563c1', '#ffffff'] },
-  { id: 'parchment', name: 'Parchment', pack: 'sand', accent: 'copper', background: 'linen', cardStyle: 'elevated', corners: 'soft', swatches: ['#f7f1e6', '#a9612f', '#fffdf8'] },
-  { id: 'midnight', name: 'Midnight', pack: 'mono', accent: 'violet', background: 'mesh', cardStyle: 'glass', corners: 'round', swatches: ['#111113', '#b394e6', '#1a1a1e'] },
-  { id: 'neon', name: 'Neon', pack: 'mono', accent: 'fuchsia', background: 'nebula', cardStyle: 'glass', corners: 'round', swatches: ['#111113', '#d38ad9', '#1a1a1e'] },
-  { id: 'coastal', name: 'Coastal', pack: 'cool', accent: 'ocean', background: 'aura', cardStyle: 'elevated', corners: 'soft', swatches: ['#f2f5fa', '#2f7fc1', '#ffffff'] },
-  { id: 'nordic', name: 'Nordic', pack: 'slate', accent: 'sky', background: 'lagoon', cardStyle: 'flat', corners: 'sharp', swatches: ['#f1f3f6', '#2f8fc4', '#ffffff'] },
-  { id: 'deep-sea', name: 'Deep sea', pack: 'ocean', accent: 'teal', background: 'aurora', cardStyle: 'elevated', corners: 'soft', swatches: ['#edf5f7', '#268d8d', '#ffffff'] },
-  { id: 'evergreen', name: 'Evergreen', pack: 'forest', accent: 'emerald', background: 'forest-mist', cardStyle: 'elevated', corners: 'soft', swatches: ['#f2f6f0', '#2f8f63', '#ffffff'] },
-  { id: 'moss', name: 'Moss', pack: 'mint', accent: 'lime', background: 'forest-mist', cardStyle: 'flat', corners: 'soft', swatches: ['#eef7f2', '#6f9a1f', '#ffffff'] },
-  { id: 'blossom', name: 'Blossom', pack: 'blush', accent: 'rose', background: 'sakura', cardStyle: 'glass', corners: 'round', swatches: ['#f9f3f5', '#b8456b', '#ffffff'] },
-  { id: 'lavender', name: 'Lavender', pack: 'plum', accent: 'violet', background: 'dusk', cardStyle: 'elevated', corners: 'round', swatches: ['#f6f1f8', '#7a58b8', '#ffffff'] },
-  { id: 'espresso', name: 'Espresso', pack: 'coffee', accent: 'amber', background: 'linen', cardStyle: 'elevated', corners: 'soft', swatches: ['#f4f0eb', '#b1780f', '#fffdfa'] },
-  { id: 'sunrise', name: 'Sunrise', pack: 'warm', accent: 'coral', background: 'dawn', cardStyle: 'elevated', corners: 'soft', swatches: ['#f5f2ec', '#c2554f', '#ffffff'] },
-  { id: 'blue-hour', name: 'Blue hour', pack: 'cool', accent: 'sky', background: 'dusk', cardStyle: 'glass', corners: 'soft', swatches: ['#f2f5fa', '#2f8fc4', '#ffffff'] },
-  { id: 'terracotta', name: 'Terracotta', pack: 'sand', accent: 'coral', background: 'sunset', cardStyle: 'flat', corners: 'soft', swatches: ['#f7f1e6', '#c2554f', '#fffdf8'] },
-  { id: 'graphite', name: 'Graphite', pack: 'mono', accent: 'graphite', background: 'plain', cardStyle: 'flat', corners: 'sharp', swatches: ['#f4f4f6', '#4b5563', '#ffffff'] },
+  /** Background strength when the preset sets one; 1 = full. */
+  intensity?: number
+}
+
+/**
+ * Built-in one-tap themes. Dark first: the flagship (and the default for
+ * new profiles) leads. Backgrounds stay plain/minimal except where a soft
+ * glow is the point — expressive scenes remain in the Background picker.
+ */
+const PRESETS: ThemePreset[] = [
+  { id: 'porcelain-ink', name: 'Porcelain Ink', blurb: 'Minimal ink-dark, iris accent', mode: 'dark', pack: 'porcelain', accent: 'iris', background: 'plain', cardStyle: 'elevated', corners: 'soft' },
+  { id: 'midnight-garden', name: 'Midnight Garden', blurb: 'Deep pine, emerald glow', mode: 'dark', pack: 'pine', accent: 'emerald', background: 'plain', cardStyle: 'elevated', corners: 'soft' },
+  { id: 'deep-ink', name: 'Deep Ink', blurb: 'Blue-black, sharp and calm', mode: 'dark', pack: 'ink', accent: 'sky', background: 'plain', cardStyle: 'flat', corners: 'sharp' },
+  { id: 'ember', name: 'Ember', blurb: 'Warm terra, copper accent', mode: 'dark', pack: 'terra', accent: 'copper', background: 'plain', cardStyle: 'elevated', corners: 'soft' },
+  { id: 'ultraviolet', name: 'Ultraviolet', blurb: 'Mono dark, violet mesh', mode: 'dark', pack: 'mono', accent: 'violet', background: 'mesh', cardStyle: 'glass', corners: 'round', intensity: 0.7 },
+  { id: 'sage-night', name: 'Sage Night', blurb: 'Soft pine, quiet sage', mode: 'dark', pack: 'pine', accent: 'sage', background: 'plain', cardStyle: 'flat', corners: 'round' },
+  { id: 'crimson-noir', name: 'Crimson Noir', blurb: 'Mono dark, crimson accent', mode: 'dark', pack: 'mono', accent: 'crimson', background: 'plain', cardStyle: 'elevated', corners: 'soft' },
+  { id: 'moss-stone', name: 'Moss & Stone', blurb: 'Forest dark, lime edge', mode: 'dark', pack: 'forest', accent: 'lime', background: 'plain', cardStyle: 'flat', corners: 'soft' },
+  { id: 'porcelain', name: 'Porcelain', blurb: 'Clean white, iris accent', mode: 'light', pack: 'porcelain', accent: 'iris', background: 'plain', cardStyle: 'elevated', corners: 'soft' },
+  { id: 'linen', name: 'Linen', blurb: 'Warm paper, classic indigo', mode: 'light', pack: 'warm', accent: 'indigo', background: 'paper', cardStyle: 'elevated', corners: 'soft' },
+  { id: 'arctic', name: 'Arctic', blurb: 'Icy ink, sharp minimal', mode: 'light', pack: 'ink', accent: 'sky', background: 'plain', cardStyle: 'flat', corners: 'sharp' },
+  { id: 'botanic', name: 'Botanic', blurb: 'Pine light, sage accent', mode: 'light', pack: 'pine', accent: 'sage', background: 'plain', cardStyle: 'elevated', corners: 'soft' },
+  { id: 'terra', name: 'Terra', blurb: 'Clay light, copper accent', mode: 'light', pack: 'terra', accent: 'copper', background: 'plain', cardStyle: 'flat', corners: 'soft' },
+  { id: 'lilac-mist', name: 'Lilac Mist', blurb: 'Soft lilac, glass violet', mode: 'light', pack: 'lilac', accent: 'violet', background: 'plain', cardStyle: 'glass', corners: 'round' },
+  { id: 'citrus', name: 'Citrus', blurb: 'Mint light, lime accent', mode: 'light', pack: 'mint', accent: 'lime', background: 'plain', cardStyle: 'flat', corners: 'round' },
+  { id: 'rosewater', name: 'Rosewater', blurb: 'Blush light, rose accent', mode: 'light', pack: 'blush', accent: 'rose', background: 'sakura', cardStyle: 'glass', corners: 'round', intensity: 0.55 },
+  { id: 'mono-adaptive', name: 'Mono', blurb: 'Follows your system', mode: 'system', pack: 'mono', accent: 'graphite', background: 'plain', cardStyle: 'flat', corners: 'sharp' },
+  { id: 'coastal', name: 'Coastal', blurb: 'System, soft ocean aura', mode: 'system', pack: 'cool', accent: 'ocean', background: 'aura', cardStyle: 'elevated', corners: 'soft', intensity: 0.55 },
+  { id: 'harvest', name: 'Harvest', blurb: 'System, sand and amber', mode: 'system', pack: 'sand', accent: 'amber', background: 'plain', cardStyle: 'elevated', corners: 'soft' },
+  { id: 'orchid', name: 'Orchid', blurb: 'System, plum glass', mode: 'system', pack: 'plum', accent: 'fuchsia', background: 'plain', cardStyle: 'glass', corners: 'round' },
+  { id: 'nordic', name: 'Nordic', blurb: 'System, slate lagoon', mode: 'system', pack: 'slate', accent: 'sky', background: 'lagoon', cardStyle: 'flat', corners: 'sharp', intensity: 0.5 },
 ]
+
+const PRESET_GROUPS: { title: string; modes: ThemeChoice[] }[] = [
+  { title: 'Dark themes', modes: ['dark'] },
+  { title: 'Light themes', modes: ['light'] },
+  { title: 'Follow system', modes: ['system'] },
+]
+
+/** A miniature of the theme: its ground, a card, a text line and the accent. */
+function PresetCard({
+  preset,
+  active,
+  previewMode,
+  onPress,
+}: {
+  preset: ThemePreset
+  active: boolean
+  previewMode: 'light' | 'dark'
+  onPress: () => void
+}) {
+  const { theme } = useApp()
+  const pack = PACK_COLORS[preset.pack][previewMode]
+  const accent = ACCENTS[preset.accent][previewMode]
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${preset.name} theme`}
+      accessibilityState={{ selected: active }}
+      onPress={onPress}
+      style={({ pressed }) => ({
+        flexBasis: '48%',
+        flexGrow: 1,
+        borderRadius: theme.radius.card,
+        borderWidth: active ? 2 : 1,
+        borderColor: active ? accent.accent : pack.border,
+        backgroundColor: pack.bg,
+        padding: 10,
+        gap: 8,
+        transform: [{ scale: pressed ? 0.97 : 1 }],
+      })}
+    >
+      <View
+        style={{
+          borderRadius: 10,
+          backgroundColor: pack.surface,
+          borderWidth: 1,
+          borderColor: pack.border,
+          padding: 8,
+          gap: 5,
+        }}
+      >
+        <View style={{ height: 7, width: '55%', borderRadius: 4, backgroundColor: pack.text }} />
+        <View style={{ height: 6, width: '85%', borderRadius: 3, backgroundColor: pack.textMuted, opacity: 0.7 }} />
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 }}>
+          <View style={{ width: 36, height: 11, borderRadius: 6, backgroundColor: accent.accent }} />
+          <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: accent.accentSoft, borderWidth: 1, borderColor: pack.border }} />
+        </View>
+      </View>
+      <View style={{ gap: 1 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+          <AppText size="sm" weight="700" numberOfLines={1} style={{ flexShrink: 1 }}>
+            {preset.name}
+          </AppText>
+          {active ? (
+            <View
+              style={{
+                width: 16,
+                height: 16,
+                borderRadius: 8,
+                backgroundColor: accent.accent,
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <Check size={10} color="#ffffff" weight="bold" />
+            </View>
+          ) : null}
+        </View>
+        <AppText size="xs" muted numberOfLines={1}>
+          {preset.blurb}
+        </AppText>
+      </View>
+    </Pressable>
+  )
+}
 
 function Heading({ title }: { title: string }) {
   return (
@@ -113,11 +220,19 @@ function Heading({ title }: { title: string }) {
 
 /** Appearance studio: theme mode, presets, palette and every layout knob. */
 export function AppearanceSection() {
-  const { settings, updateSettings } = useApp()
+  const { settings, updateSettings, themeMode } = useApp()
   const classic = settings.classicDesign
+
+  // The studio previews every typeface; warm those files up in the
+  // background (after first paint) instead of blocking startup on them.
+  useEffect(() => {
+    const timer = setTimeout(() => loadFontFamilies(UI_FONTS), 700)
+    return () => clearTimeout(timer)
+  }, [])
 
   const activePreset = PRESETS.find(
     (preset) =>
+      preset.mode === settings.theme &&
       preset.pack === settings.themePack &&
       preset.accent === settings.accent &&
       preset.background === settings.background &&
@@ -192,25 +307,42 @@ export function AppearanceSection() {
         ) : (
           <>
             <Heading title="Theme presets" />
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-              {PRESETS.map((preset) => (
-                <ChoiceChip
-                  key={preset.id}
-                  label={preset.name}
-                  active={activePreset?.id === preset.id}
-                  swatches={preset.swatches}
-                  onPress={() =>
-                    updateSettings({
-                      themePack: preset.pack,
-                      accent: preset.accent,
-                      background: preset.background,
-                      cardStyle: preset.cardStyle,
-                      corners: preset.corners,
-                    })
-                  }
-                />
-              ))}
-            </View>
+            <AppText size="xs" muted style={{ marginBottom: 8 }}>
+              One tap sets mode, palette, accent, background and corners. Porcelain Ink is the default for new profiles.
+            </AppText>
+            {PRESET_GROUPS.map((group) => (
+              <View key={group.title} style={{ marginBottom: 10 }}>
+                <AppText size="xs" weight="700" muted style={{ letterSpacing: 0.9, textTransform: 'uppercase', marginBottom: 6 }}>
+                  {group.title}
+                </AppText>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                  {PRESETS.filter((preset) => group.modes.includes(preset.mode)).map((preset) => (
+                    <PresetCard
+                      key={preset.id}
+                      preset={preset}
+                      active={activePreset?.id === preset.id}
+                      previewMode={preset.mode === 'system' ? themeMode : preset.mode}
+                      onPress={() =>
+                        updateSettings({
+                          theme: preset.mode,
+                          themePack: preset.pack,
+                          accent: preset.accent,
+                          background: preset.background,
+                          backgroundIntensity: preset.intensity ?? 1,
+                          backgroundAnimated: false,
+                          cardStyle: preset.cardStyle,
+                          corners: preset.corners,
+                          customBackground: '',
+                          customSurface: '',
+                          customText: '',
+                          customBorder: '',
+                        })
+                      }
+                    />
+                  ))}
+                </View>
+              </View>
+            ))}
 
             <Heading title="Neutral palette" />
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>

@@ -4,7 +4,6 @@ import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanima
 import {
   ActivityIndicator,
   BackHandler,
-  Image,
   Linking,
   PanResponder,
   Pressable,
@@ -14,6 +13,7 @@ import {
   View,
   type LayoutChangeEvent,
 } from 'react-native'
+import { Image } from 'expo-image'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import * as Clipboard from 'expo-clipboard'
 import * as ScreenOrientation from 'expo-screen-orientation'

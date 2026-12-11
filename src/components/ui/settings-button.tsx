@@ -1,13 +1,13 @@
 import { Pressable, StyleSheet, View } from 'react-native'
-import { BlurView } from 'expo-blur'
 import { router } from 'expo-router'
 import { GearSix } from 'phosphor-react-native'
 import { useApp } from '@/state/app-provider'
 import { rgba } from '@/theme/tokens'
 
 /**
- * The same glassy gear on every destination. iOS gets a real blur; Android
- * falls back to a translucent surface because blur needs a blur target there.
+ * The same gear button on every destination. A translucent surface only —
+ * the real blur that used to sit here re-sampled its backdrop on every frame
+ * of every page header, which cost more than it was worth.
  */
 export function SettingsButton({ size = 40 }: { size?: number }) {
   const { theme } = useApp()
@@ -44,11 +44,6 @@ export function SettingsButton({ size = 40 }: { size?: number }) {
         },
       ]}
     >
-      <BlurView
-        intensity={theme.mode === 'dark' ? 34 : 26}
-        tint={theme.mode === 'dark' ? 'dark' : 'light'}
-        style={StyleSheet.absoluteFill}
-      />
       <View style={styles.inner}>
         <GearSix size={Math.round(size * 0.48)} weight="bold" color={theme.colors.text} />
       </View>

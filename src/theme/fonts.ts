@@ -1,3 +1,5 @@
+import * as Font from 'expo-font'
+
 // Loads the same typefaces the web app offers. Font files are bundled so the
 // interface never shifts when a font is picked offline.
 
@@ -105,4 +107,44 @@ export const FONT_ASSETS: Record<string, unknown> = {
   'vazirmatn-500': require('@expo-google-fonts/vazirmatn/500Medium/Vazirmatn_500Medium.ttf'),
   'vazirmatn-600': require('@expo-google-fonts/vazirmatn/600SemiBold/Vazirmatn_600SemiBold.ttf'),
   'vazirmatn-700': require('@expo-google-fonts/vazirmatn/700Bold/Vazirmatn_700Bold.ttf'),
+}
+
+/** Families needed before the first frame: the defaults plus Persian. */
+export const CORE_FONT_FAMILIES = ['inter', 'manrope', 'vazirmatn'] as const
+
+function familyOfAsset(key: string): string {
+  return key.replace(/-(300|400|500|600|700)$/, '')
+}
+
+/** The bundled assets for a set of families (`system` has none). */
+export function fontAssetsFor(families: readonly string[]): Record<string, unknown> {
+  const wanted = new Set(families.filter((family) => family !== 'system'))
+  const out: Record<string, unknown> = {}
+  for (const [key, asset] of Object.entries(FONT_ASSETS)) {
+    if (wanted.has(familyOfAsset(key))) out[key] = asset
+  }
+  return out
+}
+
+const loadingFamilies = new Set<string>()
+
+/**
+ * Loads every weight of a family in the background. The splash screen used
+ * to wait for all ~54 bundled faces; now only the core set blocks startup
+ * and the rest arrive on demand (a picked font, or the appearance studio's
+ * previews), swapping in without a reload when they land.
+ */
+export function loadFontFamilies(families: readonly string[]): void {
+  const fresh = families.filter(
+    (family) => family !== 'system' && !loadingFamilies.has(family),
+  )
+  if (fresh.length === 0) return
+  for (const family of fresh) loadingFamilies.add(family)
+  const assets = fontAssetsFor(fresh)
+  if (Object.keys(assets).length === 0) return
+  void Font.loadAsync(assets as never)
+    .catch(() => {})
+    .finally(() => {
+      for (const family of fresh) loadingFamilies.delete(family)
+    })
 }

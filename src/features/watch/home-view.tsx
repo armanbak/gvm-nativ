@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
-import { Image, Pressable, useWindowDimensions, View } from 'react-native'
+import { Pressable, useWindowDimensions, View } from 'react-native'
+import { Image } from 'expo-image'
 import Animated, {
   Easing,
   useAnimatedStyle,

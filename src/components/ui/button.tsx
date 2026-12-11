@@ -7,7 +7,12 @@ import {
   type StyleProp,
   type ViewStyle,
 } from 'react-native'
-import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated'
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated'
 import { IconContext } from 'phosphor-react-native'
 import { useApp } from '@/state/app-provider'
 import { AppText, type FontWeightChoice } from './text'
@@ -120,7 +125,7 @@ export function Button({
         if (!reduce) scale.set(withTiming(0.97, { duration: 90 }))
       }}
       onPressOut={() => {
-        if (!reduce) scale.set(withTiming(1, { duration: 120 }))
+        if (!reduce) scale.set(withSpring(1, { damping: 18, stiffness: 420 }))
       }}
       style={[
         styles.base,
@@ -185,7 +190,7 @@ export function IconButton({ icon, onPress, accessibilityLabel, active, size, st
         if (!reduce) scale.set(withTiming(0.94, { duration: 90 }))
       }}
       onPressOut={() => {
-        if (!reduce) scale.set(withTiming(1, { duration: 120 }))
+        if (!reduce) scale.set(withSpring(1, { damping: 18, stiffness: 420 }))
       }}
       style={[
         {

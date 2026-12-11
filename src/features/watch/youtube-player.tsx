@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   ActivityIndicator,
-  Image,
   Linking,
   Platform,
   Pressable,
   StyleSheet,
   View,
 } from 'react-native'
+import { Image } from 'expo-image'
 import { WebView, type WebViewMessageEvent } from 'react-native-webview'
 import { Play, WarningCircle } from 'phosphor-react-native'
 import { useApp } from '@/state/app-provider'
@@ -399,7 +399,7 @@ export function YouTubePlayer({
             <Image
               source={{ uri: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg` }}
               style={{ width: '100%', height: '100%' }}
-              resizeMode="cover"
+              contentFit="cover" transition={120}
               onError={() => setThumbFailed(true)}
             />
           )}

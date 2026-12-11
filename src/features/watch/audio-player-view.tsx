@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
-import { Image, Pressable, StyleSheet, View } from 'react-native'
+import { Pressable, StyleSheet, View } from 'react-native'
+import { Image } from 'expo-image'
 import {
   setAudioModeAsync,
   useAudioPlayer,
@@ -249,7 +250,7 @@ export function AudioPlayerView({
               styles.artwork,
               { borderRadius: theme.radius.card, borderColor: theme.colors.border },
             ]}
-            resizeMode="cover"
+            contentFit="cover" transition={120}
           />
         ) : (
           <View

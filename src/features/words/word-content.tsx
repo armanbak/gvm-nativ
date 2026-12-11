@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { memo, useCallback, useMemo, useState } from 'react'
 import { Pressable, View, useWindowDimensions } from 'react-native'
 import {
   BookmarkSimple,
@@ -311,7 +311,7 @@ function CountBadge({
   )
 }
 
-function MeaningItem({
+const MeaningItem = memo(function MeaningItem({
   meaning,
   index,
   total,
@@ -522,7 +522,7 @@ function MeaningItem({
       ) : null}
     </View>
   )
-}
+})
 
 export function MeaningsList({
   meanings,
@@ -627,7 +627,7 @@ function WordMeta({ word }: { word: StoredWord }) {
   )
 }
 
-export function WordCard({
+export const WordCard = memo(function WordCard({
   word,
   showPersian,
   selectMode = false,
@@ -666,6 +666,13 @@ export function WordCard({
         : article === 'das'
           ? theme.colors.dasStrong
           : undefined
+  // Stable across re-renders of every other card: a fresh meanings array was
+  // built on each render, defeating the memo on this card and its items.
+  const meanings = useMemo(() => storedMeanings(word), [word])
+  const handleSetMain = useCallback(
+    (index: number) => onSetMain?.(word, index),
+    [onSetMain, word],
+  )
 
   return (
     <Pressable
@@ -774,14 +781,14 @@ export function WordCard({
         ) : null}
 
         <MeaningsList
-          meanings={storedMeanings(word)}
+          meanings={meanings}
           showPersian={showPersian}
-          onSetMain={onSetMain ? (index) => onSetMain(word, index) : undefined}
+          onSetMain={onSetMain ? handleSetMain : undefined}
         />
       </Section>
     </Pressable>
   )
-}
+})
 
 export function categoryDotColor(color: string, mode: 'light' | 'dark'): string {
   return CATEGORY_COLORS[color]?.[mode] ?? CATEGORY_COLORS.slate![mode]

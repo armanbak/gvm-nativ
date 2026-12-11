@@ -1,5 +1,12 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo } from 'react'
 import { StyleSheet, View, useWindowDimensions } from 'react-native'
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useSharedValue,
+  withRepeat,
+  withTiming,
+} from 'react-native-reanimated'
 import Svg, { Circle, Defs, LinearGradient as SvgLinearGradient, RadialGradient, Rect, Stop } from 'react-native-svg'
 import { useApp } from '@/state/app-provider'
 import type { Theme } from '@/theme/tokens'
@@ -87,14 +94,41 @@ function blobsFor(theme: Theme, width: number, height: number): Blob[] {
 export function BackgroundLayer() {
   const { theme } = useApp()
   const { width, height } = useWindowDimensions()
-  const { style, intensity } = theme.background
+  const { style, intensity, animated: drift } = theme.background
   const blobs = useMemo(() => blobsFor(theme, width, height), [theme, width, height])
   const ink = theme.colors.text
   const patterns = style === 'paper' || style === 'grid' || style === 'dots' || style === 'linen'
 
+  // Optional slow drift: one transform on the whole layer (GPU), never a
+  // re-render of the gradients. Off unless the user enabled it.
+  const driftOn = drift && theme.motion !== 'reduced' && blobs.length > 0
+  const driftProgress = useSharedValue(0)
+  useEffect(() => {
+    if (!driftOn) {
+      driftProgress.value = 0
+      return
+    }
+    driftProgress.value = withRepeat(
+      withTiming(1, { duration: 26000, easing: Easing.inOut(Easing.ease) }),
+      -1,
+      true,
+    )
+    return () => {
+      driftProgress.value = 0
+    }
+  }, [driftOn, driftProgress])
+  const driftStyle = useAnimatedStyle(() => ({
+    transform: [
+      { translateX: (driftProgress.value - 0.5) * 22 },
+      { translateY: (driftProgress.value - 0.5) * 30 },
+      { scale: 1.07 },
+    ],
+  }))
+
   return (
     <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: theme.colors.bg }]}>
       {blobs.length > 0 && (
+        <Animated.View style={[StyleSheet.absoluteFill, driftStyle]}>
         <Svg width={width} height={height} style={StyleSheet.absoluteFill}>
           <Defs>
             {blobs.map((blob, index) => (
@@ -171,6 +205,7 @@ export function BackgroundLayer() {
               />
             ))}
         </Svg>
+        </Animated.View>
       )}
 
       {style === 'paper' && (

@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
-import { ActivityIndicator, Image, View } from 'react-native'
+import { ActivityIndicator, View } from 'react-native'
+import { Image } from 'expo-image'
 import * as ImagePicker from 'expo-image-picker'
 import { ArrowsClockwise, Camera } from 'phosphor-react-native'
 import {
@@ -293,7 +294,7 @@ export function WordListPanel() {
             <Image
               source={{ uri: photoUri }}
               accessibilityLabel="Marked text photo"
-              resizeMode="contain"
+              contentFit="contain" transition={120}
               style={{
                 width: '100%',
                 height: 200,

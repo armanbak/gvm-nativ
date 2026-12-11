@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react'
 import {
-  Image,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -11,6 +10,7 @@ import {
   type StyleProp,
   type ViewStyle,
 } from 'react-native'
+import { Image } from 'expo-image'
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -250,7 +250,7 @@ export function Thumbnail({
   const { theme } = useApp()
   return (
     <View style={[styles.thumbWrap, { borderRadius: radius, backgroundColor: theme.colors.surface2 }]}>
-      <Image source={{ uri }} style={styles.thumb} resizeMode="cover" />
+      <Image source={{ uri }} style={styles.thumb} contentFit="cover" transition={120} />
       {duration ? (
         <View style={[styles.durationBadge, { borderRadius: radius === 12 ? 4 : 6 }]}>
           <Text
@@ -519,7 +519,7 @@ export function ChannelCard({
       <Pressable onPress={onOpen} accessibilityLabel={`Open ${channel.title}`}>
         <View style={{ height: compact ? 64 : 96, backgroundColor: theme.colors.surface2 }}>
           {channel.bannerUrl ? (
-            <Image source={{ uri: channel.bannerUrl }} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
+            <Image source={{ uri: channel.bannerUrl }} style={{ width: '100%', height: '100%' }} contentFit="cover" transition={120} />
           ) : (
             <LinearGradient
               colors={[theme.colors.accentSoft, theme.colors.surface2, theme.colors.dieSoft]}
@@ -623,7 +623,7 @@ export function PlaylistCard({
       <Pressable onPress={onOpen} accessibilityLabel={`Open playlist ${playlist.title}`}>
         <View style={[styles.thumbWrap, { borderRadius: 16, borderWidth: 1, borderColor: theme.colors.border }]}>
           {playlist.thumbnailUrl ? (
-            <Image source={{ uri: playlist.thumbnailUrl }} style={styles.thumb} resizeMode="cover" />
+            <Image source={{ uri: playlist.thumbnailUrl }} style={styles.thumb} contentFit="cover" transition={120} />
           ) : (
             <LinearGradient
               colors={[theme.colors.accentSoft, theme.colors.surface2, theme.colors.warningSoft]}

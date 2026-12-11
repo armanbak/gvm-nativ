@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ActivityIndicator, Image, Pressable, useWindowDimensions, View } from 'react-native'
+import { ActivityIndicator, Pressable, useWindowDimensions, View } from 'react-native'
+import { Image } from 'expo-image'
 import { LinearGradient } from 'expo-linear-gradient'
 import { ArrowLeft, BookmarkSimple, Check, List, Play, Plus } from 'phosphor-react-native'
 import type { SavedPlaylist } from '@wortschatz/shared'
@@ -272,7 +273,7 @@ export function WatchPlaylistView({
             style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 }}
           />
           {displayThumb ? (
-            <Image source={{ uri: displayThumb }} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
+            <Image source={{ uri: displayThumb }} style={{ width: '100%', height: '100%' }} contentFit="cover" transition={120} />
           ) : null}
           <LinearGradient
             colors={['rgba(0,0,0,0)', 'rgba(0,0,0,0.15)', 'rgba(0,0,0,0.75)']}
@@ -487,7 +488,7 @@ export function WatchPlaylistView({
                       <Image
                         source={{ uri: video.thumbnailUrl ?? `https://i.ytimg.com/vi/${video.videoId}/hqdefault.jpg` }}
                         style={{ width: '100%', height: '100%' }}
-                        resizeMode="cover"
+                        contentFit="cover" transition={120}
                       />
                       <View
                         style={{

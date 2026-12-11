@@ -1,7 +1,14 @@
+import { useEffect, useRef } from 'react'
 import { Pressable, View } from 'react-native'
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated'
+import { useApp } from '@/state/app-provider'
 import { Star } from 'phosphor-react-native'
 import { WORD_TYPE_LABELS, type StoredWord } from '@wortschatz/shared'
-import { useApp } from '@/state/app-provider'
 import { AppText } from '@/components/ui/text'
 import { Section } from '@/components/ui/layout'
 import { MeaningsList, storedMeanings } from '@/features/words/word-content'
@@ -34,21 +41,43 @@ export function FlashCard({
   const article = word.type === 'noun' ? word.details.article : null
   const tone = articleColor(theme, article)
 
+  // A short turn-over: the card tips a few degrees and settles as the face
+  // swaps. One card on screen, transform/opacity only.
+  const turn = useSharedValue(1)
+  const firstFace = useRef(flipped)
+  useEffect(() => {
+    if (theme.motion === 'reduced' || firstFace.current === flipped) return
+    firstFace.current = flipped
+    turn.value = 0
+    turn.value = withTiming(1, { duration: 240, easing: Easing.out(Easing.cubic) })
+  }, [flipped, theme.motion, turn])
+  const turnStyle = useAnimatedStyle(() => ({
+    opacity: 0.55 + turn.value * 0.45,
+    transform: [
+      { perspective: 900 },
+      { rotateY: `${(1 - turn.value) * -10}deg` },
+      { scale: 0.985 + turn.value * 0.015 },
+    ],
+  }))
+
   if (flipped) {
     return (
       <Pressable accessibilityRole="button" accessibilityLabel="Hide the answer" onPress={onFlip}>
+        <Animated.View style={turnStyle}>
         <Section style={{ minHeight: 300, gap: 12 }}>
           <AppText size="xs" weight="700" muted style={{ letterSpacing: 0.8, textTransform: 'uppercase' }}>
             {word.lemma} · {WORD_TYPE_LABELS[word.type]}
           </AppText>
           <MeaningsList meanings={storedMeanings(word)} showPersian={showPersian} />
         </Section>
+        </Animated.View>
       </Pressable>
     )
   }
 
   return (
     <Pressable accessibilityRole="button" accessibilityLabel="Show the answer" onPress={onFlip}>
+      <Animated.View style={turnStyle}>
       <Section style={{ minHeight: 300, justifyContent: 'center' }}>
         <Pressable
           accessibilityRole="button"
@@ -92,6 +121,7 @@ export function FlashCard({
           </AppText>
         </View>
       </Section>
+      </Animated.View>
     </Pressable>
   )
 }

@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  Image,
   Pressable,
   StyleSheet,
   useWindowDimensions,
   View,
 } from 'react-native'
+import { Image } from 'expo-image'
 import { Gesture, GestureDetector } from 'react-native-gesture-handler'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { router } from 'expo-router'
@@ -405,7 +405,7 @@ function MiniAudioBody({
       }}
     >
       {artwork ? (
-        <Image source={{ uri: artwork }} style={StyleSheet.absoluteFill} resizeMode="cover" />
+        <Image source={{ uri: artwork }} style={StyleSheet.absoluteFill} contentFit="cover" transition={120} />
       ) : (
         <MusicNote size={40} weight="fill" color={theme.colors.textMuted} />
       )}

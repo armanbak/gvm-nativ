@@ -1,5 +1,6 @@
 import { useRef, useState, type ComponentRef } from 'react'
-import { Image, Pressable, useWindowDimensions, View } from 'react-native'
+import { Pressable, useWindowDimensions, View } from 'react-native'
+import { Image } from 'expo-image'
 import { LinearGradient } from 'expo-linear-gradient'
 import { Compass, EyeSlash, Link as LinkIcon, Plus, Sparkle, Users, X } from 'phosphor-react-native'
 import {
@@ -233,7 +234,7 @@ export function WatchChannelsView({
           >
             <View style={{ height: 96, backgroundColor: theme.colors.surface2 }}>
               {resolved.bannerUrl ? (
-                <Image source={{ uri: resolved.bannerUrl }} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
+                <Image source={{ uri: resolved.bannerUrl }} style={{ width: '100%', height: '100%' }} contentFit="cover" transition={120} />
               ) : (
                 <LinearGradient
                   colors={[theme.colors.accentSoft, theme.colors.surface2, theme.colors.dieSoft]}

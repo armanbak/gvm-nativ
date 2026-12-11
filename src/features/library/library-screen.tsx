@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ActivityIndicator,
   BackHandler,
+  FlatList,
   Pressable,
   ScrollView,
   TextInput,
@@ -46,6 +47,7 @@ import { AppText } from '@/components/ui/text'
 import { Button, Chip, IconButton } from '@/components/ui/button'
 import { SegmentedControl } from '@/components/ui/field'
 import { Dialog, Sheet } from '@/components/ui/overlay'
+import { FadeInUp, Pulse } from '@/components/ui/motion'
 import {
   WordCard,
   categoryDotColor,
@@ -526,7 +528,10 @@ export function LibraryScreen() {
 
   const filtered = activeFilterCount(filters) > 0
 
-  function handleCardAction(action: WordCardAction, word: StoredWord) {
+  const handleCardAction = useCallback(function handleCardAction(
+    action: WordCardAction,
+    word: StoredWord,
+  ) {
     switch (action) {
       case 'more':
         setMenuWord(word)
@@ -578,17 +583,40 @@ export function LibraryScreen() {
         )
         return
     }
-  }
+  }, [notify, run, scope])
+
+  const toggleSelect = useCallback((id: string) => {
+    setSelected((current) => {
+      const next = new Set(current)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }, [])
+
+  const renderWord = useCallback(
+    ({ item, index }: { item: StoredWord; index: number }) => (
+      <FadeInUp index={index} animate={index < 12} duration={300}>
+        <WordCard
+          word={item}
+          showPersian={settings.showPersian}
+          selectMode={selectMode}
+          selected={selected.has(item.id)}
+          inSection={scope.scope === 'section'}
+          onToggleSelect={toggleSelect}
+          onAction={handleCardAction}
+          onSetMain={setMain}
+        />
+      </FadeInUp>
+    ),
+    [settings.showPersian, selectMode, selected, scope.scope, toggleSelect, handleCardAction, setMain],
+  )
 
   if (!profile) return null
 
   return (
     <View style={{ flex: 1 }}>
-      <Page
-        contentStyle={
-          selectMode ? { paddingBottom: tabBarHeight(insets.bottom) + 104 } : undefined
-        }
-      >
+      <Page scroll={false} aboveNav={false}>
         <PageHeader
           title="Library"
           actions={
@@ -650,74 +678,78 @@ export function LibraryScreen() {
           </View>
         ) : null}
 
-        {pages.loading ? (
-          <View style={{ gap: 8 }}>
-            {[0, 1, 2].map((index) => (
-              <Card key={index}>
-                <View style={{ height: 18, width: '45%', borderRadius: 6, backgroundColor: theme.colors.surface2 }} />
-                <View style={{ height: 14, width: '75%', borderRadius: 6, backgroundColor: theme.colors.surface2, marginTop: 10 }} />
-                <View style={{ height: 14, width: '55%', borderRadius: 6, backgroundColor: theme.colors.surface2, marginTop: 8 }} />
+        <FlatList
+          style={{ flex: 1 }}
+          data={pages.words}
+          keyExtractor={(word) => word.id}
+          renderItem={renderWord}
+          contentContainerStyle={{
+            gap: 8,
+            flexGrow: 1,
+            paddingBottom: tabBarHeight(insets.bottom) + (selectMode ? 96 : 8),
+          }}
+          initialNumToRender={8}
+          maxToRenderPerBatch={6}
+          windowSize={9}
+          removeClippedSubviews
+          onEndReachedThreshold={0.6}
+          onEndReached={() => {
+            if (pages.hasMore && !pages.fetchingMore) void pages.loadMore()
+          }}
+          ListEmptyComponent={
+            pages.loading ? (
+              <Pulse>
+                <View style={{ gap: 8 }}>
+                  {[0, 1, 2].map((index) => (
+                    <Card key={index}>
+                      <View style={{ height: 18, width: '45%', borderRadius: 6, backgroundColor: theme.colors.surface2 }} />
+                      <View style={{ height: 14, width: '75%', borderRadius: 6, backgroundColor: theme.colors.surface2, marginTop: 10 }} />
+                      <View style={{ height: 14, width: '55%', borderRadius: 6, backgroundColor: theme.colors.surface2, marginTop: 8 }} />
+                    </Card>
+                  ))}
+                </View>
+              </Pulse>
+            ) : pages.error ? (
+              <Card style={{ alignItems: 'center', paddingVertical: 32, gap: 10 }}>
+                <AppText size="md" weight="600">
+                  Could not load your words.
+                </AppText>
+                <Button title="Try again" variant="outline" onPress={() => pages.refetch()} />
               </Card>
-            ))}
-          </View>
-        ) : pages.error && pages.words.length === 0 ? (
-          <Card style={{ alignItems: 'center', paddingVertical: 32, gap: 10 }}>
-            <AppText size="md" weight="600">
-              Could not load your words.
-            </AppText>
-            <Button title="Try again" variant="outline" onPress={() => pages.refetch()} />
-          </Card>
-        ) : pages.words.length === 0 ? (
-          <Card style={{ alignItems: 'center', paddingVertical: 32, gap: 10 }}>
-            <AppText size="md" weight="600" center>
-              {filtered ? 'No words match these filters' : 'Nothing here yet'}
-            </AppText>
-            {filtered ? (
-              <Button
-                title="Clear filters"
-                variant="outline"
-                onPress={() => setFilters({ ...EMPTY_FILTERS, q: filters.q })}
-              />
-            ) : null}
-          </Card>
-        ) : (
-          <View style={{ gap: 8 }}>
-            {pages.words.map((word) => (
-              <WordCard
-                key={word.id}
-                word={word}
-                showPersian={settings.showPersian}
-                selectMode={selectMode}
-                selected={selected.has(word.id)}
-                inSection={scope.scope === 'section'}
-                onToggleSelect={(id) =>
-                  setSelected((current) => {
-                    const next = new Set(current)
-                    if (next.has(id)) next.delete(id)
-                    else next.add(id)
-                    return next
-                  })
-                }
-                onAction={handleCardAction}
-                onSetMain={(entry, index) => void setMain(entry, index)}
-              />
-            ))}
-            <View style={{ alignItems: 'center', paddingVertical: 10, gap: 10 }}>
-              {pages.hasMore ? (
-                <Button
-                  title={pages.fetchingMore ? 'Loading…' : 'Load more'}
-                  variant="outline"
-                  loading={pages.fetchingMore}
-                  onPress={() => void pages.loadMore()}
-                />
-              ) : null}
-              <AppText size="sm" muted>
-                {(pages.total ?? pages.words.length).toLocaleString()}{' '}
-                {(pages.total ?? pages.words.length) === 1 ? 'word' : 'words'}
-              </AppText>
-            </View>
-          </View>
-        )}
+            ) : (
+              <Card style={{ alignItems: 'center', paddingVertical: 32, gap: 10 }}>
+                <AppText size="md" weight="600" center>
+                  {filtered ? 'No words match these filters' : 'Nothing here yet'}
+                </AppText>
+                {filtered ? (
+                  <Button
+                    title="Clear filters"
+                    variant="outline"
+                    onPress={() => setFilters({ ...EMPTY_FILTERS, q: filters.q })}
+                  />
+                ) : null}
+              </Card>
+            )
+          }
+          ListFooterComponent={
+            pages.words.length === 0 ? <View /> : (
+              <View style={{ alignItems: 'center', paddingVertical: 10, gap: 10 }}>
+                {pages.hasMore ? (
+                  <Button
+                    title={pages.fetchingMore ? 'Loading…' : 'Load more'}
+                    variant="outline"
+                    loading={pages.fetchingMore}
+                    onPress={() => void pages.loadMore()}
+                  />
+                ) : null}
+                <AppText size="sm" muted>
+                  {(pages.total ?? pages.words.length).toLocaleString()}{' '}
+                  {(pages.total ?? pages.words.length) === 1 ? 'word' : 'words'}
+                </AppText>
+              </View>
+            )
+          }
+        />
       </Page>
 
       {!selectMode ? (

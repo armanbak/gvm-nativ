@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { ActivityIndicator, Image, Pressable, View } from 'react-native'
+import { ActivityIndicator, Pressable, View } from 'react-native'
+import { Image } from 'expo-image'
 import * as ImagePicker from 'expo-image-picker'
 import {
   ChalkboardTeacher,
@@ -367,7 +368,7 @@ export function ReviewScreen() {
                       source={{ uri: photo.uri }}
                       accessibilityLabel="Selected photo"
                       style={{ width: '100%', height: 220, backgroundColor: theme.colors.surface2 }}
-                      resizeMode="contain"
+                      contentFit="contain" transition={120}
                     />
                     <View
                       style={{

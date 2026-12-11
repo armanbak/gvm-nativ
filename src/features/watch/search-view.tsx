@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Image, Pressable, View } from 'react-native'
+import { Pressable, View } from 'react-native'
+import { Image } from 'expo-image'
 import { LinearGradient } from 'expo-linear-gradient'
 import {
   ArrowUpRight,
@@ -529,7 +530,7 @@ export function WatchSearchView({
                   <Image
                     source={{ uri: channel.bannerUrl || channel.avatarUrl }}
                     style={{ position: 'absolute', left: 0, top: 0, width: '100%', height: '100%', opacity: 0.75 }}
-                    resizeMode="cover"
+                    contentFit="cover" transition={120}
                   />
                 ) : null}
                 <View style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.4)' }} />

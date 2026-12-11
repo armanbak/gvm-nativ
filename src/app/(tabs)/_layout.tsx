@@ -8,6 +8,7 @@ import Animated, {
   Easing,
   useAnimatedStyle,
   useSharedValue,
+  withSpring,
   withTiming,
 } from 'react-native-reanimated'
 import { useApp } from '@/state/app-provider'
@@ -49,6 +50,16 @@ function TabItem({
     opacity: pillProgress.value,
     transform: [{ scale: 0.92 + pillProgress.value * 0.08 }],
   }))
+  // A tiny spring hop when this tab becomes active; one icon at a time.
+  const hop = useSharedValue(1)
+  useEffect(() => {
+    if (!active || reduce) return
+    hop.value = 1.18
+    hop.value = withSpring(1, { damping: 11, stiffness: 380 })
+  }, [active, hop, reduce])
+  const hopAnimated = useAnimatedStyle(() => ({
+    transform: [{ scale: hop.value }],
+  }))
   return (
     <Pressable
       accessibilityRole="tab"
@@ -76,7 +87,7 @@ function TabItem({
           ]}
         />
       ) : null}
-      <Animated.View style={animated}>
+      <Animated.View style={[animated, hopAnimated]}>
         <IconComponent
           size={23}
           weight={active ? 'fill' : 'regular'}
@@ -148,7 +159,13 @@ export default function TabsLayout() {
       // Explicit: hardware back at a tab root exits instead of jumping to the
       // first tab (the library) and resurrecting its preserved sub-view.
       backBehavior="none"
-      screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: 'transparent' } }}
+      screenOptions={{
+        headerShown: false,
+        sceneStyle: { backgroundColor: 'transparent' },
+        // Inactive tabs freeze their JS instead of re-rendering timers,
+        // lists and pulses in the background while another page is on top.
+        freezeOnBlur: true,
+      }}
       tabBar={(props) => <BottomBar {...props} />}
     >
       {NAV_ITEMS.map((item) => (

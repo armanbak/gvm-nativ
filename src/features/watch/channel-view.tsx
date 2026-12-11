@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { Image, Linking, Pressable, useWindowDimensions, View } from 'react-native'
+import { Linking, Pressable, useWindowDimensions, View } from 'react-native'
+import { Image } from 'expo-image'
 import { LinearGradient } from 'expo-linear-gradient'
 import { ArrowLeft, ArrowSquareOut, List, Users } from 'phosphor-react-native'
 import type {
@@ -252,7 +253,7 @@ export function WatchChannelView({
             style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 }}
           />
           {channel.bannerUrl ? (
-            <Image source={{ uri: channel.bannerUrl }} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
+            <Image source={{ uri: channel.bannerUrl }} style={{ width: '100%', height: '100%' }} contentFit="cover" transition={120} />
           ) : null}
           <LinearGradient
             colors={['rgba(0,0,0,0)', 'rgba(0,0,0,0.35)']}

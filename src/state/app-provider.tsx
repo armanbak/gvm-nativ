@@ -13,7 +13,7 @@ import {
 import { useColorScheme } from 'react-native'
 import type { Settings } from '@wortschatz/shared/settings'
 import { normalizeSettings } from '@wortschatz/shared/settings'
-import { FONT_ASSETS } from '@/theme/fonts'
+import { CORE_FONT_FAMILIES, fontAssetsFor, loadFontFamilies } from '@/theme/fonts'
 import { buildTheme, type Theme, type ThemeMode } from '@/theme/tokens'
 import {
   createLocalProfile,
@@ -61,7 +61,9 @@ function describeLoadError(cause: unknown): string {
 const AppContext = createContext<AppContextValue | null>(null)
 
 export function AppProvider({ children }: { children: ReactNode }) {
-  const [fontsLoaded, fontError] = useFonts(FONT_ASSETS as never)
+  // Only the core families block the splash screen. Every other face loads
+  // in the background when a profile (or a settings tap) asks for it.
+  const [fontsLoaded, fontError] = useFonts(fontAssetsFor(CORE_FONT_FAMILIES) as never)
   const systemMode = useColorScheme()
   const [ready, setReady] = useState(false)
   const [profile, setProfile] = useState<LocalProfile | null>(null)
@@ -117,6 +119,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
       SplashScreen.hideAsync().catch(() => {})
     }
   }, [fontsLoaded, fontError, ready])
+
+  // A saved (or freshly picked) typeface that is not in the core set loads
+  // now, after the first frame, instead of holding the splash screen.
+  const uiFontFamily = settings.fontFamily
+  const contentFontFamily = settings.contentFontFamily
+  const classicDesign = settings.classicDesign
+  useEffect(() => {
+    loadFontFamilies(
+      classicDesign
+        ? ['inter', 'vazirmatn']
+        : [uiFontFamily, contentFontFamily, 'vazirmatn'],
+    )
+  }, [uiFontFamily, contentFontFamily, classicDesign])
 
   // The debounced write remembers whose settings it holds so a profile
   // switch/unmount flushes it to the right profile instead of dropping it
