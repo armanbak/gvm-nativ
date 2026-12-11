@@ -406,6 +406,10 @@ export function WatchPlayerView({
   const insets = useSafeAreaInsets()
   const viewport = useWindowDimensions()
   const timeRef = useRef(0)
+  // The last self-issued seek target: native time ticks that are still
+  // reporting the pre-seek position must not overwrite the optimistic
+  // clock (that was the seek bar snapping back, then jumping forward).
+  const pendingSeekRef = useRef<{ target: number; at: number } | null>(null)
   const durationRef = useRef(duration)
   const videoKeyRef = useRef<string | null>(null)
   const persianRequests = useRef(
@@ -1160,6 +1164,7 @@ export function WatchPlayerView({
     const limit = durationRef.current > 0 ? durationRef.current : timeRef.current + Math.abs(delta)
     const next = Math.max(0, Math.min(limit, timeRef.current + delta))
     timeRef.current = next
+    pendingSeekRef.current = { target: next, at: Date.now() }
     playbackClock.value = next
     paintedRef.current = { sec: Math.floor(next), cue: -1 }
     setTime(next)
@@ -1170,6 +1175,7 @@ export function WatchPlayerView({
     const limit = durationRef.current > 0 ? durationRef.current : seconds
     const next = Math.max(0, Math.min(limit, seconds))
     timeRef.current = next
+    pendingSeekRef.current = { target: next, at: Date.now() }
     playbackClock.value = next
     paintedRef.current = { sec: Math.floor(next), cue: -1 }
     setTime(next)
@@ -1325,6 +1331,18 @@ export function WatchPlayerView({
   }
 
   function handleTime(next: number): void {
+    const pending = pendingSeekRef.current
+    if (pending) {
+      if (Math.abs(next - pending.target) <= 2) {
+        pendingSeekRef.current = null
+      } else if (Date.now() - pending.at < 800) {
+        // Still reporting the pre-seek spot: keep the optimistic position
+        // instead of snapping the bar back, then jumping forward again.
+        return
+      } else {
+        pendingSeekRef.current = null
+      }
+    }
     timeRef.current = next
     // The seek bar reads this shared clock on the UI thread every tick; the
     // React tree below only repaints when the displayed second or the active

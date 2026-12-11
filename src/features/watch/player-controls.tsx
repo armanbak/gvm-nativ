@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   PanResponder,
   Pressable,
@@ -116,12 +116,16 @@ function SeekBar({
   duration,
   clock,
   onSeekTo,
+  onScrub,
   pc,
 }: {
   position: number
   duration: number
   clock: SharedValue<number>
   onSeekTo: (seconds: number) => void
+  /** Reports the scrub target while dragging so the time label can follow
+   *  the thumb instead of freezing on the pre-drag position (null = ended). */
+  onScrub?: (seconds: number | null) => void
   pc: PlayerThemeColors
 }) {
   const widthSV = useSharedValue(0)
@@ -130,11 +134,24 @@ function SeekBar({
   const widthRef = useRef(0)
   const durationRef = useRef(duration)
   const onSeekRef = useRef(onSeekTo)
+  const onScrubRef = useRef(onScrub)
+  const scrubSentRef = useRef({ value: -1, at: 0 })
 
   useEffect(() => {
     durationRef.current = duration
     onSeekRef.current = onSeekTo
+    onScrubRef.current = onScrub
   })
+
+  // Throttled scrub reporting: the label re-renders the deck, so only send
+  // on a meaningful step or ~90ms elapsed, not on every pan move.
+  const reportScrub = useCallback((seconds: number) => {
+    const last = scrubSentRef.current
+    const now = Date.now()
+    if (Math.abs(seconds - last.value) < 0.25 && now - last.at < 90) return
+    scrubSentRef.current = { value: seconds, at: now }
+    onScrubRef.current?.(seconds)
+  }, [])
 
   /* eslint-disable react-hooks/immutability -- shared values are mutable by design; the responder writes them on the UI thread */
   const responder = useMemo(
@@ -149,12 +166,14 @@ function SeekBar({
           scrubbing.value = 1
           scrubPos.value =
             clamp(event.nativeEvent.locationX / widthRef.current) * durationRef.current
+          reportScrub(scrubPos.value)
         },
         onPanResponderMove: (event) => {
           if (widthRef.current <= 0 || durationRef.current <= 0) return
           scrubbing.value = 1
           scrubPos.value =
             clamp(event.nativeEvent.locationX / widthRef.current) * durationRef.current
+          reportScrub(scrubPos.value)
         },
         onPanResponderRelease: (event) => {
           if (widthRef.current > 0 && durationRef.current > 0) {
@@ -162,12 +181,14 @@ function SeekBar({
             onSeekRef.current(ratio * durationRef.current)
           }
           scrubbing.value = 0
+          onScrubRef.current?.(null)
         },
         onPanResponderTerminate: () => {
           scrubbing.value = 0
+          onScrubRef.current?.(null)
         },
       }),
-    [scrubbing, scrubPos],
+    [scrubbing, scrubPos, reportScrub],
   )
   /* eslint-enable react-hooks/immutability */
 
@@ -342,6 +363,9 @@ function ControlDeck({
       }
     : basePc
   const percent = Math.round(downloadProgress * 100)
+  // While scrubbing, the current-time label shows the thumb's target (the
+  // React `position` only updates once the seek lands, which read as lag).
+  const [scrubTime, setScrubTime] = useState<number | null>(null)
   const showLabels = viewport.width >= 640
   const wide = viewport.width >= 640
   const disabledSeek = !canSeek || playbackFailed
@@ -379,9 +403,16 @@ function ControlDeck({
         style={[styles.time, styles.timeCurrent]}
         numberOfLines={1}
       >
-        {formatSeconds(position)}
+        {formatSeconds(scrubTime ?? position)}
       </AppText>
-      <SeekBar position={position} duration={duration} clock={clock} onSeekTo={onSeekTo} pc={pc} />
+      <SeekBar
+        position={position}
+        duration={duration}
+        clock={clock}
+        onSeekTo={onSeekTo}
+        onScrub={setScrubTime}
+        pc={pc}
+      />
       <AppText
         size="xs"
         weight="500"
@@ -404,7 +435,7 @@ function ControlDeck({
           borderTopColor: pc.border,
           paddingTop: fullscreen ? 10 : wide ? 14 : 12,
           paddingBottom: fullscreen ? (insetBottom ?? 0) + 12 : wide ? 14 : 12,
-          paddingLeft: (fullscreen ? (insetLeft ?? 0) : 0) + (wide ? 16 : 12),
+          paddingLeft: (fullscreen ? (insetLeft ?? 0) : 0) + (wide ? 12 : 8),
           paddingRight: (fullscreen ? (insetRight ?? 0) : 0) + (wide ? 16 : 12),
         },
       ]}

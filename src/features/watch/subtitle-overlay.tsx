@@ -81,7 +81,7 @@ export function SubtitleOverlay({
   const { theme } = useApp()
   const [stage, setStage] = useState({ width: 0, height: 0 })
   const [box, setBox] = useState({ width: 0, height: 0 })
-  const [drag, setDrag] = useState<{ dx: number; dy: number } | null>(null)
+  const [dragging, setDragging] = useState(false)
   const [resizeWidth, setResizeWidth] = useState<number | null>(null)
   const layoutRef = useRef(layout)
   const stageRef = useRef(stage)
@@ -94,7 +94,14 @@ export function SubtitleOverlay({
   const tapMeasure = useRef(0)
   /** Centre of the bubble as it is painted, in stage pixels. */
   const dragStart = useRef({ x: 0, y: 0 })
-  const resizeStart = useRef({ width: 80 })
+  const resizeStart = useRef({ width: 80, centreX: 50 })
+  // Live drag/resize offsets on the UI thread: pan moves write these shared
+  // values instead of setState, so the bubble tracks the finger 1:1 with no
+  // React re-render per move tick (previously every move re-rendered the
+  // whole overlay and the eased top lagged behind the instant left).
+  const dragOffsetX = useSharedValue(0)
+  const dragOffsetY = useSharedValue(0)
+  const resizeShiftX = useSharedValue(0)
 
   // The responders below are created once per mode so a running gesture is not
   // rebuilt when the player re-renders; these refs give them fresh values.
@@ -110,10 +117,10 @@ export function SubtitleOverlay({
   // A Move session is temporary: hide the grips after ten seconds if the
   // reader changes their mind. A gesture keeps them alive while it runs.
   useEffect(() => {
-    if (!moveMode || drag || resizeWidth !== null) return
+    if (!moveMode || dragging || resizeWidth !== null) return
     const timer = setTimeout(() => onMoveModeChange?.(false), 10_000)
     return () => clearTimeout(timer)
-  }, [moveMode, drag, resizeWidth, onMoveModeChange])
+  }, [moveMode, dragging, resizeWidth, onMoveModeChange])
 
   const dragResponder = useMemo(
     () =>
@@ -164,10 +171,13 @@ export function SubtitleOverlay({
             x: left + renderedWidth / 2,
             y: top + renderedHeight / 2,
           }
-          setDrag({ dx: 0, dy: 0 })
+          dragOffsetX.set(0)
+          dragOffsetY.set(0)
+          setDragging(true)
         },
         onPanResponderMove: (_event, gesture) => {
-          setDrag({ dx: gesture.dx, dy: gesture.dy })
+          dragOffsetX.set(gesture.dx)
+          dragOffsetY.set(gesture.dy)
         },
         onPanResponderRelease: (_event, gesture) => {
           const stage = stageRef.current
@@ -185,7 +195,7 @@ export function SubtitleOverlay({
           const maxX = Math.max(minX, width - halfWidth - 8)
           const minY = halfHeight + 8
           const maxY = Math.max(minY, height - halfHeight - 8)
-          setDrag(null)
+          setDragging(false)
           onMoveRef.current?.(
             {
               ...layoutRef.current,
@@ -194,15 +204,15 @@ export function SubtitleOverlay({
             },
             true,
           )
-          onMoveModeChangeRef.current?.(false)
+          // Stay in move mode after a drag (the 10s timeout, a tap on the
+          // captions or the deck's Move button ends the session) — dropping
+          // out after every adjustment made positioning two-handed work.
         },
         onPanResponderTerminate: () => {
-          setDrag(null)
-          onMoveRef.current?.({ ...layoutRef.current }, true)
-          onMoveModeChangeRef.current?.(false)
+          setDragging(false)
         },
       }),
-    [moveMode],
+    [moveMode, dragOffsetX, dragOffsetY],
   )
 
   const resizeResponder = useMemo(
@@ -217,39 +227,51 @@ export function SubtitleOverlay({
         onPanResponderGrant: () => {
           resizeStart.current = {
             width: layoutRef.current.width ?? 80,
+            centreX: layoutRef.current.x,
           }
+          resizeShiftX.set(0)
           setResizeWidth(layoutRef.current.width ?? 80)
         },
         onPanResponderMove: (_event, gesture) => {
           const stageWidth = stageRef.current.width || 1
-          // The centre is fixed, so moving the right edge by dx widens the box
-          // by 2·dx in stage percentages.
-          const delta = (gesture.dx / stageWidth) * 200
-          setResizeWidth(
-            clamp(resizeStart.current.width + delta, SUBTITLE_WIDTH_MIN, SUBTITLE_WIDTH_MAX),
+          // Left edge anchored: the width grows by the finger's dx (not 2·dx
+          // around a fixed centre), so the grip tracks the finger 1:1
+          // instead of running away at double speed. The centre shifts by
+          // half the growth, previewed on the UI thread via resizeShiftX.
+          const deltaPct = (gesture.dx / stageWidth) * 100
+          const nextWidth = clamp(
+            resizeStart.current.width + deltaPct,
+            SUBTITLE_WIDTH_MIN,
+            SUBTITLE_WIDTH_MAX,
           )
+          setResizeWidth(nextWidth)
+          resizeShiftX.set((stageWidth * ((nextWidth - resizeStart.current.width) / 100)) / 2)
         },
         onPanResponderRelease: (_event, gesture) => {
           // Read the final pointer delta from the release event instead of a
           // state effect: effects can still be pending when the gesture ends,
           // which would commit the previous (or starting) width.
           const stageWidth = stageRef.current.width || 1
-          const delta = (gesture.dx / stageWidth) * 200
-          const next = clamp(
-            resizeStart.current.width + delta,
+          const deltaPct = (gesture.dx / stageWidth) * 100
+          const nextWidth = clamp(
+            resizeStart.current.width + deltaPct,
             SUBTITLE_WIDTH_MIN,
             SUBTITLE_WIDTH_MAX,
           )
+          const centreX = clamp(
+            resizeStart.current.centreX + (nextWidth - resizeStart.current.width) / 2,
+            0,
+            100,
+          )
           setResizeWidth(null)
-          onMoveRef.current?.({ ...layoutRef.current, width: next }, true)
-          onMoveModeChangeRef.current?.(false)
+          onMoveRef.current?.({ ...layoutRef.current, width: nextWidth, x: centreX }, true)
+          // Stay in move mode (see the drag release).
         },
         onPanResponderTerminate: () => {
           setResizeWidth(null)
-          onMoveModeChangeRef.current?.(false)
         },
       }),
-    [moveMode],
+    [moveMode, resizeShiftX],
   )
 
   const widthPercent = resizeWidth ?? layout.width ?? 80
@@ -264,16 +286,16 @@ export function SubtitleOverlay({
   const left =
     stage.width > 0 && width !== undefined
       ? clamp(
-          stage.width * (layout.x / 100) - width / 2 + (drag?.dx ?? 0),
+          stage.width * (layout.x / 100) - width / 2,
           8,
           Math.max(8, stage.width - width - 8),
         )
       : 0
-  const desiredTop = stage.height * (layout.y / 100) - height / 2 + (drag?.dy ?? 0)
+  const desiredTop = stage.height * (layout.y / 100) - height / 2
   const normalLimit = Math.max(8, stage.height - (bottomInset ?? 0))
   // The drag grip paints GRIP_GAP above the bubble, so while it is visible
   // the bubble may not sit closer than that to the stage's top edge.
-  const minTop = moveMode || drag !== null || resizeWidth !== null ? GRIP_GAP : 8
+  const minTop = moveMode || dragging || resizeWidth !== null ? GRIP_GAP : 8
   const top =
     stage.height > 0 && height > 0
       ? clamp(desiredTop, minTop, Math.max(minTop, normalLimit - height - 8))
@@ -291,16 +313,32 @@ export function SubtitleOverlay({
       animatedTop.value = top
       return
     }
-    animatedTop.value = drag
+    animatedTop.value = dragging
       ? top
       : withTiming(top, {
           duration: 260,
           easing: Easing.bezier(0.22, 1, 0.36, 1),
         })
-  }, [top, height, stage.height, drag, animatedTop])
-  const topStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: animatedTop.value }],
+  }, [top, height, stage.height, dragging, animatedTop])
+  // Live drag/resize offsets ride along as transforms so x and y track the
+  // finger together, with no React state in the move path.
+  const moveStyle = useAnimatedStyle(() => ({
+    transform: [
+      { translateX: dragOffsetX.value + resizeShiftX.value },
+      { translateY: animatedTop.value + dragOffsetY.value },
+    ],
   }))
+
+  // Once a gesture commits, the layout prop carries the new base position;
+  // only then is it safe to drop the live offsets (dropping them in the
+  // release handler would snap the bubble back for a frame).
+  useEffect(() => {
+    if (!dragging && resizeWidth === null) {
+      dragOffsetX.set(0)
+      dragOffsetY.set(0)
+      resizeShiftX.set(0)
+    }
+  }, [layout, dragging, resizeWidth, dragOffsetX, dragOffsetY, resizeShiftX])
 
   if (indexes.length === 0) return null
 
@@ -311,7 +349,7 @@ export function SubtitleOverlay({
     }
   }
 
-  const gripVisible = moveMode || drag !== null || resizeWidth !== null
+  const gripVisible = moveMode || dragging || resizeWidth !== null
 
   return (
     <View pointerEvents="box-none" style={StyleSheet.absoluteFill} onLayout={measureStage}>
@@ -325,7 +363,7 @@ export function SubtitleOverlay({
             opacity: stage.width > 0 && height > 0 ? 1 : 0,
             borderRadius: 10,
           },
-          topStyle,
+          moveStyle,
         ]}
       >
         <View pointerEvents="none" style={{ height: GRIP_GAP }} />
@@ -339,24 +377,38 @@ export function SubtitleOverlay({
           }}
           style={styles.bubble}
         >
-          <View
-            pointerEvents="none"
-            style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.75)' }]}
-          />
+          {/* Backdrop blur first (nothing opaque beneath it, or it just
+              blurs black), then a translucent dark layer for contrast. On
+              Android the default expo-blur method renders only a tint —
+              dimezisBlurView is what actually blurs the video behind. */}
           {blur ? (
             <BlurView
               pointerEvents="none"
               intensity={26}
               tint="dark"
+              experimentalBlurMethod="dimezisBlurView"
               style={StyleSheet.absoluteFill}
             />
           ) : null}
+          <View
+            pointerEvents="none"
+            style={[
+              StyleSheet.absoluteFill,
+              { backgroundColor: blur ? 'rgba(0,0,0,0.45)' : 'rgba(0,0,0,0.75)' },
+            ]}
+          />
           {indexes.map((index) => {
             const cue = cues[index]
             if (!cue) return null
             const active = index === activeIndex
             const tapWord = (word: string, point?: BubbleAnchor): void => {
-              if (gripVisible) return
+              if (gripVisible) {
+                // Tapping the captions while editing ends the move session
+                // (the deck's Move button and the 10s timeout are the
+                // other exits).
+                onMoveModeChangeRef.current?.(false)
+                return
+              }
               const boxView = boxViewRef.current
               if (!boxView || !point) {
                 onTap(word, cue.text, point)
@@ -414,25 +466,25 @@ export function SubtitleOverlay({
               {...dragResponder.panHandlers}
               accessibilityRole="adjustable"
               accessibilityLabel="Drag subtitles"
-              hitSlop={6}
+              hitSlop={8}
               style={[styles.dragGrip, { borderColor: 'rgba(255,255,255,0.15)' }]}
             >
-              <ArrowsOutCardinal size={14} weight="bold" color="rgba(255,255,255,0.8)" />
+              <ArrowsOutCardinal size={16} weight="bold" color="rgba(255,255,255,0.8)" />
             </View>
             <View
               {...resizeResponder.panHandlers}
               accessibilityRole="adjustable"
               accessibilityLabel="Resize subtitles"
-              hitSlop={6}
+              hitSlop={8}
               style={[
                 styles.resizeGrip,
                 {
-                  top: GRIP_GAP + height / 2 - 16,
+                  top: GRIP_GAP + height / 2 - 18,
                   borderColor: 'rgba(255,255,255,0.15)',
                 },
               ]}
             >
-              <ArrowsHorizontal size={14} weight="bold" color="rgba(255,255,255,0.8)" />
+              <ArrowsHorizontal size={16} weight="bold" color="rgba(255,255,255,0.8)" />
             </View>
           </>
         ) : null}
@@ -469,10 +521,10 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: 0,
     left: '50%',
-    marginLeft: -14,
-    width: 28,
-    height: 28,
-    borderRadius: 14,
+    marginLeft: -18,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     borderWidth: 1,
     backgroundColor: 'rgba(11,14,20,0.9)',
     alignItems: 'center',
@@ -486,9 +538,9 @@ const styles = StyleSheet.create({
   resizeGrip: {
     position: 'absolute',
     right: 0,
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     borderWidth: 1,
     backgroundColor: 'rgba(11,14,20,0.9)',
     alignItems: 'center',
