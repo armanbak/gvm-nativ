@@ -785,6 +785,7 @@ export function WatchScreen() {
   const pageContent = (
     <Page
       background
+      instant
       scrollRef={pageScrollRef}
       onScroll={(event) => {
         pageScrollOffset.current = event.nativeEvent.contentOffset.y

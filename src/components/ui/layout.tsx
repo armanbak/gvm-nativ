@@ -40,6 +40,9 @@ interface PageProps {
   refreshControl?: ScrollViewProps['refreshControl']
   scrollRef?: Ref<ComponentRef<typeof ScrollView>>
   onScroll?: ScrollViewProps['onScroll']
+  /** Skip the fade-and-rise entrance (screens that remount on sub-view
+   *  switches, where replaying it reads as a dimmed, frozen page). */
+  instant?: boolean
 }
 
 /** Background, safe area and scroll behaviour shared by every destination. */
@@ -55,6 +58,7 @@ export function Page({
   refreshControl,
   scrollRef,
   onScroll,
+  instant = false,
 }: PageProps) {
   const { theme } = useApp()
   const mini = useMiniPlayer()
@@ -75,7 +79,7 @@ export function Page({
   // The page's one entrance animation: a single fade-and-rise of the whole
   // content column on the UI thread. Cards used to animate individually on
   // mount, which fought the data load for the JS thread on every page.
-  const reduced = theme.motion === 'reduced'
+  const reduced = theme.motion === 'reduced' || instant
   const entrance = useSharedValue(reduced ? 1 : 0)
   // Once the entrance settles the wrapper goes back to a plain view: a
   // permanent transform above a FlatList can clip its off-screen cells.

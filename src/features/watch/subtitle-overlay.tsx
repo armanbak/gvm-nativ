@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   PanResponder,
   StyleSheet,
@@ -92,9 +92,13 @@ export function SubtitleOverlay({
   const boxViewRef = useRef<ViewInstance>(null)
   /** Ignores a late measurement after a newer word was tapped. */
   const tapMeasure = useRef(0)
-  /** Centre of the bubble as it is painted, in stage pixels. */
-  const dragStart = useRef({ x: 0, y: 0 })
+  /** Centre (and size) of the bubble as painted at grant time, in stage
+   *  pixels. The commit clamps with these grant-time dimensions: using the
+   *  release-time box would shift the bubble whenever the cue text (and so
+   *  the box height) changed mid-drag. */
+  const dragStart = useRef({ x: 0, y: 0, w: 0, h: 0 })
   const resizeStart = useRef({ width: 80, centreX: 50 })
+  const wasGesturingRef = useRef(false)
   // Live drag/resize offsets on the UI thread: pan moves write these shared
   // values instead of setState, so the bubble tracks the finger 1:1 with no
   // React re-render per move tick (previously every move re-rendered the
@@ -102,6 +106,9 @@ export function SubtitleOverlay({
   const dragOffsetX = useSharedValue(0)
   const dragOffsetY = useSharedValue(0)
   const resizeShiftX = useSharedValue(0)
+  // Declared up here (initialised by the placement effect below) so the
+  // drag grant can snap it to the painted top with no first-move jump.
+  const animatedTop = useSharedValue(0)
 
   // The responders below are created once per mode so a running gesture is not
   // rebuilt when the player re-renders; these refs give them fresh values.
@@ -163,14 +170,19 @@ export function SubtitleOverlay({
             stage.height > 0 && renderedHeight > 0
               ? clamp(
                   stage.height * (layoutRef.current.y / 100) - renderedHeight / 2,
-                  8,
-                  Math.max(8, bottomLimit - renderedHeight - 8),
+                  GRIP_GAP,
+                  Math.max(GRIP_GAP, bottomLimit - renderedHeight - 8),
                 )
               : 0
           dragStart.current = {
             x: left + renderedWidth / 2,
             y: top + renderedHeight / 2,
+            w: renderedWidth,
+            h: renderedHeight,
           }
+          // Snap the eased top to the painted position so the drag starts
+          // exactly under the finger instead of mid-glide from an animation.
+          animatedTop.set(top)
           dragOffsetX.set(0)
           dragOffsetY.set(0)
           setDragging(true)
@@ -187,8 +199,8 @@ export function SubtitleOverlay({
           // Keep the whole bubble inside the stage. The renderer also keeps it
           // above the controls; the stored position is the reader's intent, so
           // it can move down again when those controls are hidden.
-          const halfWidth = box.width / 2
-          const halfHeight = box.height / 2
+          const halfWidth = (dragStart.current.w || box.width) / 2
+          const halfHeight = (dragStart.current.h || box.height) / 2
           const centreX = dragStart.current.x + gesture.dx
           const centreY = dragStart.current.y + gesture.dy
           const minX = halfWidth + 8
@@ -212,7 +224,7 @@ export function SubtitleOverlay({
           setDragging(false)
         },
       }),
-    [moveMode, dragOffsetX, dragOffsetY],
+    [moveMode, dragOffsetX, dragOffsetY, animatedTop],
   )
 
   const resizeResponder = useMemo(
@@ -304,21 +316,22 @@ export function SubtitleOverlay({
   // Cue height, control visibility and the fullscreen deck all move the
   // subtitle slot. Ease between them so the change reads as motion instead of
   // a jump; a drag must track the finger with no added lag.
-  const animatedTop = useSharedValue(top)
   const placed = useRef(false)
   useEffect(() => {
     if (stage.height <= 0 || height <= 0) return
     if (!placed.current) {
       placed.current = true
-      animatedTop.value = top
+      animatedTop.set(top)
       return
     }
-    animatedTop.value = dragging
-      ? top
-      : withTiming(top, {
-          duration: 260,
-          easing: Easing.bezier(0.22, 1, 0.36, 1),
-        })
+    animatedTop.set(
+      dragging
+        ? top
+        : withTiming(top, {
+            duration: 260,
+            easing: Easing.bezier(0.22, 1, 0.36, 1),
+          }),
+    )
   }, [top, height, stage.height, dragging, animatedTop])
   // Live drag/resize offsets ride along as transforms so x and y track the
   // finger together, with no React state in the move path.
@@ -329,16 +342,22 @@ export function SubtitleOverlay({
     ],
   }))
 
-  // Once a gesture commits, the layout prop carries the new base position;
-  // only then is it safe to drop the live offsets (dropping them in the
-  // release handler would snap the bubble back for a frame).
-  useEffect(() => {
-    if (!dragging && resizeWidth === null) {
+  // Gesture settle: when a drag/resize ends, the layout prop already
+  // carries the committed base position in this render. Snap the eased
+  // top to it BEFORE dropping the live offsets, in a layout effect (pre-
+  // paint) — otherwise the offsets vanished while `top` was still easing
+  // from the pre-drag base, teleporting the bubble back to where it was
+  // and then gliding to the drop point.
+  useLayoutEffect(() => {
+    const gesturing = dragging || resizeWidth !== null
+    if (!gesturing && wasGesturingRef.current) {
+      animatedTop.set(top)
       dragOffsetX.set(0)
       dragOffsetY.set(0)
       resizeShiftX.set(0)
     }
-  }, [layout, dragging, resizeWidth, dragOffsetX, dragOffsetY, resizeShiftX])
+    wasGesturingRef.current = gesturing
+  }, [dragging, resizeWidth, top, animatedTop, dragOffsetX, dragOffsetY, resizeShiftX])
 
   if (indexes.length === 0) return null
 

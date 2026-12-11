@@ -342,6 +342,10 @@ export function WatchPlayerView({
   const [subtitleLayout, setSubtitleLayout] = useState<SubtitleLayout>(
     DEFAULT_SUBTITLE_LAYOUT,
   )
+  /** Last drag/resize commit time: storage re-reads landing shortly after a
+   *  commit may still hold the pre-drag geometry and must not overwrite it
+   *  (the subtitle visibly jumping back to where it was). */
+  const layoutCommitRef = useRef(0)
   /** Per-video subtitle shift in seconds; positive delays the captions. */
   const [syncOffset, setSyncOffset] = useState(0)
   const syncOffsetRef = useRef(0)
@@ -798,7 +802,9 @@ export function WatchPlayerView({
     if (settings.playerUseGlobalLayout) return
     let cancelled = false
     void readSubtitleLayout(videoKey, settings.playerSubtitleLayout).then((layout) => {
-      if (!cancelled) setSubtitleLayout(layout)
+      if (!cancelled && Date.now() - layoutCommitRef.current > 1500) {
+        setSubtitleLayout(layout)
+      }
     })
     return () => {
       cancelled = true
@@ -812,7 +818,7 @@ export function WatchPlayerView({
     if (!settings.playerUseGlobalLayout) return
     let cancelled = false
     void readSubtitleLayout(videoKey, settings.playerSubtitleLayout).then((next) => {
-      if (!cancelled) {
+      if (!cancelled && Date.now() - layoutCommitRef.current > 1500) {
         setSubtitleLayout((current) => ({ ...current, width: next.width }))
       }
     })
@@ -1128,6 +1134,7 @@ export function WatchPlayerView({
     : subtitleLayout
 
   function updateLayout(patch: Partial<SubtitleLayout>): void {
+    layoutCommitRef.current = Date.now()
     const next: SubtitleLayout = {
       x: layout.x,
       y: layout.y,
@@ -2032,7 +2039,7 @@ export function WatchPlayerView({
   const overlayIndexes = fullscreen ? fsOverlayCues : overlayCues
   /** Inline the deck sits below the picture; fullscreen it floats over it,
       so cues must clear the measured deck height while it is showing. */
-  const overlayBottomInset = fullscreen ? (chromeVisible ? fsDeckHeight + 8 : 12) : 12
+  const overlayBottomInset = fullscreen ? (chromeVisible ? fsDeckHeight + 2 : 12) : 12
   const bubbleQueueWords = bubble ? queuedFor(queue, bubble.sentence) : null
   const bubbleQueued =
     bubble !== null &&

@@ -17,7 +17,7 @@ import {
   Play,
   Rewind,
 } from 'phosphor-react-native'
-import type { CaptionCue } from '@wortschatz/shared'
+import { detectSeparableVerb, type CaptionCue } from '@wortschatz/shared'
 import type { VideoDownload } from '@/lib/downloads'
 import { updateVideoDownloadPosition } from '@/lib/downloads'
 import type { MiniPlayerSession } from '@/state/miniplayer'
@@ -28,6 +28,17 @@ import { Page } from '@/components/ui/layout'
 import { AppText } from '@/components/ui/text'
 import { Slider } from '@/components/ui/field'
 import { cueAtTime, formatSeconds } from './helpers'
+import { SubtitleText } from './subtitle-text'
+import { SubtitleBubble, type BubbleAnchor } from './subtitle-bubble'
+import { AiWordSheet } from '@/features/ai/ai-word-sheet'
+import { kvGet, kvSet } from '@/lib/db'
+import {
+  beginInteractiveAi,
+  endInteractiveAi,
+  persianErrorMessage,
+  requestPersianOnly,
+} from './watch-persian'
+import { readPersianCache, writePersianCache } from '@/features/read/persian-cache'
 
 const RATES = [0.75, 1, 1.25, 1.5, 2]
 
@@ -110,6 +121,157 @@ export function AudioPlayerView({
     scrollFailRef.current = 0
     listRef.current?.scrollToIndex({ index: activeCue, animated: true, viewPosition: 0.35 })
   }, [activeCue, following, download.cues.length])
+
+  // The transcript list is opt-in (off by default, remembered per device):
+  // the preview card above already shows the current line.
+  const [showTranscript, setShowTranscript] = useState(false)
+  useEffect(() => {
+    let cancelled = false
+    void kvGet('audio.transcript.v1').then((value) => {
+      if (!cancelled && value === '1') setShowTranscript(true)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  function toggleTranscript(): void {
+    setShowTranscript((visible) => {
+      const next = !visible
+      void kvSet('audio.transcript.v1', next ? '1' : '0')
+      return next
+    })
+  }
+
+  // Word-tap meaning bubble, mirroring the video player's: separable-verb
+  // detection, cache first, then the instant-Persian request. The queue
+  // half of the video flow does not exist here, so words are not queued.
+  const [bubble, setBubble] = useState<{
+    id: number
+    word: string
+    sentence: string
+    cueIndex: number
+    anchor: BubbleAnchor | null
+    persian: string | null
+    persianNote: string | null
+    lemma: string | null
+    formNote: string | null
+    source: 'library' | 'ai' | null
+    error: string | null
+    loading: boolean
+  } | null>(null)
+  const bubbleVersion = useRef(0)
+  const [aiSeed, setAiSeed] = useState<{ word: string; sentence: string } | null>(null)
+
+  async function openAudioBubble(
+    word: string,
+    cueIndex: number,
+    anchor?: BubbleAnchor,
+  ): Promise<void> {
+    const cue = download.cues[cueIndex]
+    if (!cue) return
+    void player.seekTo(cue.start + 0.01).catch(() => undefined)
+    if (!status.playing) player.play()
+    setFollowing(true)
+    const sentence = cue.text
+    const next = download.cues[cueIndex + 1]?.text ?? ''
+    const detected = detectSeparableVerb(word, sentence, sentence, next)
+    const selection = detected?.infinitive ?? word
+    bubbleVersion.current += 1
+    const version = bubbleVersion.current
+    setBubble({
+      id: version,
+      word,
+      sentence,
+      cueIndex,
+      anchor: anchor ?? null,
+      persian: null,
+      persianNote: null,
+      lemma: null,
+      formNote: null,
+      source: null,
+      error: null,
+      loading: true,
+    })
+    if (!profile) {
+      setBubble((current) =>
+        current && current.id === version
+          ? { ...current, loading: false, error: 'No profile is active.' }
+          : current,
+      )
+      return
+    }
+    const model = settings.bubbleModel
+    const cacheKey = `yt:${download.videoId}`
+    try {
+      const cached = await readPersianCache(cacheKey, selection, sentence, model)
+      if (bubbleVersion.current !== version) return
+      if (cached) {
+        setBubble((current) =>
+          current && current.id === version
+            ? {
+                ...current,
+                loading: false,
+                persian: cached.persian,
+                persianNote: cached.persianNote,
+                lemma: cached.lemma ?? null,
+                formNote: cached.formNote ?? null,
+                source: cached.source,
+              }
+            : current,
+        )
+        return
+      }
+      beginInteractiveAi()
+      try {
+        const answer = await requestPersianOnly(profile.id, {
+          selection,
+          context: sentence,
+          cue: sentence,
+          model,
+        })
+        if (answer.persian) {
+          await writePersianCache(
+            cacheKey,
+            selection,
+            sentence,
+            {
+              persian: answer.persian,
+              persianNote: answer.persianNote,
+              lemma: answer.lemma ?? null,
+              formNote: answer.formNote ?? null,
+              source: 'ai',
+            },
+            model,
+          )
+        }
+        if (bubbleVersion.current !== version) return
+        setBubble((current) =>
+          current && current.id === version
+            ? {
+                ...current,
+                loading: false,
+                persian: answer.persian,
+                persianNote: answer.persianNote,
+                lemma: answer.lemma ?? null,
+                formNote: answer.formNote ?? null,
+                source: answer.source ?? null,
+                error: answer.error,
+              }
+            : current,
+        )
+      } finally {
+        endInteractiveAi()
+      }
+    } catch (error) {
+      if (bubbleVersion.current !== version) return
+      setBubble((current) =>
+        current && current.id === version
+          ? { ...current, loading: false, error: persianErrorMessage(error) }
+          : current,
+      )
+    }
+  }
 
   // Background-capable audio session + lock-screen controls while mounted.
   useEffect(() => {
@@ -234,9 +396,13 @@ export function AudioPlayerView({
     player.setPlaybackRate(RATES[next]!)
   }
 
-  const prevCue = activeCue > 0 ? download.cues[activeCue - 1] : null
-  const activeCueRow = activeCue >= 0 ? download.cues[activeCue] : null
-  const nextCue = activeCue >= 0 ? (download.cues[activeCue + 1] ?? null) : null
+  // Preview card: the active line plus the following ones, counted by the
+  // same subtitle-lines setting the video player uses (1 = active line only).
+  const previewStart = activeCue >= 0 ? activeCue : 0
+  const previewCues = download.cues.slice(
+    previewStart,
+    previewStart + Math.max(1, settings.subtitleLines),
+  )
 
   return (
     <Page background>
@@ -319,30 +485,35 @@ export function AudioPlayerView({
             },
           ]}
         >
-          {prevCue ? (
-            <AppText size="sm" muted center numberOfLines={2}>
-              {prevCue.text}
-            </AppText>
-          ) : null}
-          <AppText
-            size="lg"
-            weight="700"
-            center
-            leading={1.4}
-            style={{ minHeight: activeCueRow ? undefined : 28 }}
-          >
-            {activeCueRow ? activeCueRow.text : '—'}
-          </AppText>
-          {nextCue ? (
-            <AppText size="sm" muted center numberOfLines={2}>
-              {nextCue.text}
-            </AppText>
-          ) : null}
           {download.cues.length === 0 ? (
             <AppText size="sm" muted center>
               No subtitles were saved with this audio.
             </AppText>
-          ) : null}
+          ) : (
+            <>
+              {activeCue < 0 ? (
+                <AppText size="lg" weight="700" center muted leading={1.4}>
+                  —
+                </AppText>
+              ) : null}
+              {previewCues.map((cue, index) => {
+                const isActive = activeCue >= 0 && index === 0
+                return (
+                  <AppText
+                    key={`${cue.start}-${previewStart + index}`}
+                    size={isActive ? 'lg' : 'sm'}
+                    weight={isActive ? '700' : '500'}
+                    color={isActive ? theme.colors.text : theme.colors.textMuted}
+                    center
+                    numberOfLines={2}
+                    leading={1.4}
+                  >
+                    {cue.text}
+                  </AppText>
+                )
+              })}
+            </>
+          )}
         </View>
 
         <View style={{ gap: 4 }}>
@@ -433,9 +604,21 @@ export function AudioPlayerView({
 
         {download.cues.length > 0 ? (
           <View style={{ gap: 8 }}>
-            <AppText size="xs" weight="700" muted style={{ letterSpacing: 0.9 }}>
-              TRANSCRIPT — TAP A LINE TO JUMP THERE
-            </AppText>
+            <View
+              style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}
+            >
+              <AppText size="xs" weight="700" muted style={{ letterSpacing: 0.9 }}>
+                TRANSCRIPT — TAP A LINE TO JUMP THERE
+              </AppText>
+              <Button
+                title={showTranscript ? 'Hide' : 'Show'}
+                variant="ghost"
+                small
+                onPress={toggleTranscript}
+              />
+            </View>
+            {showTranscript ? (
+              <>
             {!following ? (
               <Button
                 title="Jump to current line"
@@ -517,26 +700,64 @@ export function AudioPlayerView({
                       >
                         {formatSeconds(cue.start)}
                       </AppText>
-                      <AppText
+                      <SubtitleText
+                        text={cue.text}
                         size="base"
                         content
                         weight={active ? '700' : '400'}
                         color={active ? theme.colors.text : undefined}
                         style={{ flex: 1 }}
-                      >
-                        {cue.text}
-                      </AppText>
+                        onTap={(word, point) => void openAudioBubble(word, index, point)}
+                      />
                     </Pressable>
                   )
                 }}
               />
             </View>
+              </>
+            ) : null}
           </View>
         ) : null}
 
         {/* The top Back scrolls away above a long transcript; repeat it here. */}
         <Button title="Back to downloads" variant="outline" full onPress={onBack} />
       </View>
+
+      {bubble ? (
+        <SubtitleBubble
+          visible
+          bubbleId={bubble.id}
+          anchor={bubble.anchor}
+          word={bubble.word}
+          persian={bubble.persian}
+          persianNote={bubble.persianNote}
+          lemma={bubble.lemma}
+          formNote={bubble.formNote}
+          source={bubble.source}
+          loading={bubble.loading}
+          error={bubble.error}
+          queued={false}
+          showQueueStatus={false}
+          resolving={false}
+          onClose={() => setBubble(null)}
+          onRetry={() =>
+            void openAudioBubble(bubble.word, bubble.cueIndex, bubble.anchor ?? undefined)
+          }
+          onSave={() => setAiSeed({ word: bubble.word, sentence: bubble.sentence })}
+        />
+      ) : null}
+
+      <AiWordSheet
+        visible={aiSeed !== null}
+        onClose={() => setAiSeed(null)}
+        mode="save"
+        initial={aiSeed?.word ?? ''}
+        contexts={aiSeed ? [aiSeed.sentence] : []}
+        onSaved={() => {
+          setAiSeed(null)
+          setBubble(null)
+        }}
+      />
     </Page>
   )
 }

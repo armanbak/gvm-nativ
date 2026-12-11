@@ -138,7 +138,9 @@ export function Button({
           paddingHorizontal: small ? Math.max(10, theme.layout.controlPx - 4) : theme.layout.controlPx,
           borderRadius: theme.radius.control,
           backgroundColor: palette.background,
-          borderColor: palette.border,
+          // Disabled buttons drop their border entirely (a faded outline
+          // lingering at 45% opacity read as a stray coloured edge).
+          borderColor: disabled ? 'transparent' : palette.border,
           opacity: disabled ? 0.45 : 1,
           alignSelf: full ? 'stretch' : 'flex-start',
         },
