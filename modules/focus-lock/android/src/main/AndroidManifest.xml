@@ -4,6 +4,10 @@
        apply. -->
   <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" tools:ignore="QueryAllPackagesPermission"/>
   <uses-permission android:name="android.permission.KILL_BACKGROUND_PROCESSES"/>
+  <!-- Lets "Free memory" limit itself to recently used apps when the
+       reader grants usage access; without the grant it simply falls
+       back to every launchable app. -->
+  <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" tools:ignore="ProtectedPermissions"/>
   <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
   <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/>
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>

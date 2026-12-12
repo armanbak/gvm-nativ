@@ -148,6 +148,12 @@ class FocusBlockerUi(
     }
   }
 
+  /** Lets the next [apply] recompute the message (used after progress text). */
+  fun invalidateMessage() {
+    lastPackage = null
+    lastRecents = null
+  }
+
   fun showCountdown(endsAt: Long) {
     countdown.text = formatRemaining(endsAt - System.currentTimeMillis())
     ends.text = "Ends ${DateFormat.getTimeFormat(context).format(Date(endsAt))}"

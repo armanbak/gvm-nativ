@@ -2,11 +2,15 @@ package expo.modules.focuslock
 
 import android.app.Activity
 import android.content.Intent
+import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.View
+import android.view.WindowInsets
+import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.widget.Toast
 
@@ -99,6 +103,7 @@ class FocusBlockerActivity : Activity() {
       }
       if (!::ui.isInitialized) return
       isShowing = true
+      enterImmersive()
       ui.showCountdown(snapshot.endsAt)
       handler.removeCallbacks(ticker)
       handler.post(ticker)
@@ -129,6 +134,18 @@ class FocusBlockerActivity : Activity() {
     super.onDestroy()
   }
 
+  /** A swipe can transiently reveal the bars; re-hide them on refocus. */
+  override fun onWindowFocusChanged(hasFocus: Boolean) {
+    super.onWindowFocusChanged(hasFocus)
+    if (hasFocus) {
+      try {
+        enterImmersive()
+      } catch (_: Throwable) {
+        // The blocker must survive a failed immersive call.
+      }
+    }
+  }
+
   /** Back must not dismiss the blocker. */
   @Suppress("DEPRECATION")
   override fun onBackPressed() {
@@ -137,17 +154,54 @@ class FocusBlockerActivity : Activity() {
 
   private fun configureWindow() {
     window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
-    window.statusBarColor = 0xFF0D0F15.toInt()
-    window.navigationBarColor = 0xFF0D0F15.toInt()
+    // Edge-to-edge with transparent bars: the blocker's own opaque
+    // background fills the whole screen, bars included, and the bars are
+    // hidden anyway (see enterImmersive), so even a transiently revealed
+    // bar is transparent over the same dark background.
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+      window.isNavigationBarContrastEnforced = false
+    }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+      window.attributes.layoutInDisplayCutoutMode =
+        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+    }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+      window.setDecorFitsSystemWindows(false)
+    }
+    window.statusBarColor = Color.TRANSPARENT
+    window.navigationBarColor = Color.TRANSPARENT
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
       window.decorView.windowInsetsController?.setSystemBarsAppearance(
         0,
         android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
           android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,
       )
+    }
+    enterImmersive()
+  }
+
+  /**
+   * Hides the status and navigation bars so the blocker is truly
+   * full-screen: no visible Android navigation buttons to press. A swipe
+   * reveals them transiently (standard immersive behaviour); onResume and
+   * onWindowFocusChanged hide them again, and the watchdog brings this
+   * activity straight back if Home/Recents was used.
+   */
+  @Suppress("DEPRECATION")
+  private fun enterImmersive() {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+      val controller = window.decorView.windowInsetsController ?: return
+      controller.systemBarsBehavior =
+        WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+      controller.hide(WindowInsets.Type.systemBars())
     } else {
-      @Suppress("DEPRECATION")
-      window.decorView.systemUiVisibility = 0
+      window.decorView.systemUiVisibility =
+        View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
+          View.SYSTEM_UI_FLAG_FULLSCREEN or
+          View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+          View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+          View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
+          View.SYSTEM_UI_FLAG_LAYOUT_STABLE
     }
   }
 
@@ -178,18 +232,17 @@ class FocusBlockerActivity : Activity() {
   /**
    * Closes background work of ordinary apps, then brings Wortschatz forward.
    * The lock itself is untouched: its store, timer and service keep running.
+   *
+   * The accessibility service owns the real clearing (Settings force-stop
+   * automation, which is the only thing that still works on Android 14+);
+   * it toasts and opens Wortschatz when done. Without a connected service
+   * there is nothing that can clear other apps, so say so instead of
+   * pretending the legacy kill worked.
    */
   private fun freeMemory() {
-    Thread {
-      val closed = FocusMemory.freeBackgroundProcesses(applicationContext)
-      runOnUiThread {
-        safeToast(
-          if (closed > 0) "Background apps closed." else "Nothing else was running.",
-          Toast.LENGTH_SHORT,
-        )
-        openWortschatz()
-      }
-    }.start()
+    if (FocusLockService.requestFreeMemory()) return
+    safeToast("Couldn't clear background apps.", Toast.LENGTH_SHORT)
+    openWortschatz()
   }
 
   private fun openApp(packageName: String) {

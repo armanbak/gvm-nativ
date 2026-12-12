@@ -4,9 +4,17 @@ import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
+import android.os.Build
 
 /**
- * Frees memory without touching the running lock.
+ * Legacy memory freeing, used only as a last-resort fallback when the
+ * Settings force-stop automation (see FocusLockService) is unavailable.
+ *
+ * On Android 14 and newer this can no longer clear other apps:
+ * ActivityManager.killBackgroundProcesses silently kills only the caller's
+ * own processes there, so looping every installed app frees nothing while
+ * looking like it worked. Return 0 without looping on those versions and
+ * let the caller take the automation path instead.
  *
  * Only background processes of ordinary user apps are killed. Wortschatz, the
  * lock's allowed apps, the launcher and system packages (keyboard, dialer,
@@ -15,6 +23,7 @@ import android.content.pm.ApplicationInfo
  */
 internal object FocusMemory {
   fun freeBackgroundProcesses(context: Context): Int {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return 0
     val manager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
       ?: return 0
     val keep = FocusLockStore.alwaysAllowedPackages(context).toMutableSet()
