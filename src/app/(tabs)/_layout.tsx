@@ -13,7 +13,6 @@ import Animated, {
 } from 'react-native-reanimated'
 import { useApp } from '@/state/app-provider'
 import { rgba } from '@/theme/tokens'
-import { GlassBackdrop, glassSurface } from '@/components/ui/glass'
 import { useImmersiveChrome } from '@/state/immersive'
 import { NAV_ITEMS, orderedNavItems } from '@/features/navigation/nav-items'
 import {
@@ -119,13 +118,12 @@ function BottomBar({ state, emitter, navigateToTab }: BottomTabBarProps) {
         style={[
           styles.bar,
           {
-            backgroundColor: glassSurface(theme, 0.78),
+            backgroundColor: theme.colors.surface,
             borderColor: theme.colors.border,
             shadowColor: '#14161e',
           },
         ]}
       >
-        <GlassBackdrop capture intensity={55} style={{ borderRadius: 22, overflow: 'hidden' }} />
         {items.map((item) => {
           const entry = routes.get(item.id)
           if (!entry) return null

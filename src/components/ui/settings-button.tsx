@@ -40,7 +40,6 @@ import type { ThemeChoice } from '@wortschatz/shared'
 import { useApp } from '@/state/app-provider'
 import { rgba } from '@/theme/tokens'
 import { EASE_OUT_EXPO } from './motion'
-import { GlassBackdrop, glassSurface } from './glass'
 import { AppText } from './text'
 import { Button } from './button'
 import { Dialog } from './overlay'
@@ -452,20 +451,13 @@ export function QuickMenuHost() {
               right: anchor?.right ?? 16,
               borderRadius: theme.radius.card,
               maxHeight: windowHeight * 0.7,
-              backgroundColor: glassSurface(theme, 0.82),
+              backgroundColor: theme.colors.surface,
               borderColor: theme.colors.border,
               shadowOpacity: theme.mode === 'dark' ? 0.35 : 0.14,
             },
             panelStyle,
           ]}
         >
-          {/* The panel lives outside the blur target (root sibling), so it
-              may capture the stack behind it for a real Android blur. */}
-          <GlassBackdrop
-            capture
-            intensity={50}
-            style={{ borderRadius: theme.radius.card, overflow: 'hidden' }}
-          />
           <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
             <MenuRow
               icon={<SlidersHorizontal size={16} weight="bold" color={iconColor} />}

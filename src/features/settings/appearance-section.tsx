@@ -248,8 +248,6 @@ export function AppearanceSection() {
       customAccent: DEFAULT_SETTINGS.customAccent,
       background: DEFAULT_SETTINGS.background,
       cardStyle: DEFAULT_SETTINGS.cardStyle,
-      surfaceTransparency: DEFAULT_SETTINGS.surfaceTransparency,
-      backdropBlur: DEFAULT_SETTINGS.backdropBlur,
       corners: DEFAULT_SETTINGS.corners,
       density: DEFAULT_SETTINGS.density,
       fontScale: DEFAULT_SETTINGS.fontScale,
@@ -419,24 +417,6 @@ export function AppearanceSection() {
               value={settings.cardStyle}
               onChange={(value) => updateSettings({ cardStyle: value as CardStyle })}
             />
-            <ToggleRow
-              label="Transparency"
-              checked={settings.surfaceTransparency}
-              onChange={(surfaceTransparency) => updateSettings({ surfaceTransparency })}
-            />
-            <AppText size="xs" muted>
-              Translucent cards, tab bar, menus, sheets and dialogs. On its own
-              it is just see-through colour; pair it with blur for frosted glass.
-            </AppText>
-            <ToggleRow
-              label="Backdrop blur"
-              checked={settings.backdropBlur}
-              onChange={(backdropBlur) => updateSettings({ backdropBlur })}
-            />
-            <AppText size="xs" muted>
-              Real frosted-glass blur behind the tab bar and menus. Costs a
-              little battery on older phones.
-            </AppText>
             <OptionRow
               label="Corners"
               options={CORNER_STYLES.map((value) => ({ value, label: value[0]!.toUpperCase() + value.slice(1) }))}

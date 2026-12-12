@@ -52,10 +52,6 @@ export interface Theme {
     textScale: number
   }
   cardStyle: Settings['cardStyle']
-  /** Actual backdrop blur behind chrome surfaces; never in classic design. */
-  blur: boolean
-  /** Translucent card/chrome surfaces (no blur on its own). */
-  translucent: boolean
   classic: boolean
   motion: Settings['motion']
   background: {
@@ -291,8 +287,6 @@ export function buildTheme(settings: Settings, mode: ThemeMode): Theme {
       textScale: classic ? 1 : (TEXT_SCALE[settings.textSize] ?? 1),
     },
     cardStyle: settings.cardStyle,
-    blur: !classic && settings.backdropBlur,
-    translucent: !classic && settings.surfaceTransparency,
     classic,
     motion: settings.motion,
     background: {
