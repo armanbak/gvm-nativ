@@ -76,9 +76,18 @@ class FocusBlockerOverlay(
     if (!snapshot.active) return false
     ui.showCountdown(snapshot.endsAt)
 
+    // The window starts BELOW the status bar instead of covering it. A
+    // full-screen accessibility overlay sits above the status bar window,
+    // so it swallowed the swipe-down gesture at the top edge: the shade
+    // could never open over the blocker, even when the lock explicitly
+    // allowed quick settings. Leaving the strip to SystemUI restores the
+    // gesture; the service's shade gate then decides whether an opened
+    // shade may stay or is collapsed again.
+    val topInset = statusBarHeightPx(context)
+    val screenHeight = context.resources.displayMetrics.heightPixels
     val params = WindowManager.LayoutParams(
       WindowManager.LayoutParams.MATCH_PARENT,
-      WindowManager.LayoutParams.MATCH_PARENT,
+      (screenHeight - topInset).coerceAtLeast(0),
       WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
       WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
         WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
@@ -86,6 +95,7 @@ class FocusBlockerOverlay(
       PixelFormat.TRANSLUCENT,
     ).apply {
       gravity = Gravity.TOP or Gravity.START
+      y = topInset
       title = "Focus lock"
     }
     return try {
@@ -113,5 +123,10 @@ class FocusBlockerOverlay(
       }
     }
     root = null
+  }
+
+  private fun statusBarHeightPx(context: Context): Int {
+    val id = context.resources.getIdentifier("status_bar_height", "dimen", "android")
+    return if (id > 0) context.resources.getDimensionPixelSize(id) else 0
   }
 }

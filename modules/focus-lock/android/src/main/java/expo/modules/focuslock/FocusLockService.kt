@@ -408,13 +408,25 @@ class FocusLockService : AccessibilityService() {
     var recents = false
     if (snapshot.mode == FocusLockStore.MODE_BLOCKED) {
       // Selective block: only the chosen apps (plus the always-blocked set)
-      // are paused. Recents, the shade and every other app stay usable.
+      // are paused. Recents and the shade stay usable. The shade window sits
+      // below the blocker overlay, so while it is expanded the blocker steps
+      // aside instead of covering it.
+      if (shadeKind() != null) {
+        hideBlocker()
+        return
+      }
       if (!shouldBlockInSelectiveMode(chosen, snapshot)) {
         hideBlocker()
         return
       }
     } else {
-      applyShadeGate(snapshot)
+      // An allowed shade owns the screen while it is expanded: the blocker
+      // overlay draws above system windows, so leaving it up would cover
+      // the very shade the reader was allowed to open.
+      if (applyShadeGate(snapshot)) {
+        hideBlocker()
+        return
+      }
       recents = isRecents(chosen, snapshot.allowed)
       if (!recents && isAllowedApp(chosen, snapshot.allowed)) {
         hideBlocker()
@@ -468,21 +480,46 @@ class FocusLockService : AccessibilityService() {
   }
 
   private enum class ShadeKind {
-    QUICK_SETTINGS,
-    NOTIFICATIONS,
+    /** The pulled-down shade: notifications list with the quick-settings
+     *  tiles, expandable to the full QS panel — one surface, not two. */
+    SHADE,
+
+    /** A compact heads-up banner floating over the current app. */
+    HEADS_UP,
   }
 
   /**
-   * Full-block shade gate: collapses the Android shade when the reader chose
-   * to keep quick settings and/or notifications unreachable during the lock.
-   * Best effort across OEMs — closing is attempted, never forced in a loop.
+   * Full-block shade gate. Android has ONE shade surface for notifications
+   * and quick settings (the first pull shows both; quick settings expands
+   * from there), so the two toggles cannot gate independently. The previous
+   * implementation scanned the shade tree for quick-settings marker classes
+   * and collapsed the shade when it guessed "notifications" — on a miss it
+   * collapsed the shade even with quick settings allowed, which is exactly
+   * the reported bug. The rule is now surface-based: an expanded shade may
+   * stay when either toggle allows it; a heads-up banner needs the
+   * notifications toggle. When the showing surface is not allowed, the
+   * shade is collapsed. Returns true when an allowed surface is on screen
+   * and owns it (the caller hides the blocker, which draws above it).
    */
-  private fun applyShadeGate(snapshot: FocusLockStore.Snapshot) {
-    if (snapshot.allowQuickSettings && snapshot.allowNotifications) return
-    when (shadeKind()) {
-      ShadeKind.QUICK_SETTINGS -> if (!snapshot.allowQuickSettings) closeShade()
-      ShadeKind.NOTIFICATIONS -> if (!snapshot.allowNotifications) closeShade()
-      null -> Unit
+  private fun applyShadeGate(snapshot: FocusLockStore.Snapshot): Boolean {
+    return when (shadeKind()) {
+      ShadeKind.HEADS_UP -> {
+        if (snapshot.allowNotifications) {
+          true
+        } else {
+          closeShade()
+          false
+        }
+      }
+      ShadeKind.SHADE -> {
+        if (snapshot.allowQuickSettings || snapshot.allowNotifications) {
+          true
+        } else {
+          closeShade()
+          false
+        }
+      }
+      null -> false
     }
   }
 
@@ -509,70 +546,13 @@ class FocusLockService : AccessibilityService() {
         val headsUp =
           className.contains("headsup") || className.contains("heads-up") ||
             className.contains("heads_up")
-        if (!expanded && !headsUp) continue
-        return if (hasQuickSettingsMarker(root)) {
-          ShadeKind.QUICK_SETTINGS
-        } else {
-          ShadeKind.NOTIFICATIONS
-        }
+        if (headsUp && !expanded) return ShadeKind.HEADS_UP
+        if (expanded) return ShadeKind.SHADE
       } finally {
         root.recycle()
       }
     }
     return null
-  }
-
-  /** Bounded shallow scan for quick-settings tile classes inside the shade. */
-  private fun hasQuickSettingsMarker(root: android.view.accessibility.AccessibilityNodeInfo): Boolean {
-    val stack = mutableListOf<Pair<android.view.accessibility.AccessibilityNodeInfo, Int>>()
-    for (index in 0 until root.childCount) {
-      val child = try {
-        root.getChild(index)
-      } catch (_: Exception) {
-        null
-      } ?: continue
-      stack.add(child to 1)
-    }
-    var visited = 0
-    var found = false
-    while (stack.isNotEmpty() && visited < 600 && !found) {
-      val (node, depth) = stack.removeAt(stack.size - 1)
-      visited += 1
-      try {
-        val cls = node.className?.toString()?.lowercase(Locale.US) ?: ""
-        if (
-          cls.contains("quicksettings") || cls.contains("qstile") ||
-          cls.contains(".qs.") || cls.contains("tileservice")
-        ) {
-          found = true
-        } else if (depth < 8) {
-          for (index in 0 until node.childCount) {
-            val child = try {
-              node.getChild(index)
-            } catch (_: Exception) {
-              null
-            } ?: continue
-            stack.add(child to depth + 1)
-          }
-        }
-      } catch (_: Exception) {
-        // A racing window tree must not crash the service.
-      } finally {
-        try {
-          node.recycle()
-        } catch (_: Exception) {
-          // Already invalidated by the system during teardown.
-        }
-      }
-    }
-    for ((node, _) in stack) {
-      try {
-        node.recycle()
-      } catch (_: Exception) {
-        // Best-effort cleanup.
-      }
-    }
-    return found
   }
 
   private fun closeShade() {

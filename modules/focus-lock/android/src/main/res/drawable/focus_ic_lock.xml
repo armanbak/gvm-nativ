@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Padlock glyph for the blocker home screen's header badge: filled body
+     and keyhole, stroked shackle. Tint applied at runtime. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M5,11h14c1.1,0 2,0.9 2,2v7c0,1.1 -0.9,2 -2,2H5c-1.1,0 -2,-0.9 -2,-2v-7c0,-1.1 0.9,-2 2,-2z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M10.8,15.2a1.2,1.2 0,1 0,2.4 0a1.2,1.2 0,1 0,-2.4 0" />
+    <path
+        android:pathData="M7.5,11V7c0,-2.5 2,-4.5 4.5,-4.5S16.5,4.5 16.5,7v4"
+        android:strokeWidth="2"
+        android:strokeColor="#FFFFFFFF"
+        android:fillColor="@android:color/transparent" />
+</vector>

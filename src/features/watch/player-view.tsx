@@ -88,6 +88,7 @@ import {
   type VideoDownload,
 } from '@/lib/downloads'
 import { aboveTabBar } from '@/theme/chrome'
+import { BlurTargetView } from 'expo-blur'
 import { fetchRelated } from './watch-api'
 import {
   beginInteractiveAi,
@@ -357,6 +358,8 @@ export function WatchPlayerView({
   const [holdFast, setHoldFast] = useState(false)
   const [seekFlash, setSeekFlash] = useState<{ dir: 1 | -1; nonce: number } | null>(null)
   const stageWidthRef = useRef(0)
+  /** The video surface the subtitle blur samples (Android dimezis target). */
+  const blurTargetRef = useRef<ComponentRef<typeof View>>(null)
   const holdingRef = useRef(false)
   const movedRef = useRef(false)
   const longTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -2709,7 +2712,9 @@ export function WatchPlayerView({
               ref={picInnerRef}
               style={fullscreen ? styles.pictureFullscreen : styles.pictureInline}
             >
-              {playerElement}
+              <BlurTargetView ref={blurTargetRef} style={{ flex: 1 }}>
+                {playerElement}
+              </BlurTargetView>
               {fullscreen && isLocalPlayer && !subtitleMoveMode ? (
                 <>
                   <View
@@ -2743,6 +2748,7 @@ export function WatchPlayerView({
                   activeIndex={activeCueIndex}
                   layout={layout}
                   blur={settings.subtitleBlur}
+                  blurTarget={blurTargetRef}
                   bottomInset={overlayBottomInset}
                   moveMode={subtitleMoveMode}
                   onMove={moveSubtitle}

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Button } from '@/components/ui/button'
+import { Button, IconButton } from '@/components/ui/button'
 import { FlatList, Pressable, StyleSheet, View } from 'react-native'
 import { Image } from 'expo-image'
 import {
@@ -16,6 +16,8 @@ import {
   PictureInPicture,
   Play,
   Rewind,
+  SlidersHorizontal,
+  X,
 } from 'phosphor-react-native'
 import { detectSeparableVerb, type CaptionCue } from '@wortschatz/shared'
 import type { VideoDownload } from '@/lib/downloads'
@@ -26,7 +28,8 @@ import { useApp } from '@/state/app-provider'
 import { rgba } from '@/theme/tokens'
 import { Page } from '@/components/ui/layout'
 import { AppText } from '@/components/ui/text'
-import { Slider } from '@/components/ui/field'
+import { Select, Slider, Toggle } from '@/components/ui/field'
+import { Sheet } from '@/components/ui/overlay'
 import { cueAtTime, formatSeconds } from './helpers'
 import { SubtitleText } from './subtitle-text'
 import { SubtitleBubble, type BubbleAnchor } from './subtitle-bubble'
@@ -35,8 +38,11 @@ import { kvGet, kvSet } from '@/lib/db'
 import {
   beginInteractiveAi,
   endInteractiveAi,
+  loadVideoQueue,
   persianErrorMessage,
   requestPersianOnly,
+  saveVideoQueue,
+  type QueueItem,
 } from './watch-persian'
 import { readPersianCache, writePersianCache } from '@/features/read/persian-cache'
 
@@ -61,7 +67,7 @@ export function AudioPlayerView({
   /** Hands this audio to the movable miniplayer cast. */
   onMinimize?: (session: Omit<MiniPlayerSession, 'positionRef' | 'durationRef'>) => void
 }) {
-  const { theme, profile, settings } = useApp()
+  const { theme, profile, settings, updateSettings } = useApp()
   const player = useAudioPlayer(download.fileUri)
   const status = useAudioPlayerStatus(player)
   const [rateIndex, setRateIndex] = useState(() => {
@@ -162,17 +168,205 @@ export function AudioPlayerView({
   } | null>(null)
   const bubbleVersion = useRef(0)
   const [aiSeed, setAiSeed] = useState<{ word: string; sentence: string } | null>(null)
+  const [optionsOpen, setOptionsOpen] = useState(false)
+  const [queueNotice, setQueueNotice] = useState<string | null>(null)
+
+  // Word queue, the same store the video player uses (per-video persisted
+  // list keyed by the yt: cache key this audio shares with its video).
+  const cacheKey = `yt:${download.videoId}`
+  const [queue, setQueue] = useState<QueueItem[]>([])
+  const queueRef = useRef<QueueItem[]>([])
+  useEffect(() => {
+    queueRef.current = queue
+  }, [queue])
+  useEffect(() => {
+    let cancelled = false
+    void loadVideoQueue(cacheKey).then((items) => {
+      if (!cancelled) setQueue(items)
+    })
+    return () => {
+      cancelled = true
+    }
+    // One load per audio file.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  function patchQueuePersian(
+    word: string,
+    sentence: string,
+    persian: string | null,
+    persianNote: string | null,
+    status: QueueItem['persianStatus'],
+  ): void {
+    const normalized = word.toLocaleLowerCase('de')
+    const current = queueRef.current
+    if (
+      !current.some(
+        (item) => item.surface.toLocaleLowerCase('de') === normalized && item.sentence === sentence,
+      )
+    ) {
+      return
+    }
+    const next = current.map((item) =>
+      item.surface.toLocaleLowerCase('de') === normalized && item.sentence === sentence
+        ? { ...item, persian, persianNote, persianStatus: status, persianModel: settings.bubbleModel }
+        : item,
+    )
+    setQueue(next)
+    void saveVideoQueue(cacheKey, next)
+  }
+
+  /** Fetches Persian for a queued word in the background (cache first). */
+  async function fetchQueuePersian(item: QueueItem): Promise<void> {
+    if (!profile) return
+    const selection = item.infinitive ?? item.surface
+    try {
+      const cached = await readPersianCache(cacheKey, selection, item.sentence, settings.bubbleModel)
+      if (cached) {
+        patchQueuePersian(item.surface, item.sentence, cached.persian, cached.persianNote, 'ready')
+        return
+      }
+      beginInteractiveAi()
+      try {
+        const answer = await requestPersianOnly(profile.id, {
+          selection,
+          context: item.sentence,
+          cue: item.sentence,
+          model: settings.bubbleModel,
+        })
+        if (answer.persian) {
+          await writePersianCache(
+            cacheKey,
+            selection,
+            item.sentence,
+            {
+              persian: answer.persian,
+              persianNote: answer.persianNote,
+              lemma: answer.lemma ?? null,
+              formNote: answer.formNote ?? null,
+              source: 'ai',
+            },
+            settings.bubbleModel,
+          )
+        }
+        patchQueuePersian(
+          item.surface,
+          item.sentence,
+          answer.persian,
+          answer.persianNote,
+          answer.persian ? 'ready' : 'failed',
+        )
+      } finally {
+        endInteractiveAi()
+      }
+    } catch {
+      patchQueuePersian(item.surface, item.sentence, null, null, 'failed')
+    }
+  }
+
+  /** Same toggle the video player uses: queued → remove, else add (with the
+   *  queue-limit guard) and fetch its Persian in the background. */
+  function toggleQueue(word: string, sentence: string, atTime: number): void {
+    const normalized = word.toLocaleLowerCase('de')
+    const existing = queueRef.current.find(
+      (item) => item.surface.toLocaleLowerCase('de') === normalized && item.sentence === sentence,
+    )
+    if (existing) {
+      const next = queueRef.current.filter((item) => item.id !== existing.id)
+      setQueue(next)
+      void saveVideoQueue(cacheKey, next)
+      setQueueNotice(null)
+      return
+    }
+    if (queueRef.current.length >= settings.queueLimit) {
+      setQueueNotice(`The queue is full (${settings.queueLimit} words). Save or remove a word first.`)
+      return
+    }
+    const cueIdx = download.cues.findIndex((candidate) => candidate.text === sentence)
+    const detected = detectSeparableVerb(
+      word,
+      sentence,
+      sentence,
+      cueIdx >= 0 ? (download.cues[cueIdx + 1]?.text ?? '') : '',
+    )
+    const item: QueueItem = {
+      id: `q${Date.now()}-${Math.round(Math.random() * 1_000_000)}`,
+      surface: word,
+      sentence,
+      cue: sentence,
+      videoId: download.videoId,
+      videoTitle: download.title,
+      time: atTime,
+      groupId: null,
+      categoryId: null,
+      videoKey: cacheKey,
+      infinitive:
+        detected && detected.infinitive.toLocaleLowerCase('de') !== normalized
+          ? detected.infinitive
+          : null,
+      particle: detected?.particle ?? null,
+      persian: null,
+      persianNote: null,
+      persianStatus: 'idle',
+      persianSentence: null,
+      persianModel: null,
+    }
+    const next = [...queueRef.current, item]
+    setQueue(next)
+    void saveVideoQueue(cacheKey, next)
+    setQueueNotice(null)
+    if (settings.subtitleTap === 'persian') void fetchQueuePersian(item)
+  }
+
+  function queuedFor(sentence: string): Set<string> | undefined {
+    const words = queue
+      .filter((item) => item.sentence === sentence)
+      .map((item) => item.surface.toLocaleLowerCase('de'))
+    return words.length > 0 ? new Set(words) : undefined
+  }
+
+  /** Word tap shared by the preview card and the transcript, honouring the
+   *  subtitle-tap setting exactly like the video player. */
+  function tapAudioWord(
+    word: string,
+    sentence: string,
+    cueIndex: number,
+    point: BubbleAnchor | undefined,
+    seek: boolean,
+  ): void {
+    if (settings.subtitleTap === 'queue') {
+      toggleQueue(word, sentence, download.cues[cueIndex]?.start ?? currentTime)
+      return
+    }
+    const normalized = word.toLocaleLowerCase('de')
+    const alreadyQueued = queueRef.current.some(
+      (item) => item.surface.toLocaleLowerCase('de') === normalized && item.sentence === sentence,
+    )
+    if (alreadyQueued) {
+      toggleQueue(word, sentence, download.cues[cueIndex]?.start ?? currentTime)
+      if (settings.subtitleTap === 'persian' && bubble?.word === word && bubble.sentence === sentence) {
+        setBubble(null)
+        return
+      }
+    } else if (settings.subtitleTap === 'persian') {
+      toggleQueue(word, sentence, download.cues[cueIndex]?.start ?? currentTime)
+    }
+    void openAudioBubble(word, cueIndex, point, seek)
+  }
 
   async function openAudioBubble(
     word: string,
     cueIndex: number,
     anchor?: BubbleAnchor,
+    seekToCue = true,
   ): Promise<void> {
     const cue = download.cues[cueIndex]
     if (!cue) return
-    void player.seekTo(cue.start + 0.01).catch(() => undefined)
-    if (!status.playing) player.play()
-    setFollowing(true)
+    if (seekToCue) {
+      void player.seekTo(cue.start + 0.01).catch(() => undefined)
+      if (!status.playing) player.play()
+      setFollowing(true)
+    }
     const sentence = cue.text
     const next = download.cues[cueIndex + 1]?.text ?? ''
     const detected = detectSeparableVerb(word, sentence, sentence, next)
@@ -202,11 +396,11 @@ export function AudioPlayerView({
       return
     }
     const model = settings.bubbleModel
-    const cacheKey = `yt:${download.videoId}`
     try {
       const cached = await readPersianCache(cacheKey, selection, sentence, model)
       if (bubbleVersion.current !== version) return
       if (cached) {
+        patchQueuePersian(word, sentence, cached.persian, cached.persianNote, 'ready')
         setBubble((current) =>
           current && current.id === version
             ? {
@@ -245,6 +439,13 @@ export function AudioPlayerView({
             model,
           )
         }
+        patchQueuePersian(
+          word,
+          sentence,
+          answer.persian,
+          answer.persianNote,
+          answer.persian ? 'ready' : 'failed',
+        )
         if (bubbleVersion.current !== version) return
         setBubble((current) =>
           current && current.id === version
@@ -264,6 +465,7 @@ export function AudioPlayerView({
         endInteractiveAi()
       }
     } catch (error) {
+      patchQueuePersian(word, sentence, null, null, 'failed')
       if (bubbleVersion.current !== version) return
       setBubble((current) =>
         current && current.id === version
@@ -385,6 +587,32 @@ export function AudioPlayerView({
     player.play()
   }
 
+  // Scrubbing drives the thumb from the drag value, not the (lagging)
+  // native status: while dragging, status.currentTime still reports the
+  // pre-seek spot and would fight the thumb back on every tick. The local
+  // value clears itself shortly after the last change, once the player
+  // has converged on the seek target.
+  const [scrubValue, setScrubValue] = useState<number | null>(null)
+  const scrubTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const scrubTokenRef = useRef(0)
+  useEffect(
+    () => () => {
+      if (scrubTimerRef.current) clearTimeout(scrubTimerRef.current)
+    },
+    [],
+  )
+
+  function audioScrub(value: number): void {
+    setScrubValue(value)
+    void player.seekTo(value).catch(() => undefined)
+    scrubTokenRef.current += 1
+    const token = scrubTokenRef.current
+    if (scrubTimerRef.current) clearTimeout(scrubTimerRef.current)
+    scrubTimerRef.current = setTimeout(() => {
+      if (scrubTokenRef.current === token) setScrubValue(null)
+    }, 1200)
+  }
+
   function seekBy(delta: number): void {
     const next = Math.min(Math.max(0, currentTime + delta), duration || currentTime + delta)
     void player.seekTo(next).catch(() => undefined)
@@ -426,7 +654,15 @@ export function AudioPlayerView({
           Back
         </AppText>
       </Pressable>
-      {onMinimize ? (
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+        <Button
+          title="Settings"
+          variant="ghost"
+          small
+          icon={<SlidersHorizontal size={15} weight="bold" />}
+          onPress={() => setOptionsOpen(true)}
+        />
+        {onMinimize ? (
         <Button
           title="Miniplayer"
           small
@@ -434,7 +670,8 @@ export function AudioPlayerView({
           icon={<PictureInPicture size={15} weight="bold" />}
           onPress={minimizeNow}
         />
-      ) : null}
+        ) : null}
+      </View>
       </View>
 
       <View style={{ gap: 16, marginTop: 8 }}>
@@ -499,35 +736,108 @@ export function AudioPlayerView({
               {previewCues.map((cue, index) => {
                 const isActive = activeCue >= 0 && index === 0
                 return (
-                  <AppText
+                  <SubtitleText
                     key={`${cue.start}-${previewStart + index}`}
+                    text={cue.text}
+                    queued={queuedFor(cue.text)}
                     size={isActive ? 'lg' : 'sm'}
+                    content
                     weight={isActive ? '700' : '500'}
                     color={isActive ? theme.colors.text : theme.colors.textMuted}
                     center
-                    numberOfLines={2}
-                    leading={1.4}
-                  >
-                    {cue.text}
-                  </AppText>
+                    lineHeight={isActive ? 31 : 22}
+                    onTap={(word) =>
+                      tapAudioWord(word, cue.text, previewStart + index, undefined, false)
+                    }
+                  />
                 )
               })}
             </>
           )}
         </View>
 
+        {queueNotice ? (
+          <AppText size="sm" color={theme.colors.dangerStrong}>
+            {queueNotice}
+          </AppText>
+        ) : null}
+
+        {queue.length > 0 ? (
+          <View style={{ gap: 8 }}>
+            <AppText size="xs" weight="700" muted style={{ letterSpacing: 0.9 }}>
+              QUEUE ({queue.length})
+            </AppText>
+            {queue.map((item) => (
+              <View
+                key={item.id}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 8,
+                  borderWidth: 1,
+                  borderColor: theme.colors.border,
+                  backgroundColor: theme.colors.surface,
+                  borderRadius: theme.radius.control,
+                  paddingHorizontal: 12,
+                  paddingVertical: 8,
+                }}
+              >
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`${item.surface}${item.persian ? `, ${item.persian}` : ''}`}
+                  style={{ flex: 1, minWidth: 0, gap: 2 }}
+                  onPress={() => {
+                    const idx = download.cues.findIndex((c) => c.text === item.sentence)
+                    if (idx >= 0) {
+                      void openAudioBubble(item.surface, idx, undefined)
+                    } else if (item.time !== null) {
+                      void player.seekTo(item.time).catch(() => undefined)
+                    }
+                  }}
+                >
+                  <AppText size="sm" weight="600" numberOfLines={1}>
+                    {item.surface}
+                  </AppText>
+                  {settings.showPersian ? (
+                    item.persian ? (
+                      <AppText
+                        size="sm"
+                        content
+                        numberOfLines={2}
+                        style={{ writingDirection: 'rtl', textAlign: 'right' }}
+                      >
+                        {item.persian}
+                      </AppText>
+                    ) : (
+                      <AppText size="xs" muted>
+                        {item.persianStatus === 'failed' ? 'Meaning unavailable' : 'Loading meaning…'}
+                      </AppText>
+                    )
+                  ) : null}
+                </Pressable>
+                <IconButton
+                  size={32}
+                  accessibilityLabel={`Remove ${item.surface} from queue`}
+                  icon={<X size={15} color={theme.colors.textMuted} />}
+                  onPress={() => toggleQueue(item.surface, item.sentence, item.time ?? 0)}
+                />
+              </View>
+            ))}
+          </View>
+        ) : null}
+
         <View style={{ gap: 4 }}>
           <Slider
             label="Seek"
-            value={currentTime}
+            value={scrubValue ?? currentTime}
             min={0}
             max={duration}
             step={0.1}
-            onChange={(value) => void player.seekTo(value).catch(() => undefined)}
+            onChange={audioScrub}
           />
           <View style={styles.timeRow}>
             <AppText size="xs" muted style={{ fontVariant: ['tabular-nums'] }}>
-              {formatSeconds(currentTime)}
+              {formatSeconds(scrubValue ?? currentTime)}
             </AppText>
             <AppText size="xs" muted style={{ fontVariant: ['tabular-nums'] }}>
               {formatSeconds(duration)}
@@ -702,12 +1012,13 @@ export function AudioPlayerView({
                       </AppText>
                       <SubtitleText
                         text={cue.text}
+                        queued={queuedFor(cue.text)}
                         size="base"
                         content
                         weight={active ? '700' : '400'}
                         color={active ? theme.colors.text : undefined}
                         style={{ flex: 1 }}
-                        onTap={(word, point) => void openAudioBubble(word, index, point)}
+                        onTap={(word, point) => tapAudioWord(word, cue.text, index, point, true)}
                       />
                     </Pressable>
                   )
@@ -722,6 +1033,41 @@ export function AudioPlayerView({
         {/* The top Back scrolls away above a long transcript; repeat it here. */}
         <Button title="Back to downloads" variant="outline" full onPress={onBack} />
       </View>
+
+      <Sheet visible={optionsOpen} onClose={() => setOptionsOpen(false)} title="Audio settings">
+        <View style={{ gap: 12 }}>
+          <Select
+            label="Subtitle lines"
+            value={String(settings.subtitleLines)}
+            options={[1, 2, 3, 4, 5].map((n) => ({
+              value: String(n),
+              label: n === 1 ? '1 line' : `${n} lines`,
+            }))}
+            onChange={(value) =>
+              updateSettings({
+                subtitleLines: Number(value) as typeof settings.subtitleLines,
+              })
+            }
+          />
+          <Select
+            label="Word tap"
+            value={settings.subtitleTap}
+            options={[
+              { value: 'persian', label: 'Persian + queue' },
+              { value: 'persian_only', label: 'Persian only' },
+              { value: 'queue', label: 'Queue only' },
+            ]}
+            onChange={(value) =>
+              updateSettings({ subtitleTap: value as typeof settings.subtitleTap })
+            }
+          />
+          <Toggle
+            label="Show Persian text"
+            checked={settings.showPersian}
+            onChange={(showPersian) => updateSettings({ showPersian })}
+          />
+        </View>
+      </Sheet>
 
       {bubble ? (
         <SubtitleBubble

@@ -57,6 +57,10 @@ function MiniPlayerCard({ session }: { session: MiniPlayerSession }) {
   const mountedAtRef = useRef(0)
   const lastTrueAtRef = useRef(0)
   const userToggledRef = useRef(false)
+  /** True once the cast player has reported a time near its start offset:
+   *  earlier polls still report 0 and must not clobber the remembered
+   *  position (expanding would then restart the video). */
+  const sawStartRef = useRef(session.startSeconds <= 5)
 
   useEffect(() => {
     mountedAtRef.current = Date.now()
@@ -156,6 +160,16 @@ function MiniPlayerCard({ session }: { session: MiniPlayerSession }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- session/profile read at tick time via closure identity of this mount
   }, [playing, session.kind, profile?.id])
 
+  /** True when a time tick may update the remembered cast position. Until
+   *  the player first reports a time near the start offset, polls still
+   *  report the pre-seek 0 and must not overwrite it. */
+  function guardStartTime(time: number): boolean {
+    if (sawStartRef.current) return true
+    if (Math.abs(time - session.startSeconds) > 2) return false
+    sawStartRef.current = true
+    return true
+  }
+
   function handleExpand(): void {
     if (movedRef.current) return
     flushPosition()
@@ -222,6 +236,16 @@ function MiniPlayerCard({ session }: { session: MiniPlayerSession }) {
             playing={playing}
             height={videoHeight}
             onPlayingChange={(next) => {
+              if (next) {
+                lastTrueAtRef.current = Date.now()
+              } else if (
+                !userToggledRef.current &&
+                (lastTrueAtRef.current === 0 ||
+                  (Date.now() - mountedAtRef.current < 2000 &&
+                    Date.now() - lastTrueAtRef.current < 300))
+              ) {
+                return
+              }
               setPlaying(next)
               mini.setPlaying(next)
             }}
@@ -237,7 +261,9 @@ function MiniPlayerCard({ session }: { session: MiniPlayerSession }) {
             playbackRate={settings.playerSpeed}
             quality={settings.playerQuality}
             fill
+            // eslint-disable-next-line react-hooks/immutability -- position refs are mutable by design
             onTime={(time) => {
+              if (!guardStartTime(time)) return
               // eslint-disable-next-line react-hooks/immutability -- position is a mutable ref by design
               session.positionRef.current = time
             }}
@@ -246,6 +272,20 @@ function MiniPlayerCard({ session }: { session: MiniPlayerSession }) {
               session.durationRef.current = duration
             }}
             onPlayingChange={(next) => {
+              if (next) {
+                lastTrueAtRef.current = Date.now()
+              } else if (
+                !userToggledRef.current &&
+                (lastTrueAtRef.current === 0 ||
+                  (Date.now() - mountedAtRef.current < 2000 &&
+                    Date.now() - lastTrueAtRef.current < 300))
+              ) {
+                // Startup buffering (or the same handoff churn as the file
+                // player): a false before the first real PLAYING must not
+                // flip the cast to paused and inject a pause into the
+                // still-buffering iframe, which wedges it paused forever.
+                return
+              }
               setPlaying(next)
               mini.setPlaying(next)
             }}
@@ -264,7 +304,9 @@ function MiniPlayerCard({ session }: { session: MiniPlayerSession }) {
             seekSignal={null}
             nativeControls={false}
             fill
+            // eslint-disable-next-line react-hooks/immutability -- position refs are mutable by design
             onTime={(time) => {
+              if (!guardStartTime(time)) return
               // eslint-disable-next-line react-hooks/immutability -- position is a mutable ref by design
               session.positionRef.current = time
             }}
@@ -277,8 +319,9 @@ function MiniPlayerCard({ session }: { session: MiniPlayerSession }) {
                 lastTrueAtRef.current = Date.now()
               } else if (
                 !userToggledRef.current &&
-                Date.now() - mountedAtRef.current < 2000 &&
-                Date.now() - lastTrueAtRef.current < 300
+                (lastTrueAtRef.current === 0 ||
+                  (Date.now() - mountedAtRef.current < 2000 &&
+                    Date.now() - lastTrueAtRef.current < 300))
               ) {
                 // Cast handoff churn: expo-video can emit a false in the
                 // same millisecond as the initial true while the full
@@ -355,6 +398,7 @@ function MiniAudioBody({
   const player = useAudioPlayer(session.fileUri ?? '')
   const status = useAudioPlayerStatus(player)
   const startedRef = useRef(false)
+  const sawStartRef = useRef(session.startSeconds <= 5)
   const playingRef = useRef(playing)
   useEffect(() => {
     playingRef.current = playing
@@ -412,9 +456,18 @@ function MiniAudioBody({
     else player.pause()
   }, [playing, player])
 
+  // eslint-disable-next-line react-hooks/immutability -- position refs are mutable by design
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/immutability -- position refs are mutable by design
-    session.positionRef.current = status.currentTime
+    if (!sawStartRef.current) {
+      // Pre-seek polls report 0; never let them erase the cast position.
+      if (Math.abs(status.currentTime - session.startSeconds) <= 2) {
+        sawStartRef.current = true
+      }
+    }
+    if (sawStartRef.current) {
+      // eslint-disable-next-line react-hooks/immutability -- position refs are mutable by design
+      session.positionRef.current = status.currentTime
+    }
     if (status.duration > 0) session.durationRef.current = status.duration
     if (status.isLoaded) onPlayingChange(status.playing)
   }, [status.currentTime, status.duration, status.playing, status.isLoaded, session, onPlayingChange])

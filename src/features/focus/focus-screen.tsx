@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { ActivityIndicator, Image, View } from 'react-native'
+import { ActivityIndicator, Image, Pressable, View } from 'react-native'
 import { router, useFocusEffect } from 'expo-router'
 import {
   AppWindow,
@@ -636,27 +636,70 @@ export function FocusScreen() {
               </View>
 
               {selectedApps.length > 0 ? (
-                <View
-                  style={{
-                    flexDirection: 'row',
-                    flexWrap: 'wrap',
-                    gap: 6,
-                  }}
-                >
+                // Homescreen-style icon grid: squircle app icons with labels;
+                // tapping a tile (or its × badge) removes the app.
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
                   {selectedApps.map((app) => (
-                    <Chip
+                    <Pressable
                       key={app.packageName}
-                      label={app.label}
-                      icon={
-                        <X
-                          size={11}
-                          color={theme.colors.accentStrong}
-                          weight="bold"
-                        />
-                      }
-                      active
+                      accessibilityRole="button"
+                      accessibilityLabel={`Remove ${app.label}`}
                       onPress={() => toggleApp(app.packageName)}
-                    />
+                      style={({ pressed }) => ({
+                        width: 64,
+                        alignItems: 'center',
+                        gap: 5,
+                        opacity: pressed ? 0.7 : 1,
+                      })}
+                    >
+                      <View>
+                        <View
+                          style={{
+                            width: 48,
+                            height: 48,
+                            borderRadius: 13,
+                            overflow: 'hidden',
+                            backgroundColor: theme.colors.surface2,
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                          }}
+                        >
+                          {app.icon ? (
+                            <Image
+                              source={{ uri: app.icon }}
+                              style={{ width: 48, height: 48 }}
+                            />
+                          ) : (
+                            <AppText size="lg" weight="700" muted>
+                              {app.label.slice(0, 1).toUpperCase()}
+                            </AppText>
+                          )}
+                        </View>
+                        <View
+                          style={{
+                            position: 'absolute',
+                            top: -4,
+                            right: -4,
+                            width: 18,
+                            height: 18,
+                            borderRadius: 9,
+                            backgroundColor: theme.colors.text,
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                          }}
+                        >
+                          <X size={10} weight="bold" color={theme.colors.surface} />
+                        </View>
+                      </View>
+                      <AppText
+                        size="xs"
+                        muted
+                        numberOfLines={1}
+                        style={{ alignSelf: 'stretch', textAlign: 'center' }}
+                      >
+                        {app.label}
+                      </AppText>
+                    </Pressable>
                   ))}
                 </View>
               ) : null}
@@ -697,8 +740,9 @@ export function FocusScreen() {
                   onChange={setAllowNotifications}
                 />
                 <AppText size="xs" muted>
-                  When off, the Android shade collapses itself during a full lock.
-                  Emergency calling always stays available.
+                  Android has one shade for notifications and quick settings, so
+                  it stays reachable while either is allowed, and collapses when
+                  both are off. Emergency calling always stays available.
                 </AppText>
               </View>
             </Section>
@@ -794,11 +838,9 @@ export function FocusScreen() {
             } will be reachable. It cannot be ended early.${
               allowQuickSettings && allowNotifications
                 ? ''
-                : allowQuickSettings
-                  ? ' Notifications are blocked; quick settings stay reachable.'
-                  : allowNotifications
-                    ? ' Quick settings are blocked; notifications stay reachable.'
-                    : ' The Android quick-settings shade and notifications are also blocked.'
+                : allowQuickSettings || allowNotifications
+                  ? ' The Android shade stays reachable while either quick settings or notifications is allowed — Android uses one shade for both.'
+                  : ' The Android quick-settings shade and notifications are also blocked.'
             }`
       }
       footer={

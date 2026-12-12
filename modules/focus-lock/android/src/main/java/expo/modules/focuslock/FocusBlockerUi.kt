@@ -2,15 +2,18 @@ package expo.modules.focuslock
 
 import android.content.Context
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
+import android.os.Build
 import android.text.format.DateFormat
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.widget.Button
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -21,22 +24,25 @@ import java.util.Locale
 /**
  * The blocker layout shared by the accessibility overlay and the activity
  * fallback. Keeping it in one place means the two blockers cannot drift apart.
+ *
+ * A minimal home screen: a lock badge, the time remaining, one short line
+ * about what was paused, and a grid of icon-only tiles — Wortschatz,
+ * Emergency call, Free memory, then every allowed app. No labels on the
+ * tiles; each carries a content description for accessibility instead.
  */
 class FocusBlockerUi(
   private val context: Context,
-  onOpenWortschatz: () -> Unit,
-  onFreeMemory: () -> Unit,
-  onEmergencyCall: () -> Unit,
+  private val onOpenWortschatz: () -> Unit,
+  private val onFreeMemory: () -> Unit,
+  private val onEmergencyCall: () -> Unit,
   onOpenApp: (String) -> Unit,
 ) {
   val root: View
-  val title: TextView
   val body: TextView
   val countdown: TextView
   val ends: TextView
 
-  private val allowedSection: LinearLayout
-  private val allowedList: LinearLayout
+  private val gridHost: LinearLayout
   private var lastPackage: String? = null
   private var lastRecents: Boolean? = null
   private var lastAllowed: String? = null
@@ -50,7 +56,7 @@ class FocusBlockerUi(
     val column = LinearLayout(context).apply {
       orientation = LinearLayout.VERTICAL
       gravity = Gravity.CENTER
-      setPadding(dp(28), dp(32), dp(28), dp(32))
+      setPadding(dp(20), dp(28), dp(20), dp(28))
       layoutParams = ViewGroup.LayoutParams(
         ViewGroup.LayoutParams.MATCH_PARENT,
         ViewGroup.LayoutParams.MATCH_PARENT,
@@ -58,53 +64,31 @@ class FocusBlockerUi(
     }
     scroll.addView(column)
 
-    column.addView(
-      TextView(context).apply {
-        text = "FOCUS LOCK"
-        setTextColor(ACCENT)
-        textSize = 12f
-        letterSpacing = 0.18f
-        typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-        gravity = Gravity.CENTER
-      },
-    )
-
-    title = TextView(context).apply {
-      text = "This app is paused"
-      setTextColor(TEXT)
-      textSize = 27f
-      typeface = Typeface.create("sans-serif", Typeface.BOLD)
-      gravity = Gravity.CENTER
-      setPadding(0, dp(18), 0, 0)
+    // Soft accent disc with the padlock glyph: the one brand mark on screen.
+    val badge = FrameLayout(context).apply {
+      background = GradientDrawable().apply {
+        shape = GradientDrawable.OVAL
+        setColor(Color.argb(36, 138, 150, 232))
+      }
+      addView(
+        ImageView(context).apply {
+          setImageDrawable(glyph(R.drawable.focus_ic_lock, ACCENT))
+          contentDescription = null
+        },
+        FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER),
+      )
     }
-    column.addView(title)
-
-    body = TextView(context).apply {
-      setTextColor(MUTED)
-      textSize = 15f
-      gravity = Gravity.CENTER
-      setLineSpacing(dp(4).toFloat(), 1f)
-      setPadding(0, dp(10), 0, 0)
-    }
-    column.addView(body)
-
     column.addView(
-      TextView(context).apply {
-        text = "TIME REMAINING"
-        setTextColor(MUTED)
-        textSize = 11f
-        letterSpacing = 0.14f
-        gravity = Gravity.CENTER
-        setPadding(0, dp(34), 0, 0)
-      },
+      badge,
+      LinearLayout.LayoutParams(dp(48), dp(48)).apply { gravity = Gravity.CENTER_HORIZONTAL },
     )
 
     countdown = TextView(context).apply {
       setTextColor(TEXT)
-      textSize = 48f
+      textSize = 54f
       typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
       gravity = Gravity.CENTER
-      setPadding(0, dp(2), 0, 0)
+      setPadding(0, dp(20), 0, 0)
     }
     column.addView(countdown)
 
@@ -112,72 +96,37 @@ class FocusBlockerUi(
       setTextColor(MUTED)
       textSize = 13f
       gravity = Gravity.CENTER
-      setPadding(0, dp(4), 0, 0)
+      setPadding(0, dp(6), 0, 0)
     }
     column.addView(ends)
 
-    allowedSection = LinearLayout(context).apply {
-      orientation = LinearLayout.VERTICAL
-      visibility = View.GONE
-      setPadding(0, dp(26), 0, 0)
+    body = TextView(context).apply {
+      setTextColor(MUTED)
+      textSize = 13f
+      gravity = Gravity.CENTER
+      maxLines = 1
+      ellipsize = android.text.TextUtils.TruncateAt.END
+      setPadding(dp(16), dp(10), dp(16), 0)
     }
-    allowedSection.addView(
-      TextView(context).apply {
-        text = "ALLOWED APPS"
-        setTextColor(MUTED)
-        textSize = 11f
-        letterSpacing = 0.14f
-        gravity = Gravity.CENTER
-        setPadding(0, 0, 0, dp(8))
-      },
-    )
-    allowedList = LinearLayout(context).apply {
+    column.addView(body)
+
+    gridHost = LinearLayout(context).apply {
       orientation = LinearLayout.VERTICAL
+      setPadding(0, dp(34), 0, 0)
     }
-    allowedSection.addView(
-      allowedList,
+    column.addView(
+      gridHost,
       LinearLayout.LayoutParams(
         ViewGroup.LayoutParams.MATCH_PARENT,
         ViewGroup.LayoutParams.WRAP_CONTENT,
       ),
-    )
-    column.addView(
-      allowedSection,
-      LinearLayout.LayoutParams(
-        ViewGroup.LayoutParams.MATCH_PARENT,
-        ViewGroup.LayoutParams.WRAP_CONTENT,
-      ),
-    )
-
-    column.addView(
-      actionButton("Open Wortschatz", primary = true, onClick = onOpenWortschatz),
-      LinearLayout.LayoutParams(
-        ViewGroup.LayoutParams.MATCH_PARENT,
-        dp(52),
-      ).apply { topMargin = dp(28) },
-    )
-
-    column.addView(
-      actionButton("Free memory", primary = false, onClick = onFreeMemory),
-      LinearLayout.LayoutParams(
-        ViewGroup.LayoutParams.MATCH_PARENT,
-        dp(52),
-      ).apply { topMargin = dp(10) },
-    )
-
-    column.addView(
-      actionButton("Emergency call (112)", primary = false, onClick = onEmergencyCall),
-      LinearLayout.LayoutParams(
-        ViewGroup.LayoutParams.MATCH_PARENT,
-        dp(52),
-      ).apply { topMargin = dp(10) },
     )
 
     root = scroll
     refreshAllowedApps(onOpenApp)
   }
 
-  /** Updates the message for the app (or surface) the blocker is covering. */
+  /** Updates the one-line message for the app (or surface) being covered. */
   fun apply(packageName: String?, recents: Boolean) {
     refreshAllowedApps()
     if (packageName == lastPackage && recents == lastRecents) return
@@ -190,24 +139,18 @@ class FocusBlockerUi(
       else -> appLabel(packageName)
     }
     val selective = FocusLockStore.snapshot(context).mode == FocusLockStore.MODE_BLOCKED
-    title.text = when {
-      selective -> "This app is blocked"
-      recents -> "Recents are paused"
-      label == "The home screen" -> "Home is paused"
-      else -> "This app is paused"
-    }
     body.text = when {
-      selective -> if (label == null) "This app is blocked." else "$label is blocked."
-      recents -> "Choose an allowed app below."
-      label == null -> "This app is not allowed."
-      label == "The home screen" -> "The home screen is not allowed."
-      else -> "$label is not allowed."
+      selective -> if (label == null) "This app is blocked" else "$label is blocked"
+      recents -> "Choose an app below"
+      label == null -> "This app isn't allowed"
+      label == "The home screen" -> "Home is paused"
+      else -> "$label is paused"
     }
   }
 
   fun showCountdown(endsAt: Long) {
     countdown.text = formatRemaining(endsAt - System.currentTimeMillis())
-    ends.text = "Ends at ${DateFormat.getTimeFormat(context).format(Date(endsAt))}"
+    ends.text = "Ends ${DateFormat.getTimeFormat(context).format(Date(endsAt))}"
   }
 
   fun updateCountdown(endsAt: Long) {
@@ -215,7 +158,7 @@ class FocusBlockerUi(
   }
 
   /**
-   * The allowed list is frozen for the whole lock, so it only needs rebuilding
+   * The tile set is frozen for the whole lock, so it only needs rebuilding
    * when the blocker is first shown or when the lock changes.
    */
   private fun refreshAllowedApps(callback: ((String) -> Unit)? = openApp) {
@@ -243,66 +186,108 @@ class FocusBlockerUi(
         .filter { it != context.packageName }
         .sortedBy { appLabel(it).lowercase(Locale.getDefault()) }
     }
-    allowedList.removeAllViews()
-    if (allowed.isEmpty()) {
-      allowedSection.visibility = View.GONE
-      return
+
+    gridHost.removeAllViews()
+    // Fixed tiles first: Wortschatz itself, emergency calling, freeing memory.
+    // Then the lock's allowed apps. Icons only — the content descriptions carry
+    // the names for accessibility.
+    val tiles = mutableListOf<View>()
+    tiles += appIconTile(appIcon(context.packageName), "Open Wortschatz") { onOpenWortschatz() }
+    tiles += glyphTile(R.drawable.focus_ic_call, EMERGENCY, "Emergency call", emergency = true) {
+      onEmergencyCall()
     }
-    allowedSection.visibility = View.VISIBLE
+    tiles += glyphTile(R.drawable.focus_ic_sparkles, ACCENT, "Free memory") { onFreeMemory() }
     for (packageName in allowed) {
-      allowedList.addView(
-        appRow(packageName),
+      tiles += appIconTile(appIcon(packageName), "Open ${appLabel(packageName)}") {
+        openApp?.invoke(packageName)
+      }
+    }
+
+    val columns = 4
+    val rows = tiles.chunked(columns)
+    rows.forEachIndexed { rowIndex, rowTiles ->
+      val row = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_HORIZONTAL
+      }
+      rowTiles.forEachIndexed { columnIndex, tile ->
+        val params = LinearLayout.LayoutParams(dp(TILE), dp(TILE)).apply {
+          if (columnIndex < rowTiles.size - 1) rightMargin = dp(TILE_GAP)
+          if (rowIndex < rows.size - 1) bottomMargin = dp(TILE_GAP)
+        }
+        row.addView(tile, params)
+      }
+      gridHost.addView(
+        row,
         LinearLayout.LayoutParams(
           ViewGroup.LayoutParams.MATCH_PARENT,
           ViewGroup.LayoutParams.WRAP_CONTENT,
-        ).apply { bottomMargin = dp(8) },
+        ),
       )
     }
   }
 
-  private fun appRow(packageName: String): View {
-    val label = appLabel(packageName)
-    return LinearLayout(context).apply {
-      orientation = LinearLayout.HORIZONTAL
-      gravity = Gravity.CENTER_VERTICAL
-      setPadding(dp(12), dp(8), dp(12), dp(8))
+  /** One squircle home-screen tile: soft surface, hairline border, ripple. */
+  private fun tileShell(emergency: Boolean): FrameLayout {
+    val shell = FrameLayout(context).apply {
       background = GradientDrawable().apply {
-        cornerRadius = dp(14).toFloat()
-        setColor(SURFACE)
-        setStroke(dp(1), BORDER)
+        cornerRadius = dp(18).toFloat()
+        setColor(if (emergency) EMERGENCY_FILL else SURFACE)
+        setStroke(dp(1), if (emergency) EMERGENCY_STROKE else BORDER)
       }
       isClickable = true
       isFocusable = true
-      contentDescription = "Open $label"
-      setOnClickListener { openApp?.invoke(packageName) }
+    }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+      val mask = GradientDrawable().apply {
+        cornerRadius = dp(18).toFloat()
+        setColor(Color.WHITE)
+      }
+      shell.foreground = RippleDrawable(
+        ColorStateList.valueOf(Color.argb(46, 255, 255, 255)),
+        null,
+        mask,
+      )
+    }
+    return shell
+  }
+
+  private fun appIconTile(icon: android.graphics.drawable.Drawable, description: String, onClick: () -> Unit): View =
+    tileShell(emergency = false).apply {
+      contentDescription = description
       addView(
         ImageView(context).apply {
-          setImageDrawable(appIcon(packageName))
+          setImageDrawable(icon)
           scaleType = ImageView.ScaleType.FIT_CENTER
           contentDescription = null
         },
-        LinearLayout.LayoutParams(dp(34), dp(34)).apply { rightMargin = dp(12) },
+        FrameLayout.LayoutParams(dp(40), dp(40), Gravity.CENTER),
       )
-      addView(
-        TextView(context).apply {
-          text = label
-          setTextColor(TEXT)
-          textSize = 15f
-          typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-          maxLines = 1
-        },
-        LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
-      )
-      addView(
-        TextView(context).apply {
-          text = "›"
-          setTextColor(MUTED)
-          textSize = 22f
-          gravity = Gravity.CENTER
-        },
-      )
+      setOnClickListener { onClick() }
     }
-  }
+
+  private fun glyphTile(
+    drawableRes: Int,
+    tint: Int,
+    description: String,
+    emergency: Boolean = false,
+    onClick: () -> Unit,
+  ): View =
+    tileShell(emergency = emergency).apply {
+      contentDescription = description
+      addView(
+        ImageView(context).apply {
+          setImageDrawable(glyph(drawableRes, tint))
+          contentDescription = null
+        },
+        FrameLayout.LayoutParams(dp(28), dp(28), Gravity.CENTER),
+      )
+      setOnClickListener { onClick() }
+    }
+
+  /** Vector glyph with its tint baked in (mutated copy, safe to tint). */
+  private fun glyph(drawableRes: Int, tint: Int) =
+    context.getDrawable(drawableRes)?.mutate()?.apply { setTint(tint) }
 
   private fun appIcon(packageName: String) = try {
     context.packageManager.getApplicationIcon(packageName)
@@ -329,24 +314,6 @@ class FocusBlockerUi(
     }
   }
 
-  private fun actionButton(label: String, primary: Boolean, onClick: () -> Unit): Button =
-    Button(context).apply {
-      text = label
-      isAllCaps = false
-      textSize = 16f
-      typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-      setTextColor(if (primary) ON_ACCENT else TEXT)
-      background = GradientDrawable().apply {
-        cornerRadius = dp(14).toFloat()
-        setColor(if (primary) ACCENT else Color.TRANSPARENT)
-        if (!primary) {
-          setStroke(dp(1), BORDER)
-        }
-      }
-      stateListAnimator = null
-      setOnClickListener { onClick() }
-    }
-
   private fun formatRemaining(remainingMs: Long): String {
     val totalSeconds = (remainingMs.coerceAtLeast(0L) + 999L) / 1_000L
     val hours = totalSeconds / 3_600L
@@ -367,12 +334,17 @@ class FocusBlockerUi(
     ).toInt()
 
   private companion object {
+    const val TILE = 60
+    const val TILE_GAP = 12
+
     val BACKGROUND = Color.rgb(18, 20, 25)
     val SURFACE = Color.rgb(27, 31, 39)
     val ACCENT = Color.rgb(138, 150, 232)
-    val ON_ACCENT = Color.rgb(16, 18, 24)
     val TEXT = Color.rgb(236, 238, 244)
     val MUTED = Color.rgb(154, 161, 179)
     val BORDER = Color.rgb(43, 49, 63)
+    val EMERGENCY = Color.rgb(255, 107, 107)
+    val EMERGENCY_FILL = Color.argb(26, 255, 107, 107)
+    val EMERGENCY_STROKE = Color.argb(110, 255, 107, 107)
   }
 }

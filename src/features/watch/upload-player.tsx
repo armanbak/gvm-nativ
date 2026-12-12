@@ -114,6 +114,19 @@ export function UploadPlayer({
     autoPlayRef.current = autoPlay
   }, [startSeconds, autoPlay])
 
+  // Applied on readyToPlay — and immediately when the effect subscribes to
+  // an already-ready player (fast local files can reach readyToPlay before
+  // this listener exists, which used to drop the resume seek entirely).
+  /* eslint-disable react-hooks/immutability -- expo-video players are mutable native handles */
+  const applyStart = useCallback(() => {
+    if (startApplied.current) return
+    startApplied.current = true
+    if (startSecondsRef.current > 0) player.currentTime = startSecondsRef.current
+    if (autoPlayRef.current && !pausedRef.current) player.play()
+  }, [player])
+  /* eslint-enable react-hooks/immutability */
+
+  // eslint-disable-next-line react-hooks/immutability -- expo-video players are mutable native handles
   useEffect(() => {
     const timeSub = player.addListener('timeUpdate', (event) => {
       callbacksRef.current.onTime?.(event.currentTime)
@@ -135,22 +148,22 @@ export function UploadPlayer({
       setReady(event.status === 'readyToPlay')
       setFailure(message)
       callbacksRef.current.onPlaybackError?.(message)
-      // `currentTime` set before the native item exists is ignored, which used
-      // to restart every offline copy at 0:00 instead of its saved position.
-      if (event.status === 'readyToPlay') reportVideoSize()
-      if (event.status === 'readyToPlay' && !startApplied.current) {
-        startApplied.current = true
-        if (startSecondsRef.current > 0) player.currentTime = startSecondsRef.current
-        if (autoPlayRef.current && !pausedRef.current) player.play()
+      if (event.status === 'readyToPlay') {
+        reportVideoSize()
+        applyStart()
       }
     })
+    if (player.status === 'readyToPlay') {
+      reportVideoSize()
+      applyStart()
+    }
     return () => {
       timeSub.remove()
       playingSub.remove()
       endSub.remove()
       statusSub.remove()
     }
-  }, [player, reportVideoSize])
+  }, [player, reportVideoSize, applyStart])
 
   function retryPlayback(): void {
     setFailure(null)

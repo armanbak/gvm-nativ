@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Four-point sparkles glyph for the blocker home screen's "free memory"
+     tile: a big sparkle with two small ones. Tint applied at runtime. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M9,3 Q10,8 15,9 Q10,10 9,15 Q8,10 3,9 Q8,8 9,3 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M18.5,13 Q19.1,15.4 21.5,16 Q19.1,16.6 18.5,19 Q17.9,16.6 15.5,16 Q17.9,15.4 18.5,13 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M5,16 Q5.4,17.6 7,18 Q5.4,18.4 5,20 Q4.6,18.4 3,18 Q4.6,17.6 5,16 Z" />
+</vector>

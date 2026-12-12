@@ -13,6 +13,7 @@ import { MiniPlayerProvider } from '@/state/miniplayer'
 import { MiniPlayerOverlay } from '@/features/watch/miniplayer-view'
 import { loadDownloadQueue } from '@/features/watch/download-manager'
 import { AccountGate } from '@/features/account/account-gate'
+import { QuickMenuHost, QuickMenuProvider } from '@/components/ui/settings-button'
 import { rgba } from '@/theme/tokens'
 
 /**
@@ -141,6 +142,7 @@ function Root() {
             <Stack.Screen name="words/[wordId]" />
             </Stack>
             <MiniPlayerOverlay />
+            <QuickMenuHost />
           </View>
         </MiniPlayerProvider>
       </ThemeProvider>
@@ -160,9 +162,11 @@ export default function RootLayout() {
       <SafeAreaProvider>
         <ImmersiveProvider>
           <AppProvider>
-            <SyncProvider>
-              <Root />
-            </SyncProvider>
+            <QuickMenuProvider>
+              <SyncProvider>
+                <Root />
+              </SyncProvider>
+            </QuickMenuProvider>
           </AppProvider>
         </ImmersiveProvider>
       </SafeAreaProvider>

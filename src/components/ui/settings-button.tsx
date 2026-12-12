@@ -1,18 +1,29 @@
-import { useRef, useState, type ComponentRef, type ReactNode } from 'react'
 import {
-  Modal,
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentRef,
+  type ReactNode,
+} from 'react'
+import {
+  BackHandler,
   Pressable,
   ScrollView,
   StyleSheet,
   View,
   useWindowDimensions,
 } from 'react-native'
-import { router } from 'expo-router'
-import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { router, usePathname } from 'expo-router'
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
   withSpring,
+  withTiming,
 } from 'react-native-reanimated'
 import {
   Check,
@@ -28,6 +39,7 @@ import {
 import type { ThemeChoice } from '@wortschatz/shared'
 import { useApp } from '@/state/app-provider'
 import { rgba } from '@/theme/tokens'
+import { EASE_OUT_EXPO } from './motion'
 import { AppText } from './text'
 import { Button } from './button'
 import { Dialog } from './overlay'
@@ -113,6 +125,74 @@ function MenuLabel({ children }: { children: string }) {
   )
 }
 
+/** Window-space anchor for the panel: just under the gear's right edge. */
+interface MenuAnchor {
+  top: number
+  right: number
+}
+
+interface QuickMenuState {
+  /** Null while closed; the last nonce is kept so nonces never repeat. */
+  anchor: MenuAnchor | null
+  ownerId: string | null
+  /** Bumped on every open so the host can scope per-open state (the profile
+   *  switch error) to this opening without an effect reset. */
+  nonce: number
+}
+
+interface QuickMenuContextValue {
+  isOpen: boolean
+  ownerId: string | null
+  openNonce: number
+  /** Where the panel opens; set in the same state change as the open, so
+   *  the panel never renders a frame at the previous gear's position. */
+  anchor: MenuAnchor | null
+  openMenu: (anchor: MenuAnchor, ownerId: string) => void
+  closeMenu: () => void
+}
+
+const QuickMenuContext = createContext<QuickMenuContextValue | null>(null)
+
+/**
+ * Holds the one quick-access menu for the whole app. The panel itself lives
+ * in `QuickMenuHost` at the root, mounted and laid out from the start — the
+ * previous per-button RN `Modal` paid Android window presentation plus a
+ * cold mount/layout of every row and icon on each open, and its entrance
+ * spring started before the window was on screen, so the panel popped in
+ * part-way. In-place at the root, opening is a single shared-value spring
+ * whose first frame is already drawn.
+ */
+export function QuickMenuProvider({ children }: { children: ReactNode }) {
+  const [state, setState] = useState<QuickMenuState>({ anchor: null, ownerId: null, nonce: 0 })
+
+  const openMenu = useCallback((anchor: MenuAnchor, ownerId: string) => {
+    setState((prev) => ({ anchor, ownerId, nonce: prev.nonce + 1 }))
+  }, [])
+  const closeMenu = useCallback(() => {
+    setState((prev) => ({ anchor: null, ownerId: null, nonce: prev.nonce }))
+  }, [])
+
+  const value = useMemo<QuickMenuContextValue>(
+    () => ({
+      isOpen: state.anchor !== null,
+      ownerId: state.ownerId,
+      openNonce: state.nonce,
+      anchor: state.anchor,
+      openMenu,
+      closeMenu,
+    }),
+    [state, openMenu, closeMenu],
+  )
+
+  return <QuickMenuContext.Provider value={value}>{children}</QuickMenuContext.Provider>
+}
+
+function useQuickMenu(): QuickMenuContextValue {
+  const value = useContext(QuickMenuContext)
+  if (!value) throw new Error('useQuickMenu must be used inside QuickMenuProvider')
+  return value
+}
+
 /**
  * The same gear button on every destination — shape and position unchanged
  * (40px circle in `PageHeader`, 36px in `StackPage`) — but with the web
@@ -124,24 +204,30 @@ function MenuLabel({ children }: { children: string }) {
  * motion), and the panel drops in from the top-right corner.
  */
 export function SettingsButton({ size = 40 }: { size?: number }) {
-  const { theme, settings, updateSettings, profile, profiles, signIn, signOut } = useApp()
-  const { width: windowWidth, height: windowHeight } = useWindowDimensions()
-  const insets = useSafeAreaInsets()
+  const { theme } = useApp()
+  const { isOpen, ownerId, openMenu, closeMenu } = useQuickMenu()
+  const { width: windowWidth } = useWindowDimensions()
   const reduceMotion = theme.motion === 'reduced'
+  const myId = useId()
+  const active = isOpen && ownerId === myId
 
-  const [open, setOpen] = useState(false)
-  const [anchor, setAnchor] = useState<{ top: number; right: number } | null>(null)
-  const [confirmSignOut, setConfirmSignOut] = useState(false)
-  const [signingOut, setSigningOut] = useState(false)
-  const [switchError, setSwitchError] = useState<string | null>(null)
-  const [switchingId, setSwitchingId] = useState<string | null>(null)
   const buttonRef = useRef<ComponentRef<typeof View>>(null)
+  // Measured on press-in so the anchor is settled before `onPress` fires;
+  // the open then lands at the right spot on its first frame instead of
+  // jumping when a late measurement corrected an estimate.
+  const anchorRef = useRef<MenuAnchor | null>(null)
+  const measuredThisPressRef = useRef(false)
 
-  // Springs are driven straight from the press/open handlers below: routing
-  // them through state + effects added a render cycle of lag to every tap.
   const rotation = useSharedValue(0)
   const pressScale = useSharedValue(1)
-  const panelProgress = useSharedValue(0)
+
+  useEffect(() => {
+    rotation.value = reduceMotion
+      ? active
+        ? 90
+        : 0
+      : withSpring(active ? 90 : 0, { stiffness: 420, damping: 22 })
+  }, [active, reduceMotion, rotation])
 
   const gearStyle = useAnimatedStyle(() => ({
     transform: [{ rotate: `${rotation.value}deg` }],
@@ -149,12 +235,139 @@ export function SettingsButton({ size = 40 }: { size?: number }) {
   const buttonScaleStyle = useAnimatedStyle(() => ({
     transform: [{ scale: pressScale.value }],
   }))
+
+  const anchorFrom = useCallback(
+    (x: number, y: number, width: number, height: number): MenuAnchor => ({
+      top: y + height + 6,
+      right: Math.max(8, windowWidth - (x + width)),
+    }),
+    [windowWidth],
+  )
+
+  function measureAnchor(): void {
+    buttonRef.current?.measureInWindow((x, y, width, height) => {
+      anchorRef.current = anchorFrom(x, y, width, height)
+      measuredThisPressRef.current = true
+    })
+  }
+
+  function handlePress(): void {
+    if (active) {
+      closeMenu()
+      return
+    }
+    if (measuredThisPressRef.current && anchorRef.current) {
+      openMenu(anchorRef.current, myId)
+      return
+    }
+    // Quick tap: the press-in measurement has not landed yet. Open from
+    // its callback — one native hop, ~a frame — rather than at an estimate.
+    buttonRef.current?.measureInWindow((x, y, width, height) => {
+      const anchor = anchorFrom(x, y, width, height)
+      anchorRef.current = anchor
+      measuredThisPressRef.current = true
+      openMenu(anchor, myId)
+    })
+  }
+
+  const iconColor = theme.colors.text
+
+  return (
+    <Animated.View style={buttonScaleStyle}>
+      <View ref={buttonRef}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Quick settings"
+          accessibilityState={{ expanded: active }}
+          hitSlop={8}
+          onPress={handlePress}
+          onPressIn={() => {
+            measuredThisPressRef.current = false
+            measureAnchor()
+            if (!reduceMotion) pressScale.set(withSpring(0.9, { stiffness: 500, damping: 30 }))
+          }}
+          onPressOut={() => {
+            if (!reduceMotion) pressScale.set(withSpring(1, { stiffness: 500, damping: 30 }))
+          }}
+          style={({ pressed }) => [
+            styles.base,
+            {
+              width: size,
+              height: size,
+              borderColor: rgba(theme.colors.borderStrong, theme.mode === 'dark' ? 0.65 : 0.8),
+              backgroundColor: rgba(theme.colors.surface, theme.mode === 'dark' ? 0.55 : 0.68),
+              shadowColor: '#000000',
+              shadowOpacity: theme.mode === 'dark' ? 0.3 : 0.08,
+              opacity: pressed && reduceMotion ? 0.72 : 1,
+            },
+          ]}
+        >
+          <Animated.View style={[styles.inner, gearStyle]}>
+            <GearSix size={Math.round(size * 0.48)} weight="bold" color={iconColor} />
+          </Animated.View>
+        </Pressable>
+      </View>
+    </Animated.View>
+  )
+}
+
+/**
+ * The always-mounted quick-access panel, rendered once at the app root.
+ * Closed it is opacity 0, touch-transparent and hidden from accessibility;
+ * opening only moves the anchor (measured by the gear before the press)
+ * and springs opacity/translate — no window, no mount, no re-layout.
+ */
+export function QuickMenuHost() {
+  const { theme, settings, updateSettings, profile, profiles, signIn, signOut } = useApp()
+  const { isOpen, anchor, openNonce, closeMenu } = useQuickMenu()
+  const { height: windowHeight } = useWindowDimensions()
+  const reduceMotion = theme.motion === 'reduced'
+  const pathname = usePathname()
+
+  const [confirmSignOut, setConfirmSignOut] = useState(false)
+  const [signingOut, setSigningOut] = useState(false)
+  // Scoped to the opening that produced it: a reopen bumps `openNonce`, so
+  // a stale failure never reappears without an effect resetting state.
+  const [switchError, setSwitchError] = useState<{ nonce: number; message: string } | null>(null)
+  const [switchingId, setSwitchingId] = useState<string | null>(null)
+
+  const panelProgress = useSharedValue(0)
+  useEffect(() => {
+    if (reduceMotion) {
+      panelProgress.value = isOpen ? 1 : 0
+      return
+    }
+    panelProgress.value = isOpen
+      ? withSpring(1, { stiffness: 480, damping: 34 })
+      : withTiming(0, { duration: 150, easing: EASE_OUT_EXPO })
+  }, [isOpen, reduceMotion, panelProgress])
+
+  // A panel left open across a navigation (tab switch, redirect) would
+  // float over the new screen at the old gear's anchor.
+  const prevPathnameRef = useRef(pathname)
+  useEffect(() => {
+    if (prevPathnameRef.current !== pathname) {
+      prevPathnameRef.current = pathname
+      if (isOpen) closeMenu()
+    }
+  }, [pathname, isOpen, closeMenu])
+
+  // Android back closes the menu in place, like the old Modal's onRequestClose.
+  useEffect(() => {
+    if (!isOpen) return
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      closeMenu()
+      return true
+    })
+    return () => subscription.remove()
+  }, [isOpen, closeMenu])
+
+  // No scale in the panel animation: scaling a shadowed, elevated view
+  // forces a re-raster every frame on Android. Opacity + translate run on
+  // the cached layer instead.
   const panelStyle = useAnimatedStyle(() => ({
     opacity: panelProgress.value,
-    transform: [
-      { translateY: (1 - panelProgress.value) * -6 },
-      { scale: 0.97 + panelProgress.value * 0.03 },
-    ],
+    transform: [{ translateY: (1 - panelProgress.value) * -6 }],
   }))
 
   const otherProfiles = profiles.filter((entry) => entry.id !== profile?.id)
@@ -163,35 +376,6 @@ export function SettingsButton({ size = 40 }: { size?: number }) {
   const showSignOut = settings.showQuickSignOut
   const showAccounts = settings.showQuickAccounts
   const showRest = showTheme || showPersian || showSignOut
-
-  function openMenu(): void {
-    setSwitchError(null)
-    // Open instantly at the computed anchor (page gutter + header offsets),
-    // then refine once measureInWindow reports the real position. Waiting
-    // for the measurement (or racing a 120ms fallback) made the panel lag
-    // and then jump when the late measurement landed.
-    const gutter = windowWidth >= 1024 ? 32 : windowWidth >= 768 ? 24 : 16
-    setAnchor({ top: insets.top + 26 + size, right: gutter })
-    setOpen(true)
-    rotation.set(reduceMotion ? 90 : withSpring(90, { stiffness: 420, damping: 22 }))
-    if (reduceMotion) {
-      panelProgress.set(1)
-    } else {
-      panelProgress.set(0)
-      panelProgress.set(withSpring(1, { stiffness: 480, damping: 34 }))
-    }
-    buttonRef.current?.measureInWindow((x, y, width, height) => {
-      setAnchor({
-        top: y + height + 6,
-        right: Math.max(8, windowWidth - (x + width)),
-      })
-    })
-  }
-
-  function closeMenu(): void {
-    setOpen(false)
-    rotation.set(reduceMotion ? 0 : withSpring(0, { stiffness: 420, damping: 22 }))
-  }
 
   function goSettings(): void {
     closeMenu()
@@ -207,7 +391,7 @@ export function SettingsButton({ size = 40 }: { size?: number }) {
       closeMenu()
       guardNav(() => router.replace('/library'))
     } catch {
-      setSwitchError('Could not switch profiles. Try again.')
+      setSwitchError({ nonce: openNonce, message: 'Could not switch profiles. Try again.' })
     } finally {
       setSwitchingId(null)
     }
@@ -245,151 +429,114 @@ export function SettingsButton({ size = 40 }: { size?: number }) {
 
   return (
     <>
-      <Animated.View style={buttonScaleStyle}>
-        <View ref={buttonRef}>
-          <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Quick settings"
-          accessibilityState={{ expanded: open }}
-          hitSlop={8}
-          onPress={() => (open ? closeMenu() : openMenu())}
-          onPressIn={() => {
-            if (!reduceMotion) pressScale.set(withSpring(0.9, { stiffness: 500, damping: 30 }))
-          }}
-          onPressOut={() => {
-            if (!reduceMotion) pressScale.set(withSpring(1, { stiffness: 500, damping: 30 }))
-          }}
-            style={({ pressed }) => [
-              styles.base,
-              {
-                width: size,
-                height: size,
-                borderColor: rgba(theme.colors.borderStrong, theme.mode === 'dark' ? 0.65 : 0.8),
-                backgroundColor: rgba(theme.colors.surface, theme.mode === 'dark' ? 0.55 : 0.68),
-                shadowColor: '#000000',
-                shadowOpacity: theme.mode === 'dark' ? 0.3 : 0.08,
-                opacity: pressed && reduceMotion ? 0.72 : 1,
-              },
-            ]}
-          >
-            <Animated.View style={[styles.inner, gearStyle]}>
-              <GearSix size={Math.round(size * 0.48)} weight="bold" color={iconColor} />
-            </Animated.View>
-          </Pressable>
-        </View>
-      </Animated.View>
-
-      <Modal
-        visible={open && anchor !== null}
-        transparent
-        animationType="none"
-        statusBarTranslucent
-        onRequestClose={closeMenu}
+      <View
+        pointerEvents={isOpen ? 'auto' : 'none'}
+        accessibilityElementsHidden={!isOpen}
+        importantForAccessibility={isOpen ? 'auto' : 'no-hide-descendants'}
+        style={styles.host}
       >
-        <View style={styles.fill}>
-          {/* Non-modal in spirit: no dim, the page stays put while the menu
-              is open (web keeps the page scrollbar for the same reason). */}
-          <Pressable
-            style={styles.fill}
-            onPress={closeMenu}
-            accessibilityLabel="Close menu"
-            accessibilityRole="button"
-          />
-          <Animated.View
-            style={[
-              styles.panel,
-              {
-                top: anchor?.top ?? 64,
-                right: anchor?.right ?? 16,
-                borderRadius: theme.radius.card,
-                maxHeight: windowHeight * 0.7,
-                backgroundColor: theme.colors.surface,
-                borderColor: theme.colors.border,
-                shadowOpacity: theme.mode === 'dark' ? 0.35 : 0.14,
-              },
-              panelStyle,
-            ]}
-          >
-            <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+        {/* Non-modal in spirit: no dim, the page stays put while the menu
+            is open (web keeps the page scrollbar for the same reason). */}
+        <Pressable
+          style={styles.fill}
+          onPress={closeMenu}
+          accessibilityLabel="Close menu"
+          accessibilityRole="button"
+        />
+        <Animated.View
+          style={[
+            styles.panel,
+            {
+              top: anchor?.top ?? 64,
+              right: anchor?.right ?? 16,
+              borderRadius: theme.radius.card,
+              maxHeight: windowHeight * 0.7,
+              backgroundColor: theme.colors.surface,
+              borderColor: theme.colors.border,
+              shadowOpacity: theme.mode === 'dark' ? 0.35 : 0.14,
+            },
+            panelStyle,
+          ]}
+        >
+          <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+            <MenuRow
+              icon={<SlidersHorizontal size={16} weight="bold" color={iconColor} />}
+              label="Settings"
+              onPress={goSettings}
+            />
+
+            {showAccounts && otherProfiles.length > 0 ? (
+              <>
+                <MenuSeparator />
+                <MenuLabel>{profile?.name ? `Profile · ${profile.name}` : 'Profile'}</MenuLabel>
+                {otherProfiles.map((entry) => (
+                  <MenuRow
+                    key={entry.id}
+                    icon={<UsersThree size={16} weight="bold" color={iconColor} />}
+                    label={`Switch to ${entry.name}`}
+                    disabled={switchingId !== null}
+                    onPress={() => void switchTo(entry.id)}
+                  />
+                ))}
+                {switchError && switchError.nonce === openNonce ? (
+                  <AppText
+                    size="xs"
+                    color={theme.colors.danger}
+                    style={{ paddingHorizontal: 12, paddingVertical: 6 }}
+                  >
+                    {switchError.message}
+                  </AppText>
+                ) : null}
+              </>
+            ) : null}
+
+            {showRest ? <MenuSeparator /> : null}
+
+            {showTheme ? (
+              <>
+                <MenuLabel>Theme</MenuLabel>
+                {THEMES.map((option) => (
+                  <MenuRow
+                    key={option.value}
+                    icon={<option.icon size={16} weight="bold" color={iconColor} />}
+                    label={option.label}
+                    indicator={settings.theme === option.value ? dot : null}
+                    onPress={() => chooseTheme(option.value)}
+                  />
+                ))}
+              </>
+            ) : null}
+
+            {showTheme && (showPersian || showSignOut) ? <MenuSeparator /> : null}
+
+            {showPersian ? (
               <MenuRow
-                icon={<SlidersHorizontal size={16} weight="bold" color={iconColor} />}
-                label="Settings"
-                onPress={goSettings}
+                icon={<Translate size={16} weight="bold" color={iconColor} />}
+                label="Show Persian text"
+                indicator={
+                  settings.showPersian ? (
+                    <Check size={13} weight="bold" color={iconColor} />
+                  ) : null
+                }
+                onPress={() => updateSettings({ showPersian: !settings.showPersian })}
               />
+            ) : null}
 
-              {showAccounts && otherProfiles.length > 0 ? (
-                <>
-                  <MenuSeparator />
-                  <MenuLabel>{profile?.name ? `Profile · ${profile.name}` : 'Profile'}</MenuLabel>
-                  {otherProfiles.map((entry) => (
-                    <MenuRow
-                      key={entry.id}
-                      icon={<UsersThree size={16} weight="bold" color={iconColor} />}
-                      label={`Switch to ${entry.name}`}
-                      disabled={switchingId !== null}
-                      onPress={() => void switchTo(entry.id)}
-                    />
-                  ))}
-                  {switchError ? (
-                    <AppText
-                      size="xs"
-                      color={theme.colors.danger}
-                      style={{ paddingHorizontal: 12, paddingVertical: 6 }}
-                    >
-                      {switchError}
-                    </AppText>
-                  ) : null}
-                </>
-              ) : null}
+            {showPersian && showSignOut ? <MenuSeparator /> : null}
 
-              {showRest ? <MenuSeparator /> : null}
-
-              {showTheme ? (
-                <>
-                  <MenuLabel>Theme</MenuLabel>
-                  {THEMES.map((option) => (
-                    <MenuRow
-                      key={option.value}
-                      icon={<option.icon size={16} weight="bold" color={iconColor} />}
-                      label={option.label}
-                      indicator={settings.theme === option.value ? dot : null}
-                      onPress={() => chooseTheme(option.value)}
-                    />
-                  ))}
-                </>
-              ) : null}
-
-              {showTheme && (showPersian || showSignOut) ? <MenuSeparator /> : null}
-
-              {showPersian ? (
-                <MenuRow
-                  icon={<Translate size={16} weight="bold" color={iconColor} />}
-                  label="Show Persian text"
-                  indicator={
-                    settings.showPersian ? (
-                      <Check size={13} weight="bold" color={iconColor} />
-                    ) : null
-                  }
-                  onPress={() => updateSettings({ showPersian: !settings.showPersian })}
-                />
-              ) : null}
-
-              {showPersian && showSignOut ? <MenuSeparator /> : null}
-
-              {showSignOut ? (
-                <MenuRow
-                  icon={<SignOut size={16} weight="bold" color={iconColor} />}
-                  label="Sign out"
-                  onPress={() => {
-                    closeMenu()
-                    setConfirmSignOut(true)
-                  }}
-                />
-              ) : null}
-            </ScrollView>
-          </Animated.View>
-        </View>
-      </Modal>
+            {showSignOut ? (
+              <MenuRow
+                icon={<SignOut size={16} weight="bold" color={iconColor} />}
+                label="Sign out"
+                onPress={() => {
+                  closeMenu()
+                  setConfirmSignOut(true)
+                }}
+              />
+            ) : null}
+          </ScrollView>
+        </Animated.View>
+      </View>
 
       <Dialog
         visible={confirmSignOut}
@@ -421,6 +568,15 @@ export function SettingsButton({ size = 40 }: { size?: number }) {
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
+  host: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: 90,
+    elevation: 90,
+  },
   base: {
     borderRadius: 999,
     borderWidth: 1,

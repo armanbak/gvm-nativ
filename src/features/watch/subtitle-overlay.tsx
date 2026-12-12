@@ -1,4 +1,12 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentRef,
+  type RefObject,
+} from 'react'
 import {
   PanResponder,
   StyleSheet,
@@ -16,6 +24,7 @@ import { BlurView } from 'expo-blur'
 import type { CaptionCue } from '@wortschatz/shared'
 import { ArrowsHorizontal, ArrowsOutCardinal } from 'phosphor-react-native'
 import { useApp } from '@/state/app-provider'
+import { AppText } from '@/components/ui/text'
 import { SubtitleText } from './subtitle-text'
 import type { BubbleAnchor } from './subtitle-bubble'
 import {
@@ -31,6 +40,8 @@ interface SubtitleOverlayProps {
   activeIndex?: number
   layout: SubtitleLayout
   blur: boolean
+  /** The video surface to blur on Android (SDK 58 dimezis requires a target). */
+  blurTarget?: RefObject<ComponentRef<typeof View> | null>
   /** Keep low subtitles above an overlaid control bar. */
   bottomInset?: number
   /** Reveals the drag and resize grips and lets the bubble be moved directly. */
@@ -71,6 +82,7 @@ export function SubtitleOverlay({
   activeIndex,
   layout,
   blur,
+  blurTarget,
   bottomInset,
   moveMode = false,
   onMove,
@@ -192,6 +204,13 @@ export function SubtitleOverlay({
           dragOffsetY.set(gesture.dy)
         },
         onPanResponderRelease: (_event, gesture) => {
+          if (Math.abs(gesture.dx) < 6 && Math.abs(gesture.dy) < 6) {
+            // A tap without travel ends the move session (the grip-only
+            // handlers never saw word taps while the bubble is draggable).
+            setDragging(false)
+            onMoveModeChangeRef.current?.(false)
+            return
+          }
           const stage = stageRef.current
           const box = boxRef.current
           const width = stage.width || 1
@@ -387,6 +406,7 @@ export function SubtitleOverlay({
       >
         <View pointerEvents="none" style={{ height: GRIP_GAP }} />
         <View
+          {...(moveMode ? dragResponder.panHandlers : {})}
           ref={boxViewRef}
           onLayout={(event) => {
             const next = event.nativeEvent.layout
@@ -405,7 +425,9 @@ export function SubtitleOverlay({
               pointerEvents="none"
               intensity={26}
               tint="dark"
-              experimentalBlurMethod="dimezisBlurView"
+              blurMethod="dimezisBlurView"
+              blurReductionFactor={2}
+              blurTarget={blurTarget}
               style={StyleSheet.absoluteFill}
             />
           ) : null}
@@ -449,7 +471,26 @@ export function SubtitleOverlay({
                 })
               })
             }
-            return (
+            return moveMode ? (
+              // Plain text while editing: word Pressables would win the
+              // touch negotiation over the bubble's drag responder, which
+              // is what made moving feel dead/sticky. The whole bubble is
+              // the drag handle in this mode (a tap still exits via the
+              // release threshold).
+              <AppText
+                key={`${index}-${cue.start}`}
+                center
+                weight="500"
+                color={active ? '#fff' : 'rgba(255,255,255,0.55)'}
+                content
+                style={{
+                  fontSize: layout.fontSize,
+                  lineHeight: Math.round(layout.fontSize * 1.375),
+                }}
+              >
+                {cue.text}
+              </AppText>
+            ) : (
               <SubtitleText
                 key={`${index}-${cue.start}`}
                 text={cue.text}

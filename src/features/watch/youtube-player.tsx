@@ -288,15 +288,21 @@ export function YouTubePlayer({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- startSeconds read at tap time
   }, [toggleSignal])
 
+  const prevPausedRef = useRef(paused)
   useEffect(() => {
     pausedRef.current = paused
     if (paused) {
       resumeAfterPause.current = playingRef.current
       inject({ type: 'pause' })
-    } else if (resumeAfterPause.current) {
+    } else if (prevPausedRef.current) {
+      // A real unpause (including recovery toggles from a stuck startup):
+      // play unconditionally. Mount-time runs are safe — inject is a no-op
+      // until the WebView/iframe exists, and the ready handler re-applies
+      // the paused/autoplay intent once the player is configured.
       resumeAfterPause.current = false
       inject({ type: 'play' })
     }
+    prevPausedRef.current = paused
   }, [paused])
 
   useEffect(() => {
