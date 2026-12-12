@@ -377,8 +377,11 @@ export function SettingsButton({ size = 40 }: { size?: number }) {
               height: size,
               borderColor: rgba(theme.colors.borderStrong, theme.mode === 'dark' ? 0.65 : 0.8),
               backgroundColor: rgba(theme.colors.surface, theme.mode === 'dark' ? 0.55 : 0.68),
-              shadowColor: '#000000',
-              shadowOpacity: theme.mode === 'dark' ? 0.3 : 0.08,
+              // No shadow: the surface is translucent, so an elevation shadow
+              // shows through its own background as a thick grey ring (the
+              // gear looked outlined in the light theme).
+              shadowOpacity: 0,
+              elevation: 0,
               opacity: pressed && reduceMotion ? 0.72 : 1,
             },
           ]}

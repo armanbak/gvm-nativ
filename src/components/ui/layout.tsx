@@ -238,14 +238,20 @@ export function Section({ title, children, actions, style }: SectionProps) {
           borderRadius: theme.radius.card,
           padding: width >= 768 ? theme.layout.cardPadLg : theme.layout.cardPad,
           shadowColor: '#14161e',
-          shadowOpacity: theme.classic
-            ? theme.mode === 'dark' ? 0.35 : 0.06
-            : theme.cardStyle === 'flat'
-              ? 0
-              : theme.mode === 'dark' ? 0.32 : 0.1,
+          // A translucent card shows the elevation shadow through its own
+          // background: on Android the dark halo rings the inside of the
+          // card like a thick grey border, and in the light theme it is
+          // glaring. Glass cards sit flat in the pane, so they cast none.
+          shadowOpacity: glass
+            ? 0
+            : theme.classic
+              ? theme.mode === 'dark' ? 0.35 : 0.06
+              : theme.cardStyle === 'flat'
+                ? 0
+                : theme.mode === 'dark' ? 0.32 : 0.1,
           shadowRadius: theme.classic ? 10 : 18,
           shadowOffset: { width: 0, height: theme.classic ? 2 : 8 },
-          elevation: theme.cardStyle === 'flat' ? 0 : 2,
+          elevation: glass || theme.cardStyle === 'flat' ? 0 : 2,
         },
         style,
       ]}
