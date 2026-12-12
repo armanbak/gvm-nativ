@@ -227,7 +227,9 @@ interface SectionProps {
 export function Section({ title, children, actions, style }: SectionProps) {
   const { theme } = useApp()
   const { width } = useWindowDimensions()
-  const glass = theme.cardStyle === 'glass'
+  // The backdrop-blur toggle frosts cards too — translucency only, never a
+  // BlurView per card: this backs every row of the library list.
+  const glass = theme.cardStyle === 'glass' || theme.glass
   return (
     <View
       style={[

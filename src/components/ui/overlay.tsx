@@ -11,6 +11,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useApp } from '@/state/app-provider'
 import { AppText } from './text'
 import { IconButton } from './button'
+import { GlassBackdrop, glassSurface } from './glass'
 import { X } from 'phosphor-react-native'
 
 interface SheetProps {
@@ -91,7 +92,7 @@ export function Sheet({
             style={[
               styles.sheet,
               {
-                backgroundColor: theme.colors.surface,
+                backgroundColor: glassSurface(theme, 0.85),
                 borderColor: theme.colors.border,
                 maxHeight: `${height}%` as never,
                 paddingBottom: Math.max(insets.bottom, 14),
@@ -101,6 +102,14 @@ export function Sheet({
               sheetStyle,
             ]}
           >
+            <GlassBackdrop
+              intensity={45}
+              style={{
+                borderTopLeftRadius: theme.radius.card + 8,
+                borderTopRightRadius: theme.radius.card + 8,
+                overflow: 'hidden',
+              }}
+            />
             <View style={styles.grabberWrap}>
               <View style={[styles.grabber, { backgroundColor: theme.colors.border }]} />
             </View>
@@ -220,16 +229,21 @@ export function Dialog({
             {
               width: '100%',
               maxWidth,
-              backgroundColor: theme.colors.surface,
+              backgroundColor: glassSurface(theme, 0.85),
               borderColor: theme.colors.border,
               borderWidth: 1,
               borderRadius: radius ?? theme.radius.card,
               padding: theme.layout.cardPadLg,
               maxHeight: '88%',
+              overflow: 'hidden',
             },
             panelStyle,
           ]}
         >
+          <GlassBackdrop
+            intensity={45}
+            style={{ borderRadius: radius ?? theme.radius.card, overflow: 'hidden' }}
+          />
           <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 16 }}>
             <View style={{ flex: 1, minWidth: 0 }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>

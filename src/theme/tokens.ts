@@ -52,6 +52,8 @@ export interface Theme {
     textScale: number
   }
   cardStyle: Settings['cardStyle']
+  /** Frosted-glass backdrop blur for chrome surfaces; never in classic design. */
+  glass: boolean
   classic: boolean
   motion: Settings['motion']
   background: {
@@ -287,6 +289,7 @@ export function buildTheme(settings: Settings, mode: ThemeMode): Theme {
       textScale: classic ? 1 : (TEXT_SCALE[settings.textSize] ?? 1),
     },
     cardStyle: settings.cardStyle,
+    glass: !classic && settings.backdropBlur,
     classic,
     motion: settings.motion,
     background: {

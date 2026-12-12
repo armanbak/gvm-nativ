@@ -248,6 +248,7 @@ export function AppearanceSection() {
       customAccent: DEFAULT_SETTINGS.customAccent,
       background: DEFAULT_SETTINGS.background,
       cardStyle: DEFAULT_SETTINGS.cardStyle,
+      backdropBlur: DEFAULT_SETTINGS.backdropBlur,
       corners: DEFAULT_SETTINGS.corners,
       density: DEFAULT_SETTINGS.density,
       fontScale: DEFAULT_SETTINGS.fontScale,
@@ -417,6 +418,15 @@ export function AppearanceSection() {
               value={settings.cardStyle}
               onChange={(value) => updateSettings({ cardStyle: value as CardStyle })}
             />
+            <ToggleRow
+              label="Backdrop blur"
+              checked={settings.backdropBlur}
+              onChange={(backdropBlur) => updateSettings({ backdropBlur })}
+            />
+            <AppText size="xs" muted>
+              Frosted-glass blur behind the tab bar, menus, sheets and dialogs,
+              with translucent cards. Costs a little battery on older phones.
+            </AppText>
             <OptionRow
               label="Corners"
               options={CORNER_STYLES.map((value) => ({ value, label: value[0]!.toUpperCase() + value.slice(1) }))}
