@@ -619,6 +619,7 @@ export function PlayerStageChrome(props: StageChromeProps) {
   const {
     fullscreen,
     visible,
+    moveSubtitles,
     downloadState,
     downloadProgress,
     insetTop,
@@ -662,6 +663,11 @@ export function PlayerStageChrome(props: StageChromeProps) {
         <Animated.View pointerEvents="box-none" style={[styles.fsDeck, deckStyle]}>
           <ControlDeck {...props} />
         </Animated.View>
+      ) : moveSubtitles ? (
+        // Moving subtitles hides the deck entirely — no Controls pill to
+        // bring it back over the caption being positioned. Ending the move
+        // session restores the deck (visible flips back in player-view).
+        null
       ) : (
         <View
           style={[

@@ -2041,8 +2041,11 @@ export function WatchPlayerView({
       : []
   const overlayIndexes = fullscreen ? fsOverlayCues : overlayCues
   /** Inline the deck sits below the picture; fullscreen it floats over it,
-      so cues must clear the measured deck height while it is showing. */
-  const overlayBottomInset = fullscreen ? (chromeVisible ? fsDeckHeight + 2 : 12) : 12
+      so cues must clear the measured deck height while it is showing.
+      Moving subtitles hides that deck (see the chrome below), so the whole
+      stage is available while positioning. */
+  const overlayBottomInset =
+    fullscreen && chromeVisible && !subtitleMoveMode ? fsDeckHeight + 2 : 12
   const bubbleQueueWords = bubble ? queuedFor(queue, bubble.sentence) : null
   const bubbleQueued =
     bubble !== null &&
@@ -2781,10 +2784,16 @@ export function WatchPlayerView({
             </View>
           </View>
 
+          {/* Entering subtitle move mode hides the fullscreen deck (and its
+              Controls pill, inside PlayerStageChrome) until the session
+              ends — tap the captions, the 10s timeout, or leaving
+              fullscreen — which restores whatever chromeVisible was. The
+              inline deck sits below the picture and hosts the Move button,
+              so it stays. */}
           <PlayerStageChrome
             {...chromeProps}
             fullscreen={fullscreen}
-            visible={fullscreen ? chromeVisible : true}
+            visible={fullscreen ? chromeVisible && !subtitleMoveMode : true}
           />
 
           {!fullscreen && panelIndexes.length > 0 ? (
