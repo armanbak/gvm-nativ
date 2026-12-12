@@ -566,7 +566,6 @@ function WordMeta({ word }: { word: StoredWord }) {
     if (word.details.isReflexive) tags.push('reflexive')
     if (word.details.isSeparable) tags.push('separable')
   }
-  if (word.meanings.length > 1) tags.push(`${word.meanings.length} meanings`)
   if (facts.length === 0 && tags.length === 0) return null
   return (
     <View
