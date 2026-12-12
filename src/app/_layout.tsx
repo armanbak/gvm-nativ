@@ -14,7 +14,7 @@ import { MiniPlayerOverlay } from '@/features/watch/miniplayer-view'
 import { loadDownloadQueue } from '@/features/watch/download-manager'
 import { AccountGate } from '@/features/account/account-gate'
 import { QuickMenuHost, QuickMenuProvider } from '@/components/ui/settings-button'
-import { GlassTargetProvider, GlassTargetView } from '@/components/ui/glass'
+import { GlassTargetProvider } from '@/components/ui/glass'
 import { rgba } from '@/theme/tokens'
 
 /**
@@ -130,7 +130,6 @@ function Root() {
           />
           <View style={{ flex: 1 }}>
             <GlassTargetProvider>
-              <GlassTargetView style={{ flex: 1 }}>
             <Stack
             screenOptions={{
               headerShown: false,
@@ -144,7 +143,6 @@ function Root() {
             <Stack.Screen name="words/new" options={{ animation: 'slide_from_bottom' }} />
             <Stack.Screen name="words/[wordId]" />
             </Stack>
-              </GlassTargetView>
               <MiniPlayerOverlay />
               <QuickMenuHost />
             </GlassTargetProvider>

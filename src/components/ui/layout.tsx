@@ -16,6 +16,7 @@ import Animated, {
 } from 'react-native-reanimated'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { BackgroundLayer } from './background'
+import { GlassTargetView } from './glass'
 import { EASE_OUT_EXPO } from './motion'
 import { AppText } from './text'
 import { SettingsButton } from './settings-button'
@@ -101,6 +102,10 @@ export function Page({
     <View style={[styles.root, { backgroundColor: theme.colors.bg }, style]}>
       {background ? <BackgroundLayer /> : null}
       <SafeAreaView style={styles.flex} edges={edges}>
+        {/* The focused screen's blur capture surface (see glass.tsx). The
+            tab bar and menus render outside this subtree and may safely
+            capture it; anything blurred inside must not target it. */}
+        <GlassTargetView style={styles.flex}>
         <Animated.View style={[styles.flex, entered ? undefined : entranceStyle]}>
           {scroll ? (
             <ScrollView
@@ -120,6 +125,7 @@ export function Page({
             <View style={[styles.flex, inner]}>{children}</View>
           )}
         </Animated.View>
+        </GlassTargetView>
       </SafeAreaView>
     </View>
   )
@@ -227,9 +233,9 @@ interface SectionProps {
 export function Section({ title, children, actions, style }: SectionProps) {
   const { theme } = useApp()
   const { width } = useWindowDimensions()
-  // The backdrop-blur toggle frosts cards too — translucency only, never a
+  // The transparency toggle frosts cards too — translucency only, never a
   // BlurView per card: this backs every row of the library list.
-  const glass = theme.cardStyle === 'glass' || theme.glass
+  const glass = theme.cardStyle === 'glass' || theme.translucent
   return (
     <View
       style={[

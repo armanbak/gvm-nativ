@@ -125,7 +125,7 @@ function BottomBar({ state, emitter, navigateToTab }: BottomTabBarProps) {
           },
         ]}
       >
-        <GlassBackdrop intensity={55} style={{ borderRadius: 22, overflow: 'hidden' }} />
+        <GlassBackdrop capture intensity={55} style={{ borderRadius: 22, overflow: 'hidden' }} />
         {items.map((item) => {
           const entry = routes.get(item.id)
           if (!entry) return null
