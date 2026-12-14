@@ -9,6 +9,7 @@ import {
   House,
   List,
   MagnifyingGlass,
+  MusicNote,
   PlayCircle,
   Users,
   X,
@@ -73,6 +74,7 @@ type WatchView =
   | 'playlist'
   | 'library'
   | 'downloads'
+  | 'audioDownloads'
   | 'audio'
   | 'player'
 
@@ -85,13 +87,16 @@ const NAV_ITEMS: { value: Exclude<WatchView, 'audio'>; label: string; Icon: type
   { value: 'library', label: 'Library', Icon: FolderSimple },
   // Native-only: offline downloads have no web counterpart; kept per request.
   { value: 'downloads', label: 'Downloads', Icon: DownloadSimple },
+  // Downloaded audio gets its own tab, apart from downloaded videos (and the
+  // Local tab's imported files, which never show in either download tab).
+  { value: 'audioDownloads', label: 'Audio', Icon: MusicNote },
   { value: 'player', label: 'Player', Icon: PlayCircle },
 ]
 
 function navValue(view: WatchView): Exclude<WatchView, 'audio'> {
   if (view === 'channel') return 'channels'
   if (view === 'playlist') return 'playlists'
-  if (view === 'audio') return 'downloads'
+  if (view === 'audio') return 'audioDownloads'
   return view
 }
 
@@ -372,7 +377,7 @@ export function WatchScreen() {
         }
         if (view === 'audio') {
           setAudioDownload(null)
-          setView('downloads')
+          setView('audioDownloads')
           return true
         }
         if (view !== 'home') {
@@ -751,12 +756,12 @@ export function WatchScreen() {
         download={audioDownload}
         onBack={() => {
           setAudioDownload(null)
-          setView('downloads')
+          setView('audioDownloads')
         }}
         onMinimize={(session) => {
           mini.minimize(session)
           setAudioDownload(null)
-          setView('downloads')
+          setView('audioDownloads')
         }}
       />
     )
@@ -866,11 +871,13 @@ export function WatchScreen() {
         })}
       </ScrollView>
 
-      {queueJobs.length > 0 && view !== 'downloads' ? (
+      {queueJobs.length > 0 && view !== 'downloads' && view !== 'audioDownloads' ? (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Open the download queue"
-          onPress={() => setView('downloads')}
+          onPress={() =>
+            setView((runningJob ?? queueJobs[0])?.kind === 'audio' ? 'audioDownloads' : 'downloads')
+          }
           style={({ pressed }) => ({
             flexDirection: 'row',
             alignItems: 'center',
@@ -1114,9 +1121,12 @@ export function WatchScreen() {
         />
       ) : null}
 
-      {view === 'downloads' || (view === 'audio' && !audioDownload) ? (
+      {view === 'downloads' ||
+      view === 'audioDownloads' ||
+      (view === 'audio' && !audioDownload) ? (
         <WatchDownloadsView
           profileId={profile?.id ?? null}
+          scope={view === 'downloads' ? 'videos' : 'audio'}
           onPlay={handlePlayDownload}
           onPlayAudio={(download) => {
             flushMiniPosition()
@@ -1125,7 +1135,7 @@ export function WatchScreen() {
             setView('audio')
           }}
           onOpenPlayer={() => {
-            setPlayerReturn('downloads')
+            setPlayerReturn(view === 'audioDownloads' ? 'audioDownloads' : 'downloads')
             setPlayerTarget(null)
             setPlayerNonce((value) => value + 1)
             setView('player')

@@ -59,14 +59,21 @@ function phaseLabel(job: DownloadJob, queuePosition?: number): string {
   return 'Saved'
 }
 
-/** Videos kept on this phone, with their captions and resume position. */
+/**
+ * Offline media kept on this phone, with captions and resume positions.
+ * `scope` picks the kind this tab lists: downloaded videos (YouTube) or
+ * downloaded audio. Local imports never appear here — they live in the
+ * Local tab.
+ */
 export function WatchDownloadsView({
   profileId,
+  scope = 'videos',
   onPlay,
   onPlayAudio,
   onOpenPlayer,
 }: {
   profileId: string | null
+  scope?: 'videos' | 'audio'
   onPlay: (download: VideoDownload) => void
   /** Audio-only downloads open the dedicated audio player instead. */
   onPlayAudio?: (download: VideoDownload) => void
@@ -82,7 +89,13 @@ export function WatchDownloadsView({
 
   // Jobs belong to the profile that started them; never show another
   // profile's transfers in this list.
-  const ownJobs = profileId ? jobs.filter((job) => job.userId === profileId) : []
+  const ownJobs = profileId
+    ? jobs.filter(
+        (job) =>
+          job.userId === profileId &&
+          (scope === 'audio' ? job.kind === 'audio' : job.kind === 'youtube'),
+      )
+    : []
   const transferJobs = ownJobs.filter(
     (job) =>
       job.phase === 'queued' ||
@@ -108,7 +121,11 @@ export function WatchDownloadsView({
     // A broken row being replaced by an active transfer is not playable; keep
     // the progress card as the single source of truth until it finishes.
     const replacing = new Set(transferJobs.map((job) => job.video.videoId))
-    visibleRows = rows.filter((row) => !replacing.has(row.videoId))
+    visibleRows = rows.filter(
+      (row) =>
+        !replacing.has(row.videoId) &&
+        (scope === 'audio' ? row.kind === 'audio' : row.kind === 'youtube'),
+    )
   }
   const loading = queryKey !== null && loadedKey !== queryKey && transferCount === 0
 
@@ -157,11 +174,13 @@ export function WatchDownloadsView({
       <View style={styles.summary}>
         <View style={{ flex: 1, minWidth: 0 }}>
           <AppText size="xl" weight="700" style={{ letterSpacing: -0.3 }}>
-            Offline videos
+            {scope === 'audio' ? 'Offline audio' : 'Offline videos'}
           </AppText>
           {visibleRows.length > 0 ? (
             <AppText size="sm" muted style={{ marginTop: 2 }}>
-              {`${visibleRows.length} video${visibleRows.length === 1 ? '' : 's'} · ${formatBytes(totalBytes)}`}
+              {scope === 'audio'
+                ? `${visibleRows.length} audio file${visibleRows.length === 1 ? '' : 's'} · ${formatBytes(totalBytes)}`
+                : `${visibleRows.length} video${visibleRows.length === 1 ? '' : 's'} · ${formatBytes(totalBytes)}`}
             </AppText>
           ) : null}
         </View>
@@ -174,7 +193,11 @@ export function WatchDownloadsView({
             },
           ]}
         >
-          <DownloadSimple size={20} weight="bold" color={theme.colors.accentStrong} />
+          {scope === 'audio' ? (
+            <MusicNote size={20} weight="bold" color={theme.colors.accentStrong} />
+          ) : (
+            <DownloadSimple size={20} weight="bold" color={theme.colors.accentStrong} />
+          )}
         </View>
       </View>
 
@@ -319,16 +342,27 @@ export function WatchDownloadsView({
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
           <ActivityIndicator size="small" color={theme.colors.accent} />
           <AppText size="sm" muted>
-            Reading offline videos…
+            {scope === 'audio' ? 'Reading offline audio…' : 'Reading offline videos…'}
           </AppText>
         </View>
       ) : null}
 
       {!loading && visibleRows.length === 0 && visibleJobs.length === 0 ? (
         <WatchEmpty
-          icon={<DownloadSimple size={28} color={theme.colors.textMuted} weight="bold" />}
-          title="No offline videos yet"
+          icon={
+            scope === 'audio' ? (
+              <MusicNote size={28} color={theme.colors.textMuted} weight="bold" />
+            ) : (
+              <DownloadSimple size={28} color={theme.colors.textMuted} weight="bold" />
+            )
+          }
+          title={scope === 'audio' ? 'No offline audio yet' : 'No offline videos yet'}
         >
+          {scope === 'audio' ? (
+            <AppText size="sm" muted style={{ marginTop: 4, textAlign: 'center' }}>
+              Download a video as audio from the player and it will show up here.
+            </AppText>
+          ) : null}
           <View style={{ marginTop: 10 }}>
             <Button title="Open the player" small variant="outline" onPress={onOpenPlayer} />
           </View>
@@ -461,7 +495,7 @@ export function WatchDownloadsView({
       <Dialog
         visible={pendingDelete !== null}
         onClose={() => setPendingDelete(null)}
-        title="Delete this offline video?"
+        title={scope === 'audio' ? 'Delete this offline audio?' : 'Delete this offline video?'}
         description={
           pendingDelete
             ? `“${pendingDelete.title}” and its saved captions will be removed from this phone.`

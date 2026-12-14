@@ -929,7 +929,7 @@ export function AudioPlayerView({
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel="Back to downloads"
+        accessibilityLabel="Back to audio downloads"
         onPress={onBack}
         style={({ pressed }) => ({
           flexDirection: 'row',
@@ -1289,7 +1289,7 @@ export function AudioPlayerView({
         ) : null}
 
         {/* The top Back scrolls away above a long transcript; repeat it here. */}
-        <Button title="Back to downloads" variant="outline" full onPress={onBack} />
+        <Button title="Back to audio downloads" variant="outline" full onPress={onBack} />
       </View>
 
       <Sheet visible={optionsOpen} onClose={() => setOptionsOpen(false)} title="Audio settings">

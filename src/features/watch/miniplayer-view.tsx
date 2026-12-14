@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Pressable,
   StyleSheet,
@@ -56,6 +56,14 @@ function MiniPlayerCard({ session }: { session: MiniPlayerSession }) {
   const mountedAtRef = useRef(0)
   const lastTrueAtRef = useRef(0)
   const userToggledRef = useRef(false)
+  /**
+   * Desired playback for the audio cast (the card's `playing` state mirrors
+   * it). Native status reports that disagree inside the settle window after
+   * a command are stale polls, not real pauses — see handleAudioPlayingChange.
+   */
+  const desiredPlayingRef = useRef(session.playing)
+  const lastCommandAtRef = useRef(0)
+  const sawTrueRef = useRef(false)
   /** True once the cast player has reported a time near its start offset:
    *  earlier polls still report 0 and must not clobber the remembered
    *  position (expanding would then restart the video). */
@@ -63,6 +71,7 @@ function MiniPlayerCard({ session }: { session: MiniPlayerSession }) {
 
   useEffect(() => {
     mountedAtRef.current = Date.now()
+    lastCommandAtRef.current = Date.now()
   }, [])
 
   const width = miniPlayerWidth(screenWidth)
@@ -194,9 +203,39 @@ function MiniPlayerCard({ session }: { session: MiniPlayerSession }) {
   function handleToggle(): void {
     userToggledRef.current = true
     const next = !playing
+    desiredPlayingRef.current = next
+    lastCommandAtRef.current = Date.now()
     setPlaying(next)
     mini.setPlaying(next)
   }
+
+  /**
+   * Audio cast playback reports. expo-audio polls status every 500ms and the
+   * native player reports `playing=false` transiently while buffering/seeking
+   * right after a handoff, even though play was requested. Mirroring every
+   * poll back into state (and commanding play/pause from it) made the cast
+   * flap between pause and play. So: the desired state above is the source
+   * of truth; a report only wins when it is a real change — not buffering,
+   * not inside the settle window after our own command, and not before
+   * playback ever started. Genuine external pauses (lock screen, headset
+   * unplug) still land because they arrive outside those windows.
+   */
+  const handleAudioPlayingChange = useCallback(
+    (next: boolean, buffering: boolean) => {
+      if (next) sawTrueRef.current = true
+      if (next === desiredPlayingRef.current) return
+      if (!next && buffering) return
+      if (!next && !sawTrueRef.current) return
+      const now = Date.now()
+      if (lastCommandAtRef.current > 0 && now - lastCommandAtRef.current < 800) return
+      if (!next && mountedAtRef.current > 0 && now - mountedAtRef.current < 2500) return
+      desiredPlayingRef.current = next
+      lastCommandAtRef.current = now
+      setPlaying(next)
+      mini.setPlaying(next)
+    },
+    [mini],
+  )
 
   return (
     <GestureDetector gesture={panGesture}>
@@ -226,20 +265,7 @@ function MiniPlayerCard({ session }: { session: MiniPlayerSession }) {
             session={session}
             playing={playing}
             height={videoHeight}
-            onPlayingChange={(next) => {
-              if (next) {
-                lastTrueAtRef.current = Date.now()
-              } else if (
-                !userToggledRef.current &&
-                (lastTrueAtRef.current === 0 ||
-                  (Date.now() - mountedAtRef.current < 2000 &&
-                    Date.now() - lastTrueAtRef.current < 300))
-              ) {
-                return
-              }
-              setPlaying(next)
-              mini.setPlaying(next)
-            }}
+            onPlayingChange={handleAudioPlayingChange}
           />
         ) : session.kind === 'youtube' ? (
           <YouTubePlayer
@@ -383,7 +409,7 @@ function MiniAudioBody({
   session: MiniPlayerSession
   playing: boolean
   height: number
-  onPlayingChange: (playing: boolean) => void
+  onPlayingChange: (playing: boolean, buffering: boolean) => void
 }) {
   const { theme } = useApp()
   const player = useAudioPlayer(session.fileUri ?? '')
@@ -394,6 +420,16 @@ function MiniAudioBody({
   useEffect(() => {
     playingRef.current = playing
   }, [playing])
+  // The parent passes a fresh callback identity on some renders; keep the
+  // latest in a ref so reporting never re-subscribes or refires effects.
+  const onPlayingChangeRef = useRef(onPlayingChange)
+  useEffect(() => {
+    onPlayingChangeRef.current = onPlayingChange
+  }, [onPlayingChange])
+  /** Last play/pause intent actually sent to the native player (null = none yet). */
+  const commandedRef = useRef<boolean | null>(null)
+  /** Last native `playing` value reported upward; only changes are reported. */
+  const reportedRef = useRef<boolean | null>(null)
 
   useEffect(() => {
     void setAudioModeAsync({
@@ -434,19 +470,38 @@ function MiniAudioBody({
     } catch {
       /* lock-screen controls are best-effort */
     }
-    if (session.startSeconds > 5) {
-      void player.seekTo(session.startSeconds).catch(() => undefined)
+    // Seek first, then play: commanding play mid-seek makes the native
+    // player flap its playing/buffering flags, which the cast used to mirror
+    // straight back into pause/play commands.
+    const begin = (): void => {
+      commandedRef.current = playingRef.current
+      if (playingRef.current) player.play()
     }
-    if (playingRef.current) player.play()
+    if (session.startSeconds > 5) {
+      void player
+        .seekTo(session.startSeconds)
+        .catch(() => undefined)
+        .then(begin)
+    } else {
+      begin()
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- on load only
   }, [status.isLoaded])
 
+  // Command the native player only when the desired state actually changes.
+  // play()/pause() on every poll re-enter the native player and feed the
+  // flapping status right back into the parent's state.
   useEffect(() => {
-    if (!startedRef.current) return
+    if (!startedRef.current || commandedRef.current === null) return
+    if (commandedRef.current === playing) return
+    commandedRef.current = playing
     if (playing) player.play()
     else player.pause()
   }, [playing, player])
 
+  // Position/duration sync only. This runs on every 500ms status poll, so it
+  // must stay free of parent callbacks and setState — writes go to refs that
+  // expanding/closing read, and nothing here can re-render the card.
   // eslint-disable-next-line react-hooks/immutability -- position refs are mutable by design
   useEffect(() => {
     if (!sawStartRef.current) {
@@ -460,8 +515,17 @@ function MiniAudioBody({
       session.positionRef.current = status.currentTime
     }
     if (status.duration > 0) session.durationRef.current = status.duration
-    if (status.isLoaded) onPlayingChange(status.playing)
-  }, [status.currentTime, status.duration, status.playing, status.isLoaded, session, onPlayingChange])
+  }, [status.currentTime, status.duration, session])
+
+  // Report only real changes of the native playing flag (with buffering, so
+  // transient buffering pauses can be ignored upstream) instead of echoing
+  // every poll back into the parent.
+  useEffect(() => {
+    if (!status.isLoaded) return
+    if (reportedRef.current === status.playing) return
+    reportedRef.current = status.playing
+    onPlayingChangeRef.current(status.playing, status.isBuffering)
+  }, [status.playing, status.isBuffering, status.isLoaded])
 
   const artwork = session.download?.thumbnailUrl
   return (
