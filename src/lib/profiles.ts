@@ -221,7 +221,12 @@ export async function deleteProfile(id: string): Promise<void> {
     }
     await db.runAsync('DELETE FROM words_fts WHERE word_id NOT IN (SELECT id FROM words)')
   })
-  for (const download of downloads) deleteDownloadedFile(download.fileUri)
+  for (const download of downloads) {
+    deleteDownloadedFile(download.fileUri)
+    if (download.thumbnailUrl.startsWith('file://')) {
+      deleteDownloadedFile(download.thumbnailUrl)
+    }
+  }
   if ((await kvGet(ACTIVE_KEY)) === id) await kvDelete(ACTIVE_KEY)
   await deleteServerToken(id)
   await kvDelete(`serverProfileName:${id}`)

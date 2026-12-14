@@ -108,11 +108,53 @@ export function fileSizeOf(file: File): number | null {
 /** Cover extractions already running, so import-time and list-time work share one pass. */
 const coverInFlight = new Map<string, Promise<string | null>>()
 
+/** Where a download's local cover lives: beside the media in documents. */
+function coverDestination(videoId: string): File {
+  const safe = videoId.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 64) || 'video'
+  return new File(downloadsDirectory(), `${safe}-cover.jpg`)
+}
+
 /**
- * Extracts a cover frame (1s in, falling back to the first frame) from a saved
- * video file, stores it as a JPEG beside the media in documents, and records
- * it as the row's thumbnail. Best-effort: unsupported files simply keep the
- * placeholder cover. Concurrent calls for the same video share one extraction.
+ * Cover times for an imported video: a random point in the middle band
+ * (40–60% of the runtime), then the exact middle, then the 1s/first-frame
+ * fallbacks. Unknown duration (player never became ready) keeps 1s/0s.
+ */
+function middleCoverTimes(duration: number): number[] {
+  if (!Number.isFinite(duration) || duration <= 0) return [1, 0]
+  const times = [duration * (0.4 + Math.random() * 0.2), duration / 2, 1, 0]
+  return times.filter(
+    (time, index) => times.findIndex((other) => Math.abs(other - time) < 0.25) === index,
+  )
+}
+
+/**
+ * Reads the player's duration once it is ready to play, bounded so an
+ * unsupported file falls through to the time-based fallbacks instead of
+ * hanging the cover pass.
+ */
+function waitForDuration(player: ReturnType<typeof createVideoPlayer>): Promise<number> {
+  if (player.duration > 0) return Promise.resolve(player.duration)
+  return new Promise((resolve) => {
+    const subscription = player.addListener('statusChange', (event) => {
+      if (event.status === 'readyToPlay') {
+        clearTimeout(timer)
+        subscription.remove()
+        resolve(player.duration)
+      }
+    })
+    const timer = setTimeout(() => {
+      subscription.remove()
+      resolve(player.duration)
+    }, 8000)
+  })
+}
+
+/**
+ * Extracts a cover frame from a random point in the middle of a saved video
+ * file (falling back to 1s in, then the first frame), stores it as a JPEG
+ * beside the media in documents, and records it as the row's thumbnail.
+ * Best-effort: unsupported files simply keep the placeholder cover.
+ * Concurrent calls for the same video share one extraction.
  */
 export function generateDownloadCover(
   userId: string,
@@ -124,8 +166,9 @@ export function generateDownloadCover(
   const pending = (async (): Promise<string | null> => {
     const player = createVideoPlayer(fileUri)
     try {
+      const duration = await waitForDuration(player)
       let savedUri: string | null = null
-      for (const time of [1, 0]) {
+      for (const time of middleCoverTimes(duration)) {
         try {
           const [thumbnail] = await player.generateThumbnailsAsync([time], {
             maxWidth: 640,
@@ -142,8 +185,7 @@ export function generateDownloadCover(
         }
       }
       if (!savedUri) return null
-      const safe = videoId.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 64) || 'video'
-      const destination = new File(downloadsDirectory(), `${safe}-cover.jpg`)
+      const destination = coverDestination(videoId)
       deleteDownloadedFile(destination.uri)
       await new File(savedUri).copy(destination)
       deleteDownloadedFile(savedUri)
@@ -162,6 +204,53 @@ export function generateDownloadCover(
   coverInFlight.set(videoId, pending)
   void pending.finally(() => coverInFlight.delete(videoId))
   return pending
+}
+
+/**
+ * Downloads a remote (YouTube) cover onto the phone so downloaded videos and
+ * audio keep their picture without a connection, then points the row at the
+ * local file. Best-effort: any failure keeps the remote URL and the partial
+ * file is cleared on the next attempt. Concurrent calls share one transfer.
+ */
+export function downloadRemoteCover(
+  userId: string,
+  videoId: string,
+  remoteUrl: string,
+): Promise<string | null> {
+  if (!/^https?:\/\//i.test(remoteUrl)) return Promise.resolve(null)
+  const existing = coverInFlight.get(videoId)
+  if (existing) return existing
+  const pending = (async (): Promise<string | null> => {
+    try {
+      const destination = coverDestination(videoId)
+      deleteDownloadedFile(destination.uri)
+      const saved = await File.downloadFileAsync(remoteUrl, destination)
+      if (!saved.exists || (fileSizeOf(saved) ?? 0) === 0) return null
+      await updateVideoDownloadMeta(userId, videoId, { thumbnailUrl: saved.uri })
+      return saved.uri
+    } catch {
+      return null
+    }
+  })()
+  coverInFlight.set(videoId, pending)
+  void pending.finally(() => coverInFlight.delete(videoId))
+  return pending
+}
+
+/**
+ * Makes sure a download row's cover is a local file: remote YouTube covers
+ * are downloaded, local imports without one get a generated middle frame,
+ * and rows that already have a local cover are left untouched.
+ */
+export function ensureLocalCover(row: VideoDownload): Promise<string | null> {
+  if (row.thumbnailUrl.startsWith('file://')) return Promise.resolve(row.thumbnailUrl)
+  if (/^https?:\/\//i.test(row.thumbnailUrl)) {
+    return downloadRemoteCover(row.userId, row.videoId, row.thumbnailUrl)
+  }
+  if (row.kind === 'local') {
+    return generateDownloadCover(row.userId, row.videoId, row.fileUri)
+  }
+  return Promise.resolve(null)
 }
 
 function fromRow(row: DownloadRow): VideoDownload {

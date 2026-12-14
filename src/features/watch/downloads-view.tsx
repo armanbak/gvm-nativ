@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native'
 import { Image } from 'expo-image'
 import {
@@ -13,7 +13,7 @@ import {
   X,
 } from 'phosphor-react-native'
 import type { VideoDownload } from '@/lib/downloads'
-import { formatBytes, listVideoDownloads } from '@/lib/downloads'
+import { ensureLocalCover, formatBytes, listVideoDownloads } from '@/lib/downloads'
 import { useApp } from '@/state/app-provider'
 import type { Theme } from '@/theme/tokens'
 import { AppText } from '@/components/ui/text'
@@ -84,6 +84,8 @@ export function WatchDownloadsView({
   const jobs = useDownloadJobs()
   const [rows, setRows] = useState<VideoDownload[]>([])
   const [loadedKey, setLoadedKey] = useState<string | null>(null)
+  /** Remote covers already pulled onto this phone during this visit. */
+  const coverAttemptedRef = useRef<Set<string>>(new Set())
   const [pendingDelete, setPendingDelete] = useState<VideoDownload | null>(null)
   const [deleting, setDeleting] = useState(false)
 
@@ -152,6 +154,37 @@ export function WatchDownloadsView({
       cancelled = true
     }
   }, [profileId, revision, transferCount])
+
+  // Covers for YouTube downloads arrive as remote URLs; pull each one onto
+  // the phone once so the lists (and the players) keep their pictures
+  // without a connection, then reload the rows so the local files show.
+  useEffect(() => {
+    if (!profileId || !loadedKey || !loadedKey.startsWith(`${profileId}:`)) return
+    const missing = rows.filter(
+      (row) =>
+        (scope === 'audio' ? row.kind === 'audio' : row.kind === 'youtube') &&
+        /^https?:\/\//i.test(row.thumbnailUrl) &&
+        !coverAttemptedRef.current.has(row.videoId),
+    )
+    if (missing.length === 0) return
+    let cancelled = false
+    void (async () => {
+      for (const row of missing) {
+        if (cancelled) return
+        coverAttemptedRef.current.add(row.videoId)
+        await ensureLocalCover(row)
+      }
+      if (cancelled) return
+      try {
+        setRows(await listVideoDownloads(profileId))
+      } catch {
+        /* keep showing the remote covers */
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [profileId, loadedKey, rows, scope])
 
   const totalBytes = visibleRows.reduce(
     (sum, row) => sum + (row.fileSize ?? 0),

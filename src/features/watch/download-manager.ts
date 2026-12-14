@@ -16,6 +16,7 @@ import {
   copyIntoDownloads,
   deleteVideoDownload,
   downloadDestination,
+  downloadRemoteCover,
   downloadsDirectory,
   fileSizeOf,
   generateDownloadCover,
@@ -765,6 +766,13 @@ async function runStreamJob(
       return
     }
     finishJob(key, stream.option.kind === 'adaptive' && !audioOnly)
+    // Keep the cover on the phone too, so the card shows it offline. The
+    // download lists backfill anything this misses (deduped by videoId).
+    void downloadRemoteCover(
+      profileId,
+      downloadVideoId,
+      stream.thumbnailUrl || video.thumbnailUrl || '',
+    )
   } catch (error) {
     // A cancel owns the key now; the old failure must not delete its job or row.
     if (cancelledKeys.has(key) || !ownsJob(key, controller)) {
