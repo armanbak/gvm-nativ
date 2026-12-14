@@ -73,10 +73,10 @@ function SubtitleTextInner({
     onTapRef.current = onTap
   }, [onTap])
   const tokens = useMemo(() => tokenize(text), [text])
-  // Android drops every sibling's dotted decoration when a background span is
-  // added to an already laid-out paragraph in place (queueing a word while
-  // paused/bubble open). Keying the paragraph by its queued set forces a
-  // fresh layout, which draws all decorations again.
+  // Android can keep the old span geometry when a background span is added to
+  // an already laid-out paragraph in place (queueing a word while paused or
+  // while the bubble is open). Keying the paragraph by its queued set forces
+  // a fresh layout, which paints every queued accent ground again.
   const queuedSig = queued ? [...queued].sort().join('|') : ''
   const wordFamily = fontFamily(
     content ? settings.contentFontFamily : settings.fontFamily,
@@ -94,23 +94,13 @@ function SubtitleTextInner({
 
   function wordStyle(isQueued: boolean): TextStyle {
     return {
-      // The web underlines every caption word with a dotted rule (offset 4px);
-      // queued words switch to a solid accent rule with a translucent accent
-      // background. The video overlay pins the 500 face like the web; elsewhere
-      // the surrounding text keeps its weight so a transcript can emphasise its
-      // active line. RN has no underline-offset/thickness, so the solid accent
-      // rule sits at the baseline; the 2px side padding and rounded queued
-      // ground match the web button (px-0.5, rounded) without shifting layout
-      // when a word joins the queue.
+      // Plain caption words are not decorated: dotted rules under every word
+      // read as missed spell-check squiggles. A queued word keeps the accent
+      // ground and a solid rule, matching the web's saved-word treatment.
+      // The 2px side padding and rounded ground avoid shifting layout when a
+      // word joins the queue.
       ...(fontSize !== undefined || content ? { fontFamily: wordFamily } : null),
       paddingHorizontal: 2,
-      textDecorationLine: 'underline',
-      textDecorationStyle: isQueued ? 'solid' : 'dotted',
-      textDecorationColor: isQueued
-        ? theme.colors.accent
-        : tone === 'video'
-          ? 'rgba(255,255,255,0.6)'
-          : theme.colors.textMuted,
       ...(isQueued
         ? {
             borderRadius: 4,
@@ -118,6 +108,9 @@ function SubtitleTextInner({
               theme.colors.accent,
               tone === 'video' ? 0.3 : 0.2,
             ),
+            textDecorationLine: 'underline',
+            textDecorationStyle: 'solid',
+            textDecorationColor: theme.colors.accent,
           }
         : null),
     }

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react'
 import { router, useFocusEffect, usePathname } from 'expo-router'
-import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated'
+import { useSharedValue } from 'react-native-reanimated'
 import {
   ActivityIndicator,
   BackHandler,
@@ -375,10 +375,11 @@ export function WatchPlayerView({
   const [showCached, setShowCached] = useState(false)
   const [regeneratingKey, setRegeneratingKey] = useState<string | null>(null)
   const [cacheNotice, setCacheNotice] = useState<string | null>(null)
-  /** Measured height of the source+stage stack above the scroll content. */
-  const [stackHeight, setStackHeight] = useState(0)
-  /** Scroll offset of the page below the stack; slides the stack away with it. */
-  const stackScrollY = useSharedValue(0)
+  /** The page scroll view, plus the offsets used to leave and re-enter it
+   *  around fullscreen (where the stage is the page's only content). */
+  const contentScrollRef = useRef<ComponentRef<typeof ScrollView>>(null)
+  const contentOffsetRef = useRef(0)
+  const restoreOffsetRef = useRef(0)
   /**
    * Live playback clock (seconds) for the seek bar, updated on the UI thread
    * at the native time-update rate. React state `time` below is repainted at
@@ -618,6 +619,37 @@ export function WatchPlayerView({
     setImmersive(true)
     return () => setImmersive(false)
   }, [fullscreen, setImmersive])
+
+  // Fullscreen makes the stage the page's only content, so the page scrolls
+  // to the top for it. Leaving fullscreen puts the reader back exactly where
+  // they opened it instead of at the top of the page.
+  const wasFullscreenRef = useRef(false)
+  useEffect(() => {
+    if (fullscreen) {
+      wasFullscreenRef.current = true
+      // Fullscreen starts the page at the top; its own offset must not become
+      // the place the reader is returned to.
+      contentOffsetRef.current = 0
+      contentScrollRef.current?.scrollTo({ y: 0, animated: false })
+      return
+    }
+    if (!wasFullscreenRef.current) return
+    wasFullscreenRef.current = false
+    const offset = restoreOffsetRef.current
+    if (offset <= 0) return
+    restoreOffsetRef.current = 0
+    const restore = () => {
+      contentScrollRef.current?.scrollTo({ y: offset, animated: false })
+      // Do not depend on the follow-up scroll event: a second fullscreen
+      // toggle before it lands would otherwise save 0 and lose the place.
+      contentOffsetRef.current = offset
+    }
+    restore()
+    // The portrait lock lands after the first relayout; run once more so the
+    // restored offset is not clamped by the temporarily taller page.
+    const timer = setTimeout(restore, 200)
+    return () => clearTimeout(timer)
+  }, [fullscreen])
 
   // Another tab or a pushed route takes focus: pause instead of playing audio
   // behind it. If fullscreen was active, its hidden chrome must not linger
@@ -1168,6 +1200,10 @@ export function WatchPlayerView({
       y: next.y,
       ...(typeof next.width === 'number' ? { width: next.width } : {}),
     })
+    // The adjustment is finished: bring the deck (and the play controls) back
+    // immediately instead of leaving the reader in an empty editing state.
+    setSubtitleMoveMode(false)
+    setChromeVisible(true)
   }
 
   function seekBy(delta: number): void {
@@ -1329,6 +1365,8 @@ export function WatchPlayerView({
   }
 
   function openFullscreen(): void {
+    // Remember where the reader was in the page before the stage takes it over.
+    restoreOffsetRef.current = contentOffsetRef.current
     setChromeVisible(true)
     setSubtitleMoveMode(false)
     setFullscreen(true)
@@ -2090,6 +2128,10 @@ export function WatchPlayerView({
         onQualitiesChange={setQualities}
         onEnded={handleEnded}
         onPlaybackError={setPlaybackFailure}
+        // An app-owned tap layer over the iframe keeps vertical drags
+        // scrollable with the page (the WebView would otherwise swallow
+        // them), and tapping the picture still toggles playback.
+        onTap={fullscreen ? undefined : () => setToggleSignal({ nonce: Date.now() })}
       />
     ) : source.kind === 'offline' ? (
       <UploadPlayer
@@ -2447,48 +2489,42 @@ export function WatchPlayerView({
     [],
   )
 
-  // The inline stack is absolutely positioned only so the WebView never
-  // remounts between modes; translating it by the scroll offset makes it
-  // travel with the page exactly like in-flow content (it scrolls away and
-  // comes back), instead of floating pinned above the content forever.
-  const stackFullscreen = useSharedValue(fullscreen)
-  useEffect(() => {
-    stackFullscreen.value = fullscreen
-  }, [fullscreen, stackFullscreen])
-  const stackAnimStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: stackFullscreen.value ? 0 : -stackScrollY.value }],
-  }))
-
   return (
     <View style={[styles.root, { backgroundColor: theme.colors.bg }]}>
       {/*
-        One player instance for both modes. The stack morphs from the inline
-        card (source panel + picture + deck + lines) to a full-screen column
-        (picture flexing above the deck); the WebView never unmounts.
+        One player instance for both modes, and it sits in the normal page
+        flow: scrolling the page moves the stage away instead of a pinned
+        overlay following the reader. Fullscreen reuses the same instance as
+        the page's only (non-scrolling) content, so the WebView never remounts;
+        the stack morphs from the inline card (source panel + picture + deck +
+        lines) to a full-screen column (picture flexing above the deck).
       */}
-      <Animated.View
-        onLayout={
+      <ScrollView
+        ref={contentScrollRef}
+        style={styles.content}
+        scrollEnabled={!fullscreen}
+        onScroll={(event) => {
+          // While fullscreen the page is the stage alone; remembering that
+          // offset would lose the reader's real place in the page.
+          if (fullscreenRef.current) return
+          contentOffsetRef.current = event.nativeEvent.contentOffset.y
+        }}
+        scrollEventThrottle={16}
+        contentContainerStyle={
           fullscreen
-            ? undefined
-            : (event: LayoutChangeEvent) => {
-                const h = Math.round(event.nativeEvent.layout.height)
-                if (h > 0 && h !== stackHeight) setStackHeight(h)
+            ? { flexGrow: 1 }
+            : {
+                paddingTop: insets.top + 12,
+                paddingHorizontal: 16,
+                paddingBottom: aboveTabBar(insets.bottom),
+                gap: 16,
               }
         }
-        style={[
-          fullscreen
-            ? styles.stackFullscreen
-            : {
-                position: 'absolute' as const,
-                top: insets.top + 12,
-                left: 16,
-                right: 16,
-                zIndex: 2,
-                gap: 12,
-              },
-          stackAnimStyle,
-        ]}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+        nestedScrollEnabled
       >
+      <View style={fullscreen ? styles.stackFullscreen : { gap: 12 }}>
         {!fullscreen ? (
           <Pressable
             accessibilityRole="button"
@@ -2819,32 +2855,10 @@ export function WatchPlayerView({
             </View>
           ) : null}
         </View>
-      </Animated.View>
+      </View>
 
-      <ScrollView
-        key="content"
-        style={[styles.content, fullscreen ? { opacity: 0 } : null]}
-        pointerEvents={fullscreen ? 'none' : 'auto'}
-        accessibilityElementsHidden={fullscreen}
-        importantForAccessibility={fullscreen ? 'no-hide-descendants' : 'auto'}
-        onScroll={(event) => {
-          // While fullscreen the page behind is hidden; ignoring its scroll
-          // events keeps the exit offset intact, so leaving fullscreen puts
-          // the picture back exactly where it sat in the page instead of
-          // wherever the rotated layout happened to clamp the scroll to.
-          if (fullscreenRef.current) return
-          stackScrollY.value = event.nativeEvent.contentOffset.y
-        }}
-        scrollEventThrottle={16}
-        contentContainerStyle={{
-          paddingTop: insets.top + 12 + stackHeight + 12,
-          paddingHorizontal: 16,
-          paddingBottom: aboveTabBar(insets.bottom),
-          gap: 16,
-        }}
-        keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}
-      >
+      {!fullscreen ? (
+        <>
         {source.kind === 'youtube' ? (
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, paddingHorizontal: 4, minHeight: 24 }}>
             {loadingCaptions ? (
@@ -3362,6 +3376,8 @@ export function WatchPlayerView({
           icon={<ArrowLeft size={16} weight="bold" />}
           onPress={() => backRef.current()}
         />
+        </>
+      ) : null}
       </ScrollView>
 
 
@@ -3895,12 +3911,8 @@ export function WatchPlayerView({
 const styles = StyleSheet.create({
   root: { flex: 1 },
   stackFullscreen: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    zIndex: 10,
+    flex: 1,
+    width: '100%',
     backgroundColor: '#000',
   },
   cardFullscreen: {
@@ -3924,6 +3936,10 @@ const styles = StyleSheet.create({
   pictureInline: {
     width: '100%',
     aspectRatio: 16 / 9,
+    // YouTube refuses to display an embedded player smaller than 200×200.
+    // A narrow phone gives a 16:9 card less height than that; the extra
+    // height becomes letterboxing around the picture instead of a dead player.
+    minHeight: 210,
     backgroundColor: '#000',
     overflow: 'hidden',
     position: 'relative',

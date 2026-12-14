@@ -24,11 +24,35 @@ export function aboveTabBar(bottomInset: number): number {
 }
 
 /**
- * Height of the floating cast miniplayer at a given window width. Mirrors the
- * card geometry in miniplayer-view (width capped at 230 / 62% of the screen,
- * 16:9 picture plus a 48px bar) so pages can reserve room for its dock spot.
+ * Geometry of the floating cast miniplayer. Kept here so the overlay and the
+ * pages reserving room for its dock spot cannot drift apart.
  */
-export function miniPlayerHeight(windowWidth: number): number {
-  const width = Math.min(230, Math.floor(windowWidth * 0.62))
-  return Math.round((width * 9) / 16) + 48
+export const MINI_PLAYER_BAR_HEIGHT = 48
+/** YouTube will not display an embedded player smaller than 200×200. */
+const MINI_PLAYER_MIN_WIDTH = 208
+const MINI_PLAYER_MAX_WIDTH = 230
+const YOUTUBE_MIN_VIEWPORT_HEIGHT = 210
+
+/** Width of the floating cast at a given window width, capped for phones. */
+export function miniPlayerWidth(windowWidth: number): number {
+  // A YouTube cast needs a full-size embed viewport, so the card cannot
+  // shrink below its minimum even on a narrow phone.
+  return Math.max(
+    MINI_PLAYER_MIN_WIDTH,
+    Math.min(MINI_PLAYER_MAX_WIDTH, Math.floor(windowWidth * 0.62)),
+  )
+}
+
+/**
+ * Height of the floating cast miniplayer. Audio and file casts keep the
+ * compact 16:9 body; a YouTube cast reserves the embed's minimum viewport
+ * height (the extra space letterboxes the picture in black).
+ */
+export function miniPlayerHeight(windowWidth: number, youtube = false): number {
+  const width = miniPlayerWidth(windowWidth)
+  const aspectHeight = Math.round((width * 9) / 16)
+  const videoHeight = youtube
+    ? Math.max(YOUTUBE_MIN_VIEWPORT_HEIGHT, aspectHeight)
+    : aspectHeight
+  return videoHeight + MINI_PLAYER_BAR_HEIGHT
 }

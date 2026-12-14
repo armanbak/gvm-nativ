@@ -71,7 +71,11 @@ export function Page({
     // With a cast miniplayer docked above the tab bar, reserve its height too
     // so the last rows can scroll clear of it.
     aboveNav && {
-      paddingBottom: aboveTabBar(insets.bottom) + (mini.session ? miniPlayerHeight(width) + 12 : 0),
+      paddingBottom:
+        aboveTabBar(insets.bottom) +
+        (mini.session
+          ? miniPlayerHeight(width, mini.session.kind === 'youtube') + 12
+          : 0),
     },
     pad && { paddingTop: 16 },
     contentStyle,

@@ -10,18 +10,32 @@ import {
 import { useFocusEffect, usePathname } from 'expo-router'
 import {
   ArrowLeft,
-  FastForward,
+  ArrowClockwise,
+  ArrowCounterClockwise,
+  CaretDown,
+  CaretRight,
+  CheckCircle,
+  ListPlus,
   MusicNote,
   Pause,
   PictureInPicture,
   Play,
-  Rewind,
   SlidersHorizontal,
+  Sparkle,
   X,
 } from 'phosphor-react-native'
-import { detectSeparableVerb, type CaptionCue } from '@wortschatz/shared'
+import {
+  PLAYER_SEEK_OPTIONS,
+  aiWordToWord,
+  detectSeparableVerb,
+  normalizeGermanLemma,
+  type CaptionCue,
+  type PlayerSeekSeconds,
+} from '@wortschatz/shared'
 import type { VideoDownload } from '@/lib/downloads'
 import { updateVideoDownloadPosition } from '@/lib/downloads'
+import { createWord, listLemmas } from '@/lib/words'
+import { resolveVideoSection } from '@/lib/videos'
 import type { MiniPlayerSession } from '@/state/miniplayer'
 import { NAV_ITEMS } from '@/features/navigation/nav-items'
 import { useApp } from '@/state/app-provider'
@@ -40,6 +54,7 @@ import {
   endInteractiveAi,
   loadVideoQueue,
   persianErrorMessage,
+  requestMeaningForSelection,
   requestPersianOnly,
   saveVideoQueue,
   type QueueItem,
@@ -149,9 +164,30 @@ export function AudioPlayerView({
     })
   }
 
+  // How large the preview subtitle reads. Kept separately from the video
+  // overlay's layout: audio has no stage geometry to remember and its card
+  // wants a comfortable reading size on its own.
+  const [subtitleSize, setSubtitleSize] = useState(24)
+  useEffect(() => {
+    let cancelled = false
+    void kvGet('audio.subtitle.size.v1').then((value) => {
+      const parsed = Number(value)
+      if (!cancelled && Number.isFinite(parsed) && parsed > 0) {
+        setSubtitleSize(Math.min(34, Math.max(16, Math.round(parsed))))
+      }
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  function changeSubtitleSize(size: number): void {
+    setSubtitleSize(size)
+    void kvSet('audio.subtitle.size.v1', String(size))
+  }
+
   // Word-tap meaning bubble, mirroring the video player's: separable-verb
-  // detection, cache first, then the instant-Persian request. The queue
-  // half of the video flow does not exist here, so words are not queued.
+  // detection, cache first, then the instant-Persian request.
   const [bubble, setBubble] = useState<{
     id: number
     word: string
@@ -170,12 +206,25 @@ export function AudioPlayerView({
   const [aiSeed, setAiSeed] = useState<{ word: string; sentence: string } | null>(null)
   const [optionsOpen, setOptionsOpen] = useState(false)
   const [queueNotice, setQueueNotice] = useState<string | null>(null)
+  // Queue panel state, matching the video player: collapsible card, a pending
+  // "Explain" lookup, and the AI sheet a queued word is sent to.
+  const [queuePanelOpen, setQueuePanelOpen] = useState(true)
+  const [fetchingQueue, setFetchingQueue] = useState(false)
+  const [resolving, setResolving] = useState(false)
+  const [wordSheet, setWordSheet] = useState<{
+    selection: string
+    sentence: string
+    cue?: string
+    sectionIds: string[]
+    itemId?: string
+  } | null>(null)
 
   // Word queue, the same store the video player uses (per-video persisted
   // list keyed by the yt: cache key this audio shares with its video).
   const cacheKey = `yt:${download.videoId}`
   const [queue, setQueue] = useState<QueueItem[]>([])
   const queueRef = useRef<QueueItem[]>([])
+  const autoFetchAttempted = useRef('')
   useEffect(() => {
     queueRef.current = queue
   }, [queue])
@@ -190,6 +239,18 @@ export function AudioPlayerView({
     // One load per audio file.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  // Auto-fetch, same rule as the video player: once a batch is ready, look
+  // its meanings up and save them on its own.
+  useEffect(() => {
+    if (!settings.autoFetchMeanings || fetchingQueue) return
+    if (queue.length < settings.autoFetchBatchSize) return
+    const signature = queue.map((item) => item.id).sort().join(',')
+    if (autoFetchAttempted.current === signature) return
+    autoFetchAttempted.current = signature
+    void fetchQueueMeanings()
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- fetchQueueMeanings reads refs
+  }, [settings.autoFetchMeanings, settings.autoFetchBatchSize, queue, fetchingQueue])
 
   function patchQueuePersian(
     word: string,
@@ -297,8 +358,8 @@ export function AudioPlayerView({
       videoId: download.videoId,
       videoTitle: download.title,
       time: atTime,
-      groupId: null,
-      categoryId: null,
+      groupId: download.groupId,
+      categoryId: download.categoryId,
       videoKey: cacheKey,
       infinitive:
         detected && detected.infinitive.toLocaleLowerCase('de') !== normalized
@@ -323,6 +384,98 @@ export function AudioPlayerView({
       .filter((item) => item.sentence === sentence)
       .map((item) => item.surface.toLocaleLowerCase('de'))
     return words.length > 0 ? new Set(words) : undefined
+  }
+
+  /* -------------------------------- queue ---------------------------------- */
+
+  /**
+   * Where a queued word files. The download's current assignment wins over
+   * the snapshot taken when the word was tapped, mirroring how the video
+   * player prefers the shelf it is playing from.
+   */
+  async function queueDestinationFor(item: QueueItem) {
+    if (!profile) return null
+    return resolveVideoSection(profile.id, {
+      groupId: download.groupId ?? item.groupId,
+      categoryId: download.categoryId ?? item.categoryId,
+      title: download.title || item.videoTitle || 'Audio words',
+    })
+  }
+
+  /** Opens the same AI word sheet the video queue's Explain button uses. */
+  async function openQueueWordSheet(item: QueueItem): Promise<void> {
+    if (!profile || resolving) return
+    setResolving(true)
+    try {
+      const dest = await queueDestinationFor(item)
+      setWordSheet({
+        selection: item.infinitive ?? item.surface,
+        sentence: item.sentence,
+        cue: item.cue ?? undefined,
+        sectionIds: dest ? [dest.sectionId] : [],
+        itemId: item.id,
+      })
+    } finally {
+      setResolving(false)
+    }
+  }
+
+  /** Looks up and saves every queued word to the library, like the video. */
+  async function fetchQueueMeanings(): Promise<void> {
+    if (!profile || fetchingQueue) return
+    const items = [...queueRef.current]
+    if (items.length === 0) return
+    setFetchingQueue(true)
+    setQueueNotice(null)
+    let saved = 0
+    let skipped = 0
+    let failed = 0
+    const done = new Set<string>()
+    try {
+      const existing = new Set((await listLemmas(profile.id)).map(normalizeGermanLemma))
+      for (const item of items) {
+        try {
+          const answers = await requestMeaningForSelection(profile.id, {
+            selection: item.infinitive ?? item.surface,
+            context: item.sentence,
+            cue: item.cue ?? undefined,
+            model: settings.defaultModel,
+          })
+          const answer = answers[0]
+          if (!answer) {
+            failed += 1
+            continue
+          }
+          const key = normalizeGermanLemma(answer.lemma)
+          if (existing.has(key)) {
+            skipped += 1
+            done.add(item.id)
+            continue
+          }
+          const dest = await queueDestinationFor(item)
+          await createWord(profile.id, aiWordToWord(answer), dest ? [dest.sectionId] : [], [])
+          existing.add(key)
+          done.add(item.id)
+          saved += 1
+        } catch {
+          failed += 1
+        }
+      }
+      const next = queueRef.current.filter((item) => !done.has(item.id))
+      setQueue(next)
+      void saveVideoQueue(cacheKey, next)
+      setQueueNotice(
+        [
+          saved > 0 ? `Saved ${saved} word${saved === 1 ? '' : 's'}.` : null,
+          skipped > 0 ? `${skipped} already in the library.` : null,
+          failed > 0 ? `${failed} could not be fetched.` : null,
+        ]
+          .filter(Boolean)
+          .join(' ') || 'Nothing was saved.',
+      )
+    } finally {
+      setFetchingQueue(false)
+    }
   }
 
   /** Word tap shared by the preview card and the transcript, honouring the
@@ -627,10 +780,149 @@ export function AudioPlayerView({
   // Preview card: the active line plus the following ones, counted by the
   // same subtitle-lines setting the video player uses (1 = active line only).
   const previewStart = activeCue >= 0 ? activeCue : 0
-  const previewCues = download.cues.slice(
-    previewStart,
-    previewStart + Math.max(1, settings.subtitleLines),
-  )
+  const previewLineCount = Math.max(1, settings.subtitleLines)
+  const previewCues = download.cues.slice(previewStart, previewStart + previewLineCount)
+  const subtitleLineHeight = Math.round(subtitleSize * 1.375)
+  // Give the card a stable floor for the configured number of lines so cue
+  // changes do not make the queue and transcript below it jump around while
+  // the reader is listening.
+  const previewMinHeight = previewLineCount * subtitleLineHeight + (previewLineCount - 1) * 6 + 32
+  const seekStep = settings.playerSeekSeconds
+
+  // The queue card matches the video player's panel exactly.
+  const panelCardStyle = {
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    backgroundColor: theme.colors.surface,
+    padding: 16,
+    shadowColor: '#14161e',
+    shadowOpacity: theme.mode === 'dark' ? 0.25 : 0.05,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 1 },
+    elevation: 1,
+  } as const
+
+  const queuePanel =
+    queue.length > 0 ? (
+      <View style={panelCardStyle}>
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 8,
+          }}
+        >
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <ListPlus size={20} weight="bold" color={theme.colors.text} />
+            <AppText size="lg" weight="700">
+              Queue
+            </AppText>
+            <AppText
+              size="xs"
+              weight="700"
+              muted
+              style={{ letterSpacing: 0.9, textTransform: 'uppercase' }}
+            >
+              {`${queue.length}/${settings.queueLimit}`}
+            </AppText>
+          </View>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+            <Button
+              title="Clear"
+              variant="ghost"
+              small
+              onPress={() => {
+                setQueue([])
+                void saveVideoQueue(cacheKey, [])
+                setQueueNotice(null)
+              }}
+            />
+            <IconButton
+              size={36}
+              accessibilityLabel={queuePanelOpen ? 'Collapse queue' : 'Expand queue'}
+              icon={
+                queuePanelOpen ? (
+                  <CaretDown size={18} color={theme.colors.textMuted} />
+                ) : (
+                  <CaretRight size={18} color={theme.colors.textMuted} />
+                )
+              }
+              onPress={() => setQueuePanelOpen((value) => !value)}
+            />
+          </View>
+        </View>
+        {queuePanelOpen ? (
+          <>
+            {queue.length >= settings.queueLimit ? (
+              <AppText size="sm" muted style={{ marginTop: 8 }}>
+                Queue is full — clear it or raise the limit in Settings → Video.
+              </AppText>
+            ) : null}
+            <View style={{ marginTop: 12, gap: 8 }}>
+              {queue.map((item) => {
+                const unit = item.infinitive ?? item.surface
+                const tappedLabel =
+                  item.infinitive && item.infinitive !== item.surface ? item.sentence : null
+                return (
+                  <View
+                    key={item.id}
+                    style={{
+                      borderRadius: theme.radius.control,
+                      borderWidth: 1,
+                      borderColor: theme.colors.border,
+                      backgroundColor: theme.colors.surface2,
+                      paddingHorizontal: 12,
+                      paddingVertical: 8,
+                    }}
+                  >
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                      <View style={{ flex: 1, minWidth: 0 }}>
+                        <AppText size="base" weight="600" numberOfLines={1}>
+                          {unit}
+                        </AppText>
+                        {tappedLabel ? (
+                          <AppText size="sm" muted numberOfLines={1}>
+                            {tappedLabel}
+                          </AppText>
+                        ) : null}
+                      </View>
+                      <Button
+                        title="Explain"
+                        variant="ghost"
+                        small
+                        icon={<Sparkle size={16} weight="bold" />}
+                        disabled={fetchingQueue || resolving}
+                        onPress={() => void openQueueWordSheet(item)}
+                      />
+                      <IconButton
+                        size={36}
+                        accessibilityLabel={`Remove ${unit} from the queue`}
+                        icon={<X size={18} color={theme.colors.textMuted} />}
+                        onPress={() => {
+                          const next = queue.filter((row) => row.id !== item.id)
+                          setQueue(next)
+                          void saveVideoQueue(cacheKey, next)
+                        }}
+                      />
+                    </View>
+                  </View>
+                )
+              })}
+            </View>
+            <Button
+              title={fetchingQueue ? 'Looking up…' : `Look up all ${queue.length}`}
+              variant="primary"
+              full
+              style={{ marginTop: 12 }}
+              disabled={fetchingQueue}
+              onPress={() => void fetchQueueMeanings()}
+            />
+          </>
+        ) : null}
+      </View>
+    ) : null
 
   return (
     <Page background>
@@ -712,120 +1004,8 @@ export function AudioPlayerView({
           </AppText>
         </View>
 
-        <View
-          style={[
-            styles.subtitleCard,
-            {
-              backgroundColor: theme.colors.surface,
-              borderColor: theme.colors.border,
-              borderRadius: theme.radius.card,
-            },
-          ]}
-        >
-          {download.cues.length === 0 ? (
-            <AppText size="sm" muted center>
-              No subtitles were saved with this audio.
-            </AppText>
-          ) : (
-            <>
-              {activeCue < 0 ? (
-                <AppText size="lg" weight="700" center muted leading={1.4}>
-                  —
-                </AppText>
-              ) : null}
-              {previewCues.map((cue, index) => {
-                const isActive = activeCue >= 0 && index === 0
-                return (
-                  <SubtitleText
-                    key={`${cue.start}-${previewStart + index}`}
-                    text={cue.text}
-                    queued={queuedFor(cue.text)}
-                    size={isActive ? 'lg' : 'sm'}
-                    content
-                    weight={isActive ? '700' : '500'}
-                    color={isActive ? theme.colors.text : theme.colors.textMuted}
-                    center
-                    lineHeight={isActive ? 31 : 22}
-                    onTap={(word) =>
-                      tapAudioWord(word, cue.text, previewStart + index, undefined, false)
-                    }
-                  />
-                )
-              })}
-            </>
-          )}
-        </View>
-
-        {queueNotice ? (
-          <AppText size="sm" color={theme.colors.dangerStrong}>
-            {queueNotice}
-          </AppText>
-        ) : null}
-
-        {queue.length > 0 ? (
-          <View style={{ gap: 8 }}>
-            <AppText size="xs" weight="700" muted style={{ letterSpacing: 0.9 }}>
-              QUEUE ({queue.length})
-            </AppText>
-            {queue.map((item) => (
-              <View
-                key={item.id}
-                style={{
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  gap: 8,
-                  borderWidth: 1,
-                  borderColor: theme.colors.border,
-                  backgroundColor: theme.colors.surface,
-                  borderRadius: theme.radius.control,
-                  paddingHorizontal: 12,
-                  paddingVertical: 8,
-                }}
-              >
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`${item.surface}${item.persian ? `, ${item.persian}` : ''}`}
-                  style={{ flex: 1, minWidth: 0, gap: 2 }}
-                  onPress={() => {
-                    const idx = download.cues.findIndex((c) => c.text === item.sentence)
-                    if (idx >= 0) {
-                      void openAudioBubble(item.surface, idx, undefined)
-                    } else if (item.time !== null) {
-                      void player.seekTo(item.time).catch(() => undefined)
-                    }
-                  }}
-                >
-                  <AppText size="sm" weight="600" numberOfLines={1}>
-                    {item.surface}
-                  </AppText>
-                  {settings.showPersian ? (
-                    item.persian ? (
-                      <AppText
-                        size="sm"
-                        content
-                        numberOfLines={2}
-                        style={{ writingDirection: 'rtl', textAlign: 'right' }}
-                      >
-                        {item.persian}
-                      </AppText>
-                    ) : (
-                      <AppText size="xs" muted>
-                        {item.persianStatus === 'failed' ? 'Meaning unavailable' : 'Loading meaning…'}
-                      </AppText>
-                    )
-                  ) : null}
-                </Pressable>
-                <IconButton
-                  size={32}
-                  accessibilityLabel={`Remove ${item.surface} from queue`}
-                  icon={<X size={15} color={theme.colors.textMuted} />}
-                  onPress={() => toggleQueue(item.surface, item.sentence, item.time ?? 0)}
-                />
-              </View>
-            ))}
-          </View>
-        ) : null}
-
+        {/* Transport comes before the subtitle card so a changing cue can
+            never push the seek bar or the buttons around while listening. */}
         <View style={{ gap: 4 }}>
           <Slider
             label="Seek"
@@ -848,13 +1028,20 @@ export function AudioPlayerView({
         <View style={styles.transport}>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Back 15 seconds"
-            onPress={() => seekBy(-15)}
-            style={({ pressed }) => [styles.skipButton, { opacity: pressed ? 0.65 : 1 }]}
+            accessibilityLabel={`Back ${seekStep} seconds`}
+            onPress={() => seekBy(-seekStep)}
+            style={({ pressed }) => [
+              styles.skipButton,
+              {
+                borderColor: theme.colors.border,
+                backgroundColor: theme.colors.surface,
+                opacity: pressed ? 0.65 : 1,
+              },
+            ]}
           >
-            <Rewind size={22} weight="fill" color={theme.colors.text} />
-            <AppText size="xs" weight="700" muted>
-              15
+            <ArrowCounterClockwise size={19} weight="bold" color={theme.colors.text} />
+            <AppText size="xs" weight="700" muted style={{ fontVariant: ['tabular-nums'] }}>
+              {`${seekStep}s`}
             </AppText>
           </Pressable>
           <Pressable
@@ -878,15 +1065,27 @@ export function AudioPlayerView({
           </Pressable>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Forward 15 seconds"
-            onPress={() => seekBy(15)}
-            style={({ pressed }) => [styles.skipButton, { opacity: pressed ? 0.65 : 1 }]}
+            accessibilityLabel={`Forward ${seekStep} seconds`}
+            onPress={() => seekBy(seekStep)}
+            style={({ pressed }) => [
+              styles.skipButton,
+              {
+                borderColor: theme.colors.border,
+                backgroundColor: theme.colors.surface,
+                opacity: pressed ? 0.65 : 1,
+              },
+            ]}
           >
-            <FastForward size={22} weight="fill" color={theme.colors.text} />
-            <AppText size="xs" weight="700" muted>
-              15
+            <AppText size="xs" weight="700" muted style={{ fontVariant: ['tabular-nums'] }}>
+              {`${seekStep}s`}
             </AppText>
+            <ArrowClockwise size={19} weight="bold" color={theme.colors.text} />
           </Pressable>
+        </View>
+
+        {/* Speed sits on its own line so the play button stays dead centre
+            between two equal skip pills at every font size and setting. */}
+        <View style={{ alignItems: 'center' }}>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={`Playback speed ${rate}x`}
@@ -901,10 +1100,69 @@ export function AudioPlayerView({
             ]}
           >
             <AppText size="sm" weight="700" style={{ fontVariant: ['tabular-nums'] }}>
-              {rate}×
+              {`${rate}× speed`}
             </AppText>
           </Pressable>
         </View>
+
+        <View
+          style={[
+            styles.subtitleCard,
+            {
+              minHeight: previewMinHeight,
+              backgroundColor: theme.colors.surface,
+              borderColor: theme.colors.border,
+              borderRadius: theme.radius.card,
+            },
+          ]}
+        >
+          {download.cues.length === 0 ? (
+            <AppText size="sm" muted center>
+              No subtitles were saved with this audio.
+            </AppText>
+          ) : (
+            <>
+              {previewCues.map((cue, index) => {
+                const isActive = activeCue >= 0 && index === 0
+                return (
+                  <SubtitleText
+                    key={`${cue.start}-${previewStart + index}`}
+                    text={cue.text}
+                    queued={queuedFor(cue.text)}
+                    fontSize={subtitleSize}
+                    content
+                    weight={isActive ? '700' : '500'}
+                    color={isActive ? theme.colors.text : theme.colors.textMuted}
+                    center
+                    lineHeight={subtitleLineHeight}
+                    // Hand the tap's page point to the bubble: without it the
+                    // popover falls back to the centre of the screen, far from
+                    // the word the reader actually touched.
+                    onTap={(word, point) =>
+                      tapAudioWord(word, cue.text, previewStart + index, point, false)
+                    }
+                  />
+                )
+              })}
+            </>
+          )}
+        </View>
+
+        {queueNotice ? (
+          <View style={{ flexDirection: 'row', gap: 7, alignItems: 'flex-start' }}>
+            <CheckCircle size={17} color={theme.colors.success} style={{ marginTop: 2 }} />
+            <AppText size="sm" muted style={{ flex: 1 }}>
+              {queueNotice}
+            </AppText>
+            <IconButton
+              accessibilityLabel="Dismiss notice"
+              icon={<X size={14} color={theme.colors.textMuted} />}
+              onPress={() => setQueueNotice(null)}
+            />
+          </View>
+        ) : null}
+
+        {queuePanel}
 
         {status.isBuffering ? (
           <AppText size="xs" muted center>
@@ -1049,6 +1307,43 @@ export function AudioPlayerView({
               })
             }
           />
+          <View>
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 8,
+              }}
+            >
+              <AppText size="xs" weight="700" muted style={{ letterSpacing: 0.9 }}>
+                Subtitle size
+              </AppText>
+              <AppText size="xs" weight="600" muted style={{ fontVariant: ['tabular-nums'] }}>
+                {`${subtitleSize}px`}
+              </AppText>
+            </View>
+            <View style={{ marginTop: 8 }}>
+              <Slider
+                label="Subtitle size"
+                value={subtitleSize}
+                min={16}
+                max={34}
+                onChange={changeSubtitleSize}
+              />
+            </View>
+          </View>
+          <Select
+            label="Rewind / forward step"
+            value={String(settings.playerSeekSeconds)}
+            options={PLAYER_SEEK_OPTIONS.map((value) => ({
+              value: String(value),
+              label: `${value} seconds`,
+            }))}
+            onChange={(value) =>
+              updateSettings({ playerSeekSeconds: Number(value) as PlayerSeekSeconds })
+            }
+          />
           <Select
             label="Word tap"
             value={settings.subtitleTap}
@@ -1104,6 +1399,25 @@ export function AudioPlayerView({
           setBubble(null)
         }}
       />
+
+      <AiWordSheet
+        visible={wordSheet !== null}
+        onClose={() => setWordSheet(null)}
+        mode="save"
+        task="meaning_for_selection"
+        initial={wordSheet?.selection ?? ''}
+        context={wordSheet?.sentence}
+        cue={wordSheet?.cue}
+        sectionIds={wordSheet?.sectionIds ?? []}
+        onSaved={(count) => {
+          setQueueNotice(`${count} word${count === 1 ? '' : 's'} saved to your library.`)
+          if (wordSheet?.itemId) {
+            const next = queueRef.current.filter((item) => item.id !== wordSheet.itemId)
+            setQueue(next)
+            void saveVideoQueue(cacheKey, next)
+          }
+        }}
+      />
     </Page>
   )
 }
@@ -1123,9 +1437,19 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 18,
+    gap: 12,
   },
-  skipButton: { alignItems: 'center', gap: 1, width: 52, paddingVertical: 6 },
+  skipButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    height: 44,
+    minWidth: 78,
+    paddingHorizontal: 12,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
   playButton: {
     width: 68,
     height: 68,
@@ -1138,13 +1462,13 @@ const styles = StyleSheet.create({
     elevation: 5,
   },
   rateButton: {
-    minWidth: 52,
-    height: 38,
+    minWidth: 96,
+    height: 36,
     borderRadius: 999,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 10,
+    paddingHorizontal: 14,
   },
   transcript: { borderWidth: 1, padding: 8, gap: 2 },
 })

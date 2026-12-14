@@ -22,6 +22,8 @@ interface YouTubePlayerProps {
   paused?: boolean
   /** Start playing as soon as the player is ready. */
   autoPlay?: boolean
+  /** Mount the WebView immediately, skipping the tap-to-load facade. */
+  autoStart?: boolean
   startSeconds?: number
   playbackRate?: number
   quality?: string
@@ -190,6 +192,7 @@ export function YouTubePlayer({
   toggleSignal,
   paused = false,
   autoPlay = true,
+  autoStart = false,
   startSeconds = 0,
   playbackRate,
   quality,
@@ -220,8 +223,9 @@ export function YouTubePlayer({
   const [playerError, setPlayerError] = useState<number | null>(null)
   const [slow, setSlow] = useState(false)
   const [retry, setRetry] = useState(0)
-  // Web facade: no WebView/iframe exists until the reader taps play.
-  const [started, setStarted] = useState(false)
+  // Web facade: no WebView/iframe exists until the reader taps play (or the
+  // host mounts a cast that has no room for a facade).
+  const [started, setStarted] = useState(autoStart)
   const [thumbFailed, setThumbFailed] = useState(false)
   const startedRef = useRef(false)
 
@@ -498,7 +502,8 @@ export function YouTubePlayer({
 }
 
 const styles = StyleSheet.create({
-  stage: { width: '100%', aspectRatio: 16 / 9, overflow: 'hidden' },
+  // YouTube will not display an embedded player under 200×200 CSS pixels.
+  stage: { width: '100%', aspectRatio: 16 / 9, minHeight: 210, overflow: 'hidden' },
   fillStage: { flex: 1, width: '100%', overflow: 'hidden' },
   web: { flex: 1, backgroundColor: '#000' },
   loading: { alignItems: 'center', justifyContent: 'center' },

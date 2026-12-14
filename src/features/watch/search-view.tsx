@@ -240,6 +240,7 @@ export function WatchSearchView({
   onUnfollowChannel?: (channelId: string) => void
 }) {
   const { theme, profile } = useApp()
+  const { width: windowWidth } = useWindowDimensions()
   const [type, setType] = useState<YoutubeSearchType>('all')
   const [sort, setSort] = useState<YoutubeSearchSort>('relevance')
   const [uploaded, setUploaded] = useState<YoutubeSearchUpload>('any')
@@ -662,8 +663,20 @@ export function WatchSearchView({
 
   return (
     <View style={{ marginTop: 16, gap: 24 }}>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-end', justifyContent: 'space-between', gap: 12 }}>
-        <View style={{ flex: 1, minWidth: 0 }}>
+      <View
+        style={{
+          // The type switcher has five options; side by side with the title
+          // on a phone it squeezed the left column into one character per
+          // line. Stack them on narrow screens and give the switcher a row
+          // of its own.
+          flexDirection: windowWidth >= 720 ? 'row' : 'column',
+          flexWrap: 'wrap',
+          alignItems: windowWidth >= 720 ? 'flex-end' : 'stretch',
+          justifyContent: 'space-between',
+          gap: 12,
+        }}
+      >
+        <View style={{ flex: windowWidth >= 720 ? 1 : undefined, minWidth: 0 }}>
           <AppText
             size="xs"
             weight="700"

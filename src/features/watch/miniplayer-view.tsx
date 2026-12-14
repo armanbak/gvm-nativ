@@ -18,16 +18,16 @@ import { MusicNote, Pause, Play, X } from 'phosphor-react-native'
 import { useApp } from '@/state/app-provider'
 import { useMiniPlayer, type MiniPlayerSession } from '@/state/miniplayer'
 import { updateVideoDownloadPosition } from '@/lib/downloads'
-import { aboveTabBar } from '@/theme/chrome'
+import {
+  MINI_PLAYER_BAR_HEIGHT,
+  aboveTabBar,
+  miniPlayerHeight,
+  miniPlayerWidth,
+} from '@/theme/chrome'
 import { AppText } from '@/components/ui/text'
 import { IconButton } from '@/components/ui/button'
 import { YouTubePlayer } from './youtube-player'
 import { UploadPlayer } from './upload-player'
-
-/** Width of the floating cast card, capped for small phones. */
-function miniWidth(screenWidth: number): number {
-  return Math.min(230, Math.floor(screenWidth * 0.62))
-}
 
 /**
  * The movable miniplayer ("cast") overlay: a small floating player card that
@@ -49,7 +49,6 @@ function MiniPlayerCard({ session }: { session: MiniPlayerSession }) {
   const insets = useSafeAreaInsets()
   const { width: screenWidth, height: screenHeight } = useWindowDimensions()
   const [playing, setPlaying] = useState(session.playing)
-  const [toggleSignal, setToggleSignal] = useState<{ nonce: number } | null>(null)
   const [position, setPosition] = useState<{ x: number; y: number } | null>(null)
   const dragBase = useRef({ x: 0, y: 0 })
   const movedRef = useRef(false)
@@ -66,10 +65,10 @@ function MiniPlayerCard({ session }: { session: MiniPlayerSession }) {
     mountedAtRef.current = Date.now()
   }, [])
 
-  const width = miniWidth(screenWidth)
-  const videoHeight = Math.round((width * 9) / 16)
-  const barHeight = 48
-  const height = videoHeight + barHeight
+  const width = miniPlayerWidth(screenWidth)
+  const barHeight = MINI_PLAYER_BAR_HEIGHT
+  const height = miniPlayerHeight(screenWidth, session.kind === 'youtube')
+  const videoHeight = height - barHeight
 
   const defaultPosition = useMemo(
     () => ({
@@ -90,14 +89,6 @@ function MiniPlayerCard({ session }: { session: MiniPlayerSession }) {
     }),
     [current.x, current.y, screenWidth, screenHeight, width, height, insets.top],
   )
-
-  // Mount the YouTube WebView right away (it starts behind a facade otherwise).
-  useEffect(() => {
-    if (session.kind !== 'youtube') return
-    const timer = setTimeout(() => setToggleSignal({ nonce: 1 }), 0)
-    return () => clearTimeout(timer)
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per session
-  }, [])
 
   // Gesture-handler Pan (not RN PanResponder): the card's inner Pressables
   // and the expo-video surface win the RN responder negotiation, which left
@@ -254,9 +245,9 @@ function MiniPlayerCard({ session }: { session: MiniPlayerSession }) {
           <YouTubePlayer
             videoId={session.videoId}
             seekSignal={null}
-            toggleSignal={toggleSignal}
             paused={!playing}
             autoPlay
+            autoStart
             startSeconds={session.startSeconds}
             playbackRate={settings.playerSpeed}
             quality={settings.playerQuality}

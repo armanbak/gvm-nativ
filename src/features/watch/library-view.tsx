@@ -49,7 +49,9 @@ export function LibraryFab({ onAddGroup, onAddVideo }: LibraryFabActions) {
   const [open, setOpen] = useState(false)
   // Lift the FAB clear of the docked cast miniplayer, which shares this corner.
   const bottom =
-    tabBarHeight(insets.bottom) + 24 + (mini.session ? miniPlayerHeight(width) + 12 : 0)
+    tabBarHeight(insets.bottom) +
+    24 +
+    (mini.session ? miniPlayerHeight(width, mini.session.kind === 'youtube') + 12 : 0)
 
   function pill(label: string, Icon: typeof FolderPlus, action: () => void): React.ReactNode {
     return (

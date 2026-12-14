@@ -235,9 +235,9 @@ export function SubtitleOverlay({
             },
             true,
           )
-          // Stay in move mode after a drag (the 10s timeout, a tap on the
-          // captions or the deck's Move button ends the session) — dropping
-          // out after every adjustment made positioning two-handed work.
+          // The adjustment is done: end the session so the player deck (and
+          // its play controls) comes back instead of staying hidden.
+          onMoveModeChangeRef.current?.(false)
         },
         onPanResponderTerminate: () => {
           setDragging(false)
@@ -296,7 +296,8 @@ export function SubtitleOverlay({
           )
           setResizeWidth(null)
           onMoveRef.current?.({ ...layoutRef.current, width: nextWidth, x: centreX }, true)
-          // Stay in move mode (see the drag release).
+          // End the session after a resize too (see the drag release).
+          onMoveModeChangeRef.current?.(false)
         },
         onPanResponderTerminate: () => {
           setResizeWidth(null)
