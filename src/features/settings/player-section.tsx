@@ -23,6 +23,7 @@ import { AppText } from '@/components/ui/text'
 import { Button } from '@/components/ui/button'
 import { SegmentedControl, Select, Slider, Toggle } from '@/components/ui/field'
 import { clearSubtitleLayouts, clearSubtitleSyncs } from '@/features/watch/helpers'
+import { SubdlSection } from './subdl-section'
 
 const PLAYER_THEME_LABELS: Record<PlayerTheme, string> = {
   app: 'Match app',
@@ -208,6 +209,8 @@ export function PlayerSection() {
           onChange={(value) => updateSettings({ subtitleTap: value as SubtitleTap })}
         />
       </Section>
+
+      <SubdlSection />
 
       <Section title="Subtitle position">
         <View style={{ marginBottom: 12 }}>

@@ -61,6 +61,7 @@ import {
   useDownloadRevision,
 } from './download-manager'
 import { WatchPlayerView, type PlayerTarget } from './player-view'
+import { SubdlSubtitlePicker } from './subdl-picker'
 import { WatchEmpty } from './watch-ui'
 
 interface PendingImport {
@@ -110,6 +111,10 @@ export function LocalVideosScreen() {
   const [sheetError, setSheetError] = useState<string | null>(null)
   const [importPasting, setImportPasting] = useState(false)
   const [subsPasting, setSubsPasting] = useState(false)
+  /** SubDL German-subtitle picker open inside the import sheet. */
+  const [subdlInImport, setSubdlInImport] = useState(false)
+  /** SubDL German-subtitle picker open inside the subtitles sheet. */
+  const [subdlInSubs, setSubdlInSubs] = useState(false)
   /**
    * Durable documents copy of the picked file, started in the background at
    * pick time (see pickVideo). Awaited by finalizeImport; deleted if the
@@ -336,6 +341,7 @@ export function LocalVideosScreen() {
       if (!asset) return
       setSheetError(null)
       setImportPasting(false)
+      setSubdlInImport(false)
       setPastedText('')
       setImportTitle(stripExtension(asset.name))
       setImportCategoryId('')
@@ -403,6 +409,7 @@ export function LocalVideosScreen() {
     stagedCopyRef.current = null
     setPendingImport(null)
     setImportPasting(false)
+    setSubdlInImport(false)
     setPastedText('')
     setSheetError(null)
     let uri = pending.uri
@@ -458,6 +465,7 @@ export function LocalVideosScreen() {
     }
     setSubsTarget(null)
     setSubsPasting(false)
+    setSubdlInSubs(false)
     setPastedText('')
     setSheetError(null)
     await reload()
@@ -834,6 +842,7 @@ export function LocalVideosScreen() {
                 onPress={() => {
                   setSheetError(null)
                   setSubsPasting(false)
+                  setSubdlInSubs(false)
                   setPastedText('')
                   setSubsTarget(row)
                 }}
@@ -869,12 +878,13 @@ export function LocalVideosScreen() {
           }
           setPendingImport(null)
           setImportPasting(false)
+          setSubdlInImport(false)
           setPastedText('')
           setSheetError(null)
         }}
         title="Name, category & subtitles"
         description={pendingImport?.name}
-        height={importPasting ? 92 : 82}
+        height={importPasting || subdlInImport ? 92 : 82}
       >
         <View style={{ gap: 10 }}>
           <Input
@@ -908,7 +918,14 @@ export function LocalVideosScreen() {
               {sheetError}
             </AppText>
           ) : null}
-          {importPasting ? (
+          {subdlInImport && pendingImport ? (
+            <SubdlSubtitlePicker
+              initialQuery={importTitle.trim() || stripExtension(pendingImport.name)}
+              fileName={pendingImport.name}
+              onPick={(cues) => finalizeImport(cues)}
+              onBack={() => setSubdlInImport(false)}
+            />
+          ) : importPasting ? (
             <>
               <TextArea
                 label="Subtitles (.vtt or .srt text)"
@@ -944,6 +961,16 @@ export function LocalVideosScreen() {
                 onPress={() => void importWithSubtitleFile()}
               />
               <Button
+                title="Find German subtitles on SubDL"
+                variant="outline"
+                full
+                icon={<CloudArrowDown size={16} weight="bold" />}
+                onPress={() => {
+                  setSheetError(null)
+                  setSubdlInImport(true)
+                }}
+              />
+              <Button
                 title="Paste subtitles"
                 variant="outline"
                 full
@@ -968,6 +995,7 @@ export function LocalVideosScreen() {
         onClose={() => {
           setSubsTarget(null)
           setSubsPasting(false)
+          setSubdlInSubs(false)
           setPastedText('')
           setSheetError(null)
         }}
@@ -979,7 +1007,7 @@ export function LocalVideosScreen() {
               : `${subsTarget.title} · no subtitles attached yet`
             : undefined
         }
-        height={subsPasting ? 85 : 60}
+        height={subsPasting || subdlInSubs ? 92 : 60}
       >
         <View style={{ gap: 10 }}>
           {sheetError ? (
@@ -987,7 +1015,13 @@ export function LocalVideosScreen() {
               {sheetError}
             </AppText>
           ) : null}
-          {subsPasting ? (
+          {subdlInSubs ? (
+            <SubdlSubtitlePicker
+              initialQuery={subsTarget?.title ?? ''}
+              onPick={(cues) => applySubtitles(cues)}
+              onBack={() => setSubdlInSubs(false)}
+            />
+          ) : subsPasting ? (
             <>
               <TextArea
                 label="Subtitles (.vtt or .srt text)"
@@ -1021,6 +1055,16 @@ export function LocalVideosScreen() {
                 full
                 icon={<Subtitles size={16} weight="bold" />}
                 onPress={() => void subsWithSubtitleFile()}
+              />
+              <Button
+                title="Find German subtitles on SubDL"
+                variant="outline"
+                full
+                icon={<CloudArrowDown size={16} weight="bold" />}
+                onPress={() => {
+                  setSheetError(null)
+                  setSubdlInSubs(true)
+                }}
               />
               <Button
                 title="Paste subtitles"
