@@ -7,13 +7,17 @@ import {
   CaretDown,
   Check,
   CheckCircle,
+  DownloadSimple,
   Funnel,
   FolderSimple,
+  ImageSquare,
   List,
   MagnifyingGlass,
+  PencilSimple,
   Plus,
 } from 'phosphor-react-native'
-import type { FollowedChannel } from '@wortschatz/shared'
+import * as ImagePicker from 'expo-image-picker'
+import type { FollowedChannel, YoutubePlaylistSummary } from '@wortschatz/shared'
 import { useApp } from '@/state/app-provider'
 import { rgba } from '@/theme/tokens'
 import { AppText } from '@/components/ui/text'
@@ -23,7 +27,13 @@ import { Dialog } from '@/components/ui/overlay'
 import {
   createLibraryVideo,
   fetchPlaylistPage,
+  playlistCoverUri,
+  playlistDisplayTitle,
+  resetPlaylistCoverToYouTube,
   savePlaylist,
+  setPlaylistCoverFromFile,
+  setPlaylistCustomTitle,
+  type SavedPlaylistLocal,
   type VideoGroupWithVideos,
 } from '@/lib/videos'
 import { parsePlaylistLink } from './helpers'
@@ -381,6 +391,7 @@ export function AddPlaylistSheet({
   const { profile, theme } = useApp()
   const [link, setLink] = useState('')
   const [preview, setPreview] = useState<PlaylistPreview | null>(null)
+  const [customName, setCustomName] = useState('')
   const [groupId, setGroupId] = useState('')
   const [status, setStatus] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -390,6 +401,7 @@ export function AddPlaylistSheet({
     const timer = setTimeout(() => {
       setLink('')
       setPreview(null)
+      setCustomName('')
       setGroupId('')
       setStatus(null)
     }, 0)
@@ -411,14 +423,16 @@ export function AddPlaylistSheet({
     try {
       const page = await fetchPlaylistPage(profile.id, playlistId, null, 1)
       const first = page.videos[0]
+      const title = page.title?.trim() || first?.title || 'YouTube playlist'
       setPreview({
         playlistId,
-        title: page.title?.trim() || first?.title || 'YouTube playlist',
+        title,
         thumbnailUrl: page.thumbnailUrl ?? first?.thumbnailUrl ?? null,
         channelId: page.channelId ?? first?.channelId ?? null,
         channelTitle: page.channelTitle ?? first?.channelTitle ?? '',
         videoCountText: page.videoCountText ?? null,
       })
+      setCustomName(title)
     } catch {
       setStatus('That playlist could not be read. Check the link and try again.')
     } finally {
@@ -431,11 +445,14 @@ export function AddPlaylistSheet({
     setBusy(true)
     setStatus(null)
     try {
+      const cleanName = customName.trim()
       await savePlaylist(profile.id, {
         playlistId: preview.playlistId,
         title: preview.title,
+        customTitle:
+          cleanName && cleanName !== preview.title ? cleanName : undefined,
         groupId: groupId || undefined,
-        groupName: groupId ? undefined : preview.title,
+        groupName: groupId ? undefined : cleanName || preview.title,
         thumbnailUrl: preview.thumbnailUrl,
         channelId: preview.channelId,
         channelTitle: preview.channelTitle || null,
@@ -459,7 +476,7 @@ export function AddPlaylistSheet({
       onClose={onClose}
       title="Add a playlist"
       titleIcon={<List size={20} weight="bold" color={theme.colors.text} />}
-      description="Paste a public YouTube playlist. We fetch its photo, title, channel and video count before saving it to your library."
+      description="Paste a public YouTube playlist. We fetch its photo, title, channel and video count, download the cover onto this phone, then save it under the name you choose."
       radius={24}
       maxWidth={560}
       showClose
@@ -585,6 +602,13 @@ export function AddPlaylistSheet({
               ) : null}
             </View>
             <View style={{ padding: 14, gap: 12 }}>
+              <Input
+                label="Your name for this playlist"
+                value={customName}
+                onChangeText={(value) => setCustomName(value.slice(0, 300))}
+                placeholder="YouTube title"
+                style={{ marginBottom: 0 }}
+              />
               <Select
                 label="Library group"
                 value={groupId}
@@ -610,6 +634,408 @@ export function AddPlaylistSheet({
           </AppText>
         ) : null}
       </View>
+    </Dialog>
+  )
+}
+
+/* ------------------------- save playlist (search) -------------------------- */
+
+/**
+ * Saves a playlist found in search or on a channel page: cover preview, your
+ * own name (prefilled with YouTube's), and the library group. Saving
+ * downloads the cover onto this phone.
+ */
+export function SavePlaylistSheet({
+  visible,
+  onClose,
+  playlist,
+  groups,
+  onSaved,
+}: {
+  visible: boolean
+  onClose: () => void
+  playlist: YoutubePlaylistSummary | null
+  groups: VideoGroupWithVideos[]
+  onSaved?: (displayName: string) => void
+}) {
+  const { profile, theme } = useApp()
+  const [name, setName] = useState('')
+  const [groupId, setGroupId] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [status, setStatus] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!visible) return
+    const timer = setTimeout(() => {
+      setName(playlist?.title ?? '')
+      setGroupId('')
+      setStatus(null)
+    }, 0)
+    return () => clearTimeout(timer)
+  }, [visible, playlist])
+
+  async function save(): Promise<void> {
+    if (!profile || !playlist || busy) return
+    const cleanName = name.trim()
+    if (!cleanName) {
+      setStatus('Give the playlist a name first.')
+      return
+    }
+    setBusy(true)
+    setStatus(null)
+    try {
+      await savePlaylist(profile.id, {
+        playlistId: playlist.playlistId,
+        title: playlist.title,
+        customTitle: cleanName !== playlist.title ? cleanName : undefined,
+        groupId: groupId || undefined,
+        groupName: groupId ? undefined : cleanName,
+        thumbnailUrl: playlist.thumbnailUrl,
+        channelId: playlist.channelId,
+        channelTitle: playlist.channelTitle || null,
+        videoCountText: playlist.videoCountText,
+      })
+      onSaved?.(cleanName)
+      onClose()
+    } catch {
+      setStatus('That playlist could not be saved. Try again in a moment.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const { width } = useWindowDimensions()
+  const wide = width >= 640
+  return (
+    <Dialog
+      visible={visible && playlist !== null}
+      onClose={onClose}
+      title="Save playlist"
+      titleIcon={<BookmarkSimple size={20} weight="bold" color={theme.colors.text} />}
+      description="Name it your way — the cover is downloaded onto this phone, so it stays put offline."
+      radius={24}
+      maxWidth={520}
+      showClose
+      footer={
+        <View
+          style={{
+            flexDirection: wide ? 'row' : 'column-reverse',
+            gap: 8,
+            justifyContent: 'flex-end',
+          }}
+        >
+          <Button title="Cancel" variant="outline" onPress={onClose} />
+          <Button
+            title={busy ? 'Saving…' : 'Save playlist'}
+            variant="primary"
+            icon={<Plus size={17} weight="bold" />}
+            disabled={busy || !name.trim()}
+            onPress={() => void save()}
+          />
+        </View>
+      }
+    >
+      {playlist ? (
+        <View style={{ marginTop: 16, gap: 12 }}>
+          <View
+            style={{
+              borderWidth: 1,
+              borderColor: theme.colors.border,
+              borderRadius: 16,
+              overflow: 'hidden',
+              backgroundColor: theme.colors.surface2,
+            }}
+          >
+            <View style={{ aspectRatio: 16 / 9, backgroundColor: theme.colors.surface2 }}>
+              {playlist.thumbnailUrl ? (
+                <Image
+                  source={{ uri: playlist.thumbnailUrl }}
+                  style={{ width: '100%', height: '100%' }}
+                  contentFit="cover" transition={120}
+                />
+              ) : (
+                <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+                  <List size={42} weight="duotone" color={theme.colors.textMuted} />
+                </View>
+              )}
+              <LinearGradient
+                colors={['rgba(0,0,0,0)', 'rgba(0,0,0,0.1)', 'rgba(0,0,0,0.85)']}
+                style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 }}
+              />
+              <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, padding: 16 }}>
+                <AppText size="md" weight="700" color="#fff" leading={1.375} numberOfLines={2}>
+                  {playlist.title}
+                </AppText>
+                <AppText
+                  size="xs"
+                  color="rgba(255,255,255,0.75)"
+                  numberOfLines={1}
+                  style={{ marginTop: 4 }}
+                >
+                  {[playlist.channelTitle, playlist.videoCountText].filter(Boolean).join(' · ') ||
+                    'Public YouTube playlist'}
+                </AppText>
+              </View>
+            </View>
+          </View>
+          <Input
+            label="Your name for this playlist"
+            value={name}
+            onChangeText={(value) => setName(value.slice(0, 300))}
+            placeholder="YouTube title"
+            style={{ marginBottom: 0 }}
+          />
+          {name.trim() && name.trim() !== playlist.title ? (
+            <AppText size="xs" muted style={{ marginTop: -4 }}>
+              {`YouTube calls it “${playlist.title}”.`}
+            </AppText>
+          ) : null}
+          <Select
+            label="Library group"
+            value={groupId}
+            options={[
+              { value: '', label: 'Create a new group for this playlist' },
+              ...groups.map((group) => ({ value: group.id, label: group.name })),
+            ]}
+            onChange={setGroupId}
+            style={{ marginBottom: 0 }}
+          />
+          {status ? (
+            <AppText size="sm" color={theme.colors.danger}>
+              {status}
+            </AppText>
+          ) : null}
+        </View>
+      ) : null}
+    </Dialog>
+  )
+}
+
+/* ------------------------- edit saved playlist ----------------------------- */
+
+/**
+ * Renames a saved playlist and changes its cover: pick a photo from the
+ * library (copied into documents) or download YouTube's cover again.
+ * Clearing the name back to YouTube's title drops the custom name.
+ */
+export function EditPlaylistSheet({
+  visible,
+  onClose,
+  playlist,
+  onChanged,
+}: {
+  visible: boolean
+  onClose: () => void
+  playlist: SavedPlaylistLocal | null
+  onChanged?: () => void
+}) {
+  const { profile, theme } = useApp()
+  const [name, setName] = useState('')
+  const [pickedUri, setPickedUri] = useState<string | null>(null)
+  const [useYouTubeCover, setUseYouTubeCover] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [status, setStatus] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!visible) return
+    const timer = setTimeout(() => {
+      setName(playlist ? playlistDisplayTitle(playlist) : '')
+      setPickedUri(null)
+      setUseYouTubeCover(false)
+      setStatus(null)
+    }, 0)
+    return () => clearTimeout(timer)
+  }, [visible, playlist])
+
+  const previewUri = playlist
+    ? (pickedUri ??
+        (useYouTubeCover ? playlist.thumbnailUrl : (playlistCoverUri(playlist) ?? playlist.thumbnailUrl)))
+    : null
+  const coverNote = pickedUri
+    ? 'Your photo becomes the cover when you save.'
+    : useYouTubeCover
+      ? 'YouTube’s cover is downloaded onto this phone when you save.'
+      : playlist?.localCoverUri
+        ? 'The cover on this phone is used offline. Pick a photo or re-download YouTube’s to change it.'
+        : 'Saving downloads YouTube’s cover onto this phone.'
+
+  async function pickCover(): Promise<void> {
+    if (busy) return
+    try {
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsMultipleSelection: false,
+        quality: 0.9,
+      })
+      if (result.canceled) return
+      const asset = result.assets[0]
+      if (!asset) return
+      setPickedUri(asset.uri)
+      setUseYouTubeCover(false)
+      setStatus(null)
+    } catch {
+      setStatus('That photo could not be read. Try another one.')
+    }
+  }
+
+  async function save(): Promise<void> {
+    if (!profile || !playlist || busy) return
+    const cleanName = name.trim()
+    if (!cleanName) {
+      setStatus('Give the playlist a name, or restore YouTube’s title below.')
+      return
+    }
+    setBusy(true)
+    setStatus(null)
+    try {
+      await setPlaylistCustomTitle(
+        profile.id,
+        playlist.id,
+        cleanName === playlist.title ? null : cleanName,
+      )
+      if (pickedUri) {
+        await setPlaylistCoverFromFile(profile.id, playlist.id, pickedUri)
+      } else if (useYouTubeCover) {
+        await resetPlaylistCoverToYouTube(profile.id, playlist.id)
+      }
+      onChanged?.()
+      onClose()
+    } catch {
+      setStatus('Those changes could not be saved. Try again.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const { width } = useWindowDimensions()
+  const wide = width >= 640
+  return (
+    <Dialog
+      visible={visible && playlist !== null}
+      onClose={onClose}
+      title="Name & cover"
+      titleIcon={<PencilSimple size={20} weight="bold" color={theme.colors.text} />}
+      description="Your name for this playlist, and the cover that stays on this phone."
+      radius={24}
+      maxWidth={520}
+      showClose
+      footer={
+        <View
+          style={{
+            flexDirection: wide ? 'row' : 'column-reverse',
+            gap: 8,
+            justifyContent: 'flex-end',
+          }}
+        >
+          <Button title="Cancel" variant="outline" onPress={onClose} disabled={busy} />
+          <Button
+            title={busy ? 'Saving…' : 'Save changes'}
+            variant="primary"
+            icon={<Check size={17} weight="bold" />}
+            disabled={busy || !name.trim()}
+            onPress={() => void save()}
+          />
+        </View>
+      }
+    >
+      {playlist ? (
+        <View style={{ marginTop: 16, gap: 12 }}>
+          <View
+            style={{
+              borderWidth: 1,
+              borderColor: theme.colors.border,
+              borderRadius: 16,
+              overflow: 'hidden',
+              backgroundColor: theme.colors.surface2,
+            }}
+          >
+            <View style={{ aspectRatio: 16 / 9, backgroundColor: theme.colors.surface2 }}>
+              {previewUri ? (
+                <Image
+                  source={{ uri: previewUri }}
+                  style={{ width: '100%', height: '100%' }}
+                  contentFit="cover" transition={120}
+                />
+              ) : (
+                <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+                  <List size={42} weight="duotone" color={theme.colors.textMuted} />
+                </View>
+              )}
+              <LinearGradient
+                colors={['rgba(0,0,0,0)', 'rgba(0,0,0,0.1)', 'rgba(0,0,0,0.85)']}
+                style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 }}
+              />
+              <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, padding: 16 }}>
+                <AppText size="md" weight="700" color="#fff" leading={1.375} numberOfLines={2}>
+                  {name.trim() || playlistDisplayTitle(playlist)}
+                </AppText>
+                <AppText
+                  size="xs"
+                  color="rgba(255,255,255,0.75)"
+                  numberOfLines={1}
+                  style={{ marginTop: 4 }}
+                >
+                  {[playlist.channelTitle, playlist.videoCountText].filter(Boolean).join(' · ') ||
+                    'Saved playlist'}
+                </AppText>
+              </View>
+            </View>
+          </View>
+
+          <Input
+            label="Your name for this playlist"
+            value={name}
+            onChangeText={(value) => setName(value.slice(0, 300))}
+            placeholder="YouTube title"
+            style={{ marginBottom: 0 }}
+          />
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginTop: -4 }}>
+            <AppText size="xs" muted style={{ flex: 1, minWidth: 160 }}>
+              {`YouTube calls it “${playlist.title}”.`}
+            </AppText>
+            {playlist.customTitle ? (
+              <Button
+                title="Use YouTube title"
+                variant="ghost"
+                small
+                onPress={() => setName(playlist.title)}
+              />
+            ) : null}
+          </View>
+
+          <View style={{ flexDirection: wide ? 'row' : 'column', gap: 8 }}>
+            <Button
+              title="Choose photo"
+              variant="outline"
+              icon={<ImageSquare size={16} weight="bold" />}
+              disabled={busy}
+              style={{ flex: 1 }}
+              onPress={() => void pickCover()}
+            />
+            <Button
+              title="Download YouTube cover"
+              variant="outline"
+              icon={<DownloadSimple size={16} weight="bold" />}
+              disabled={busy || !playlist.thumbnailUrl}
+              style={{ flex: 1 }}
+              onPress={() => {
+                setPickedUri(null)
+                setUseYouTubeCover(true)
+                setStatus(null)
+              }}
+            />
+          </View>
+          <AppText size="xs" muted>
+            {coverNote}
+          </AppText>
+
+          {status ? (
+            <AppText size="sm" color={theme.colors.danger}>
+              {status}
+            </AppText>
+          ) : null}
+        </View>
+      ) : null}
     </Dialog>
   )
 }

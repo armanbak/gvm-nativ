@@ -31,6 +31,7 @@ import { rgba } from '@/theme/tokens'
 import { AppText } from '@/components/ui/text'
 import { Button } from '@/components/ui/button'
 import { SegmentedControl } from '@/components/ui/field'
+import { Sheet } from '@/components/ui/overlay'
 import { searchYoutube } from './watch-api'
 import {
   ChannelCard,
@@ -89,40 +90,37 @@ function resultKey(result: YoutubeSearchResult): string {
   return `playlist:${result.playlistId}`
 }
 
-function FilterMenu<T extends string>({
+/**
+ * One search filter as a pill that opens a bottom sheet of radio options.
+ * The options live in a modal Sheet — never an inline absolute dropdown:
+ * inside the page ScrollView an absolutely-positioned menu is painted over
+ * (and hit-tested under) the results below it, so its lower options could
+ * not be tapped. The sheet renders above everything, always.
+ */
+function FilterPill<T extends string>({
   label,
   value,
   options,
   onChange,
-  open,
-  onOpenChange,
+  disabled = false,
 }: {
   label: string
   value: T
   options: { value: T; label: string }[]
   onChange: (value: T) => void
-  open: boolean
-  onOpenChange: (open: boolean) => void
+  disabled?: boolean
 }) {
   const { theme } = useApp()
-  const { width: windowWidth } = useWindowDimensions()
-  const [alignRight, setAlignRight] = useState(false)
+  const [open, setOpen] = useState(false)
   const current = options.find((option) => option.value === value)?.label ?? value
   return (
-    <View
-      style={{ position: 'relative', zIndex: open ? 50 : 1 }}
-      onLayout={(event) => {
-        // Flip the menu to the trigger's right edge when it would overflow
-        // the screen (the row's own x is page-relative; gutter ≈ 16px).
-        const x = event.nativeEvent.layout.x
-        setAlignRight(x + 210 + 32 > windowWidth)
-      }}
-    >
+    <>
       <Pressable
         accessibilityRole="button"
-        accessibilityState={{ expanded: open }}
-        accessibilityLabel={`${label}: ${current}`}
-        onPress={() => onOpenChange(!open)}
+        accessibilityState={{ expanded: open, disabled }}
+        accessibilityLabel={`${label}: ${current}${disabled ? ' (not available for this result type)' : ''}`}
+        disabled={disabled}
+        onPress={() => setOpen(true)}
         style={({ pressed }) => ({
           flexDirection: 'row',
           alignItems: 'center',
@@ -133,7 +131,7 @@ function FilterMenu<T extends string>({
           backgroundColor: theme.colors.surface,
           paddingHorizontal: 12,
           paddingVertical: 6,
-          opacity: pressed ? 0.85 : 1,
+          opacity: disabled ? 0.45 : pressed ? 0.85 : 1,
         })}
       >
         <AppText size="xs" weight="600" muted>
@@ -142,42 +140,15 @@ function FilterMenu<T extends string>({
         <AppText size="xs" weight="600" color={open ? theme.colors.text : undefined}>
           {current}
         </AppText>
-        <CaretDown size={11} weight="bold" color={theme.colors.textMuted} />
-      </Pressable>
-      {open ? (
-        <>
-        {/* Invisible backdrop: tapping anywhere outside closes the menu. */}
-        <Pressable
-          accessibilityLabel="Close filter menu"
-          onPress={() => onOpenChange(false)}
-          style={{
-            position: 'absolute',
-            top: -2000,
-            left: -2000,
-            right: -2000,
-            bottom: -2000,
-            zIndex: 49,
-          }}
+        <CaretDown
+          size={11}
+          weight="bold"
+          color={theme.colors.textMuted}
+          style={{ transform: [{ rotate: open ? '180deg' : '0deg' }] }}
         />
-        <View
-          style={{
-            position: 'absolute',
-            top: 38,
-            ...(alignRight ? { right: 0 } : { left: 0 }),
-            minWidth: 210,
-            zIndex: 50,
-            elevation: 24,
-            borderRadius: 16,
-            borderWidth: 1,
-            borderColor: theme.colors.border,
-            backgroundColor: theme.colors.surface,
-            padding: 6,
-            shadowColor: '#000',
-            shadowOpacity: 0.18,
-            shadowRadius: 24,
-            shadowOffset: { width: 0, height: 12 },
-          }}
-        >
+      </Pressable>
+      <Sheet visible={open && !disabled} onClose={() => setOpen(false)} title={label} height={60}>
+        <View style={{ gap: 2, marginTop: 4 }}>
           {options.map((option) => {
             const active = option.value === value
             return (
@@ -185,32 +156,41 @@ function FilterMenu<T extends string>({
                 key={option.value}
                 accessibilityRole="button"
                 accessibilityState={{ selected: active }}
+                accessibilityLabel={option.label}
                 onPress={() => {
                   onChange(option.value)
-                  onOpenChange(false)
+                  setOpen(false)
                 }}
                 style={({ pressed }) => ({
                   flexDirection: 'row',
                   alignItems: 'center',
                   justifyContent: 'space-between',
                   gap: 12,
+                  minHeight: 44,
                   borderRadius: 12,
                   paddingHorizontal: 12,
                   paddingVertical: 8,
-                  backgroundColor: pressed ? theme.colors.surface2 : 'transparent',
+                  backgroundColor: active
+                    ? theme.colors.accentSoft
+                    : pressed
+                      ? theme.colors.surface2
+                      : 'transparent',
                 })}
               >
-                <AppText size="sm" color={active ? undefined : rgba(theme.colors.text, 0.85)}>
+                <AppText
+                  size="sm"
+                  weight={active ? '600' : '400'}
+                  color={active ? theme.colors.accentStrong : rgba(theme.colors.text, 0.85)}
+                >
                   {option.label}
                 </AppText>
-                {active ? <Check size={14} weight="bold" color={theme.colors.accent} /> : null}
+                {active ? <Check size={16} weight="bold" color={theme.colors.accentStrong} /> : null}
               </Pressable>
             )
           })}
         </View>
-        </>
-      ) : null}
-    </View>
+      </Sheet>
+    </>
   )
 }
 
@@ -245,7 +225,6 @@ export function WatchSearchView({
   const [sort, setSort] = useState<YoutubeSearchSort>('relevance')
   const [uploaded, setUploaded] = useState<YoutubeSearchUpload>('any')
   const [duration, setDuration] = useState<YoutubeSearchDuration>('any')
-  const [openMenu, setOpenMenu] = useState<string | null>(null)
   const [page, setPage] = useState<YoutubeSearchPage | null>(null)
   const [extra, setExtra] = useState<YoutubeSearchResult[]>([])
   const [loading, setLoading] = useState(false)
@@ -373,6 +352,27 @@ export function WatchSearchView({
     setSort('relevance')
     setUploaded('any')
     setDuration('any')
+  }
+
+  // YouTube only honours sort/upload/duration for videos (and sort for live):
+  // channels and playlists are always relevance-ordered, and live streams
+  // have no upload window or length. Sending those filters anyway — or
+  // leaving them set when switching back — made the pills look broken, so
+  // they are disabled per type and reset the moment the type changes.
+  const sortEnabled = type === 'all' || type === 'video' || type === 'live'
+  const uploadEnabled = type === 'all' || type === 'video'
+  const durationEnabled = type === 'all' || type === 'video'
+
+  function handleTypeChange(next: YoutubeSearchType): void {
+    setType(next)
+    if (next === 'channel' || next === 'playlist') {
+      setSort('relevance')
+      setUploaded('any')
+      setDuration('any')
+    } else if (next === 'live') {
+      setUploaded('any')
+      setDuration('any')
+    }
   }
 
   if (!query.trim()) {
@@ -696,7 +696,7 @@ export function WatchSearchView({
           variant="surface"
           options={TYPES}
           value={type}
-          onChange={(value) => setType(value as YoutubeSearchType)}
+          onChange={(value) => handleTypeChange(value as YoutubeSearchType)}
           label="Result type"
         />
       </View>
@@ -717,7 +717,6 @@ export function WatchSearchView({
           shadowRadius: 6,
           shadowOffset: { width: 0, height: 1 },
           elevation: 1,
-          zIndex: openMenu ? 50 : 1,
         }}
       >
         <View
@@ -738,29 +737,26 @@ export function WatchSearchView({
             Filters
           </AppText>
         </View>
-        <FilterMenu
+        <FilterPill
           label="Sort"
           value={sort}
           options={SORT_OPTIONS}
           onChange={setSort}
-          open={openMenu === 'sort'}
-          onOpenChange={(value) => setOpenMenu(value ? 'sort' : null)}
+          disabled={!sortEnabled}
         />
-        <FilterMenu
+        <FilterPill
           label="Uploaded"
           value={uploaded}
           options={UPLOAD_OPTIONS}
           onChange={setUploaded}
-          open={openMenu === 'uploaded'}
-          onOpenChange={(value) => setOpenMenu(value ? 'uploaded' : null)}
+          disabled={!uploadEnabled}
         />
-        <FilterMenu
+        <FilterPill
           label="Duration"
           value={duration}
           options={DURATION_OPTIONS}
           onChange={setDuration}
-          open={openMenu === 'duration'}
-          onOpenChange={(value) => setOpenMenu(value ? 'duration' : null)}
+          disabled={!durationEnabled}
         />
         {activeFilters ? (
           <Pressable

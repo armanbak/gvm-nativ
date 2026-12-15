@@ -188,6 +188,13 @@ export async function deleteProfile(id: string): Promise<void> {
   // Offline videos are device-local but still belong to this profile; collect
   // their files before the rows disappear so deleting a profile frees the MP4s.
   const downloads = await listVideoDownloads(id).catch(() => [])
+  // Same for playlist covers pulled onto this phone.
+  const playlistCovers = await db
+    .getAllAsync<{ local_cover_uri: string | null }>(
+      'SELECT local_cover_uri FROM saved_playlists WHERE user_id = ? AND local_cover_uri IS NOT NULL',
+      id,
+    )
+    .catch(() => [] as { local_cover_uri: string | null }[])
   await db.withTransactionAsync(async () => {
     for (const table of [
       'profiles',
@@ -226,6 +233,9 @@ export async function deleteProfile(id: string): Promise<void> {
     if (download.thumbnailUrl.startsWith('file://')) {
       deleteDownloadedFile(download.thumbnailUrl)
     }
+  }
+  for (const cover of playlistCovers) {
+    if (cover.local_cover_uri) deleteDownloadedFile(cover.local_cover_uri)
   }
   if ((await kvGet(ACTIVE_KEY)) === id) await kvDelete(ACTIVE_KEY)
   await deleteServerToken(id)

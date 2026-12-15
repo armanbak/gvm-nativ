@@ -451,7 +451,7 @@ export function WatchChannelView({
       {tab === 'playlists' ? (
         <View>
           {playlists.length > 0 ? (
-            <View style={{ gap: 20 }}>
+            <View style={{ gap: 12 }}>
               {playlists.map((playlist) => (
                 <PlaylistCard
                   key={playlist.playlistId}

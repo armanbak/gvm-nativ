@@ -16,7 +16,6 @@ import {
 } from 'phosphor-react-native'
 import type {
   FollowedChannel,
-  SavedPlaylist,
   WatchHistoryItem,
   YoutubeHome,
   YoutubePlaylistSummary,
@@ -37,10 +36,11 @@ import {
   listLibrary,
   listSavedPlaylists,
   listWatchHistory,
-  savePlaylist,
   unfollowChannel as unfollowChannelLocal,
+  type SavedPlaylistLocal,
   type VideoGroupWithVideos,
 } from '@/lib/videos'
+import { SavePlaylistSheet } from './dialogs'
 import { channelSummaryToFollow } from '@/lib/videos'
 import { fetchHome, followStarterPack } from './watch-api'
 import {
@@ -145,7 +145,7 @@ export function WatchScreen() {
   const pageScrollRef = useRef<ComponentRef<typeof ScrollView>>(null)
   const pageScrollOffset = useRef(0)
   const [fabActions, setFabActions] = useState<LibraryFabActions | null>(null)
-  const [playlists, setPlaylists] = useState<SavedPlaylist[]>([])
+  const [playlists, setPlaylists] = useState<SavedPlaylistLocal[]>([])
   const [playlistsLoading, setPlaylistsLoading] = useState(true)
   const [playlistsError, setPlaylistsError] = useState(false)
   const [library, setLibrary] = useState<VideoGroupWithVideos[]>([])
@@ -697,26 +697,12 @@ export function WatchScreen() {
     }
   }, [profile, followingStarterBusy, refreshHome])
 
-  const handleSavePlaylist = useCallback(
-    async (playlist: YoutubePlaylistSummary) => {
-      if (!profile) return
-      try {
-        await savePlaylist(profile.id, {
-          playlistId: playlist.playlistId,
-          title: playlist.title,
-          thumbnailUrl: playlist.thumbnailUrl,
-          channelId: playlist.channelId,
-          channelTitle: playlist.channelTitle,
-          videoCountText: playlist.videoCountText,
-        })
-        await reloadPlaylists()
-        setNotice(`“${playlist.title}” was saved with its photo.`)
-      } catch {
-        setNotice('That playlist could not be saved. Try again.')
-      }
-    },
-    [profile, reloadPlaylists],
-  )
+  // Saving from search/a channel opens the naming sheet: your own name for
+  // the playlist, its group, and its cover downloaded onto this phone.
+  const [savePlaylistTarget, setSavePlaylistTarget] = useState<YoutubePlaylistSummary | null>(null)
+  const handleSavePlaylist = useCallback((playlist: YoutubePlaylistSummary) => {
+    setSavePlaylistTarget(playlist)
+  }, [])
 
   const handleHistoryChanged = useCallback(() => {
     void reloadHistory()
@@ -1105,6 +1091,17 @@ export function WatchScreen() {
           }}
         />
       ) : null}
+
+      <SavePlaylistSheet
+        visible={savePlaylistTarget !== null}
+        onClose={() => setSavePlaylistTarget(null)}
+        playlist={savePlaylistTarget}
+        groups={library}
+        onSaved={(displayName) => {
+          void reloadPlaylists()
+          setNotice(`“${displayName}” was saved with its cover on this phone.`)
+        }}
+      />
 
       {view === 'library' ? (
         <WatchLibraryView

@@ -1,15 +1,19 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useWindowDimensions, View } from 'react-native'
 import { Link as LinkIcon, List, Plus } from 'phosphor-react-native'
-import type { SavedPlaylist } from '@wortschatz/shared'
 import { useApp } from '@/state/app-provider'
 import { rgba } from '@/theme/tokens'
 import { AppText } from '@/components/ui/text'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/field'
-import { deleteSavedPlaylist, type VideoGroupWithVideos } from '@/lib/videos'
+import {
+  deleteSavedPlaylist,
+  ensurePlaylistCoverLocal,
+  type SavedPlaylistLocal,
+  type VideoGroupWithVideos,
+} from '@/lib/videos'
 import { parsePlaylistLink, parseVideoLink } from './helpers'
-import { AddPlaylistSheet } from './dialogs'
+import { AddPlaylistSheet, EditPlaylistSheet } from './dialogs'
 import { PlaylistCard, Pulse, WatchEmpty } from './watch-ui'
 
 export function WatchPlaylistsView({
@@ -20,7 +24,7 @@ export function WatchPlaylistsView({
   onOpenPlaylist,
   onChanged,
 }: {
-  playlists: SavedPlaylist[]
+  playlists: SavedPlaylistLocal[]
   groups: VideoGroupWithVideos[]
   loading: boolean
   error: boolean
@@ -33,7 +37,39 @@ export function WatchPlaylistsView({
   const [link, setLink] = useState('')
   const [problem, setProblem] = useState<string | null>(null)
   const [addOpen, setAddOpen] = useState(false)
+  const [editing, setEditing] = useState<SavedPlaylistLocal | null>(null)
   const [busy, setBusy] = useState(false)
+  /** Remote covers already pulled onto this phone during this visit. */
+  const coverAttemptedRef = useRef<Set<string>>(new Set())
+
+  // Playlists saved before covers lived on-device (or from another client)
+  // arrive with remote URLs; pull each cover down once, then refresh the
+  // list so the local files take over — same pass as the Downloads tab.
+  useEffect(() => {
+    if (!profile || loading) return
+    const missing = playlists.filter(
+      (playlist) =>
+        !playlist.localCoverUri &&
+        playlist.thumbnailUrl &&
+        /^https?:\/\//i.test(playlist.thumbnailUrl) &&
+        !coverAttemptedRef.current.has(playlist.playlistId),
+    )
+    if (missing.length === 0) return
+    let cancelled = false
+    void (async () => {
+      let changed = false
+      for (const playlist of missing) {
+        if (cancelled) return
+        coverAttemptedRef.current.add(playlist.playlistId)
+        const uri = await ensurePlaylistCoverLocal(profile.id, playlist)
+        if (uri) changed = true
+      }
+      if (!cancelled && changed) onChanged()
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [profile, playlists, loading, onChanged])
 
   function openLink(): void {
     const playlistId = parsePlaylistLink(link)
@@ -49,7 +85,7 @@ export function WatchPlaylistsView({
     }
   }
 
-  async function remove(playlist: SavedPlaylist): Promise<void> {
+  async function remove(playlist: SavedPlaylistLocal): Promise<void> {
     if (!profile || busy) return
     setBusy(true)
     try {
@@ -79,13 +115,28 @@ export function WatchPlaylistsView({
         }}
       >
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-end', justifyContent: 'space-between', gap: 12 }}>
-          <View style={{ flex: 1, minWidth: 200 }}>
-            <AppText size="xl" weight="700" style={{ letterSpacing: -0.3 }}>
-              Saved playlists
-            </AppText>
-            <AppText size="sm" muted style={{ marginTop: 2 }}>
-              Open any public playlist, then save it here or import selected videos into a group.
-            </AppText>
+          <View style={{ flex: 1, minWidth: 200, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+            <View
+              style={{
+                width: 44,
+                height: 44,
+                borderRadius: 13,
+                backgroundColor: theme.colors.accentSoft,
+                alignItems: 'center',
+                justifyContent: 'center',
+                flexShrink: 0,
+              }}
+            >
+              <List size={22} weight="duotone" color={theme.colors.accentStrong} />
+            </View>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <AppText size="xl" weight="700" style={{ letterSpacing: -0.3 }}>
+                Saved playlists
+              </AppText>
+              <AppText size="sm" muted style={{ marginTop: 2 }}>
+                Your name, your cover — saved on this phone. Tap the pencil on any playlist to rename it.
+              </AppText>
+            </View>
           </View>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
             <View
@@ -157,25 +208,32 @@ export function WatchPlaylistsView({
       ) : null}
 
       {loading ? (
-        <View style={{ gap: 20 }}>
+        <View style={{ gap: 12 }}>
           {Array.from({ length: 3 }, (_, index) => (
-            <View key={index}>
+            <View
+              key={index}
+              style={{
+                flexDirection: 'row',
+                gap: 12,
+                borderWidth: 1,
+                borderColor: theme.colors.border,
+                borderRadius: 16,
+                backgroundColor: theme.colors.surface,
+                padding: 10,
+              }}
+            >
               <Pulse
                 style={{
+                  width: wide ? 156 : 124,
                   aspectRatio: 16 / 9,
-                  borderRadius: 16,
+                  borderRadius: 12,
                   backgroundColor: theme.colors.surface2,
                 }}
               />
-              <Pulse
-                style={{
-                  marginTop: 12,
-                  height: 16,
-                  width: '80%',
-                  borderRadius: 4,
-                  backgroundColor: theme.colors.surface2,
-                }}
-              />
+              <View style={{ flex: 1, justifyContent: 'center', gap: 8 }}>
+                <Pulse style={{ height: 15, width: '85%', borderRadius: 999, backgroundColor: theme.colors.surface2 }} />
+                <Pulse style={{ height: 12, width: '55%', borderRadius: 999, backgroundColor: theme.colors.surface2 }} />
+              </View>
             </View>
           ))}
         </View>
@@ -202,14 +260,30 @@ export function WatchPlaylistsView({
       ) : null}
 
       {!loading && playlists.length > 0 ? (
-        <View style={{ gap: 20 }}>
+        <View
+          style={
+            wide
+              ? { flexDirection: 'row', flexWrap: 'wrap', gap: 12 }
+              : { gap: 12 }
+          }
+        >
           {playlists.map((playlist) => (
-            <PlaylistCard
+            <View
               key={playlist.id}
-              playlist={playlist}
-              onOpen={() => onOpenPlaylist(playlist.playlistId)}
-              onDelete={() => void remove(playlist)}
-            />
+              style={wide ? { flexBasis: '48%', flexGrow: 1, minWidth: 300 } : undefined}
+            >
+              <PlaylistCard
+                playlist={playlist}
+                groupName={
+                  playlist.groupId
+                    ? (groups.find((group) => group.id === playlist.groupId)?.name ?? null)
+                    : null
+                }
+                onOpen={() => onOpenPlaylist(playlist.playlistId)}
+                onEdit={() => setEditing(playlist)}
+                onDelete={() => void remove(playlist)}
+              />
+            </View>
           ))}
         </View>
       ) : null}
@@ -221,6 +295,12 @@ export function WatchPlaylistsView({
         groups={groups}
         onSaved={onChanged}
         onOpenPlaylist={onOpenPlaylist}
+      />
+      <EditPlaylistSheet
+        visible={editing !== null}
+        onClose={() => setEditing(null)}
+        playlist={editing}
+        onChanged={onChanged}
       />
     </View>
   )

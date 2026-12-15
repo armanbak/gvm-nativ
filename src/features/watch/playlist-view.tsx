@@ -2,8 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { ActivityIndicator, Pressable, useWindowDimensions, View } from 'react-native'
 import { Image } from 'expo-image'
 import { LinearGradient } from 'expo-linear-gradient'
-import { ArrowLeft, BookmarkSimple, Check, List, Play, Plus } from 'phosphor-react-native'
-import type { SavedPlaylist } from '@wortschatz/shared'
+import { ArrowLeft, BookmarkSimple, Check, List, PencilSimple, Play, Plus } from 'phosphor-react-native'
 import { useApp } from '@/state/app-provider'
 import { rgba } from '@/theme/tokens'
 import { AppText } from '@/components/ui/text'
@@ -16,8 +15,10 @@ import {
   fetchPlaylistPage,
   savePlaylist,
   type PlaylistPage,
+  type SavedPlaylistLocal,
   type VideoGroupWithVideos,
 } from '@/lib/videos'
+import { EditPlaylistSheet } from './dialogs'
 
 interface PlaylistVideo {
   videoId: string
@@ -37,7 +38,7 @@ export function WatchPlaylistView({
   onChanged,
 }: {
   playlistId: string
-  saved: SavedPlaylist | null
+  saved: SavedPlaylistLocal | null
   groups: VideoGroupWithVideos[]
   onBack: () => void
   onPlay: (videoId: string, title: string) => void
@@ -61,6 +62,9 @@ export function WatchPlaylistView({
   const [busy, setBusy] = useState(false)
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [targetGroupId, setTargetGroupId] = useState('')
+  /** Optional own name, used when this playlist is first saved from here. */
+  const [saveName, setSaveName] = useState('')
+  const [editOpen, setEditOpen] = useState(false)
 
   useEffect(() => {
     const timer = setTimeout(() => setDebounced(query.trim()), 350)
@@ -136,6 +140,13 @@ export function WatchPlaylistView({
     }
   }
 
+  /** The custom name to store on save, when it differs from YouTube's title. */
+  const customSaveName = ((): string | undefined => {
+    const clean = saveName.trim()
+    const youtubeTitle = title ?? saved?.title ?? ''
+    return clean && clean !== youtubeTitle ? clean : undefined
+  })()
+
   async function handleSave(): Promise<void> {
     if (!profile || busy) return
     setBusy(true)
@@ -144,14 +155,16 @@ export function WatchPlaylistView({
       await savePlaylist(profile.id, {
         playlistId,
         title: title ?? undefined,
+        customTitle: customSaveName,
         groupId: targetGroupId || undefined,
-        groupName: !targetGroupId && !saved ? (title ?? undefined) : undefined,
+        groupName:
+          !targetGroupId && !saved ? (customSaveName ?? title ?? undefined) : undefined,
         thumbnailUrl,
         channelTitle,
         videoCountText,
       })
       onChanged()
-      setStatus(saved ? 'Playlist updated.' : 'Playlist saved — selected videos can go to its group.')
+      setStatus(saved ? 'Playlist updated.' : 'Playlist saved with its cover on this phone.')
     } catch {
       setStatus('That playlist could not be saved. Try again.')
     } finally {
@@ -170,13 +183,17 @@ export function WatchPlaylistView({
     try {
       let groupId = effectiveGroupId
       if (!groupId) {
-        const group = await createVideoGroup(profile.id, (title ?? 'Playlist').slice(0, 60))
+        const group = await createVideoGroup(
+          profile.id,
+          (customSaveName ?? title ?? 'Playlist').slice(0, 60),
+        )
         groupId = group.id
       }
       if (!saved) {
         await savePlaylist(profile.id, {
           playlistId,
           title: title ?? undefined,
+          customTitle: customSaveName,
           groupId,
           thumbnailUrl,
           channelTitle,
@@ -224,10 +241,11 @@ export function WatchPlaylistView({
     }
   }
 
-  const displayTitle = title ?? saved?.title ?? 'Playlist'
-  const displayThumb = thumbnailUrl ?? saved?.thumbnailUrl ?? null
+  const displayTitle = saved?.customTitle?.trim() || title || saved?.title || 'Playlist'
+  const displayThumb = saved?.localCoverUri ?? thumbnailUrl ?? saved?.thumbnailUrl ?? null
   const displayChannel = channelTitle ?? saved?.channelTitle ?? null
   const displayCount = videoCountText ?? saved?.videoCountText ?? null
+  const renamed = Boolean(saved?.customTitle) && saved!.customTitle !== saved!.title
   const statusText = problem ?? status
 
   return (
@@ -321,24 +339,51 @@ export function WatchPlaylistView({
                   .filter(Boolean)
                   .join(' · ')}
               </AppText>
+              {renamed ? (
+                <AppText
+                  size="xs"
+                  color="rgba(255,255,255,0.65)"
+                  numberOfLines={1}
+                  style={{ marginTop: 1 }}
+                >
+                  {`YouTube title: ${saved!.title}`}
+                </AppText>
+              ) : null}
             </View>
             {saved ? (
-              <View
-                style={{
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  gap: 4,
-                  backgroundColor: 'rgba(255,255,255,0.15)',
-                  borderRadius: 999,
-                  paddingHorizontal: 10,
-                  paddingVertical: 4,
-                  flexShrink: 0,
-                }}
-              >
-                <Check size={13} weight="bold" color="#fff" />
-                <AppText size="xs" weight="700" color="#fff">
-                  Saved
-                </AppText>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Rename playlist and change its cover"
+                  onPress={() => setEditOpen(true)}
+                  style={({ pressed }) => ({
+                    width: 36,
+                    height: 36,
+                    borderRadius: 999,
+                    backgroundColor: 'rgba(255,255,255,0.15)',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    opacity: pressed ? 0.75 : 1,
+                  })}
+                >
+                  <PencilSimple size={15} weight="bold" color="#fff" />
+                </Pressable>
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 4,
+                    backgroundColor: 'rgba(255,255,255,0.15)',
+                    borderRadius: 999,
+                    paddingHorizontal: 10,
+                    paddingVertical: 4,
+                  }}
+                >
+                  <Check size={13} weight="bold" color="#fff" />
+                  <AppText size="xs" weight="700" color="#fff">
+                    Saved
+                  </AppText>
+                </View>
               </View>
             ) : (
               <Pressable
@@ -398,6 +443,20 @@ export function WatchPlaylistView({
               <AppText size="xs" muted>
                 {`${videos.length}${cursor ? '+' : ''} videos loaded`}
               </AppText>
+            </View>
+          ) : null}
+
+          {!saved ? (
+            <View style={{ marginBottom: 8 }}>
+              <Input
+                label="Your name for this playlist (optional)"
+                value={saveName}
+                onChangeText={(value) => setSaveName(value.slice(0, 300))}
+                placeholder={title ?? 'YouTube title'}
+                autoCapitalize="none"
+                autoCorrect={false}
+                style={{ marginBottom: 0 }}
+              />
             </View>
           ) : null}
 
@@ -610,6 +669,13 @@ export function WatchPlaylistView({
           ) : null}
         </View>
       </View>
+
+      <EditPlaylistSheet
+        visible={editOpen}
+        onClose={() => setEditOpen(false)}
+        playlist={saved}
+        onChanged={onChanged}
+      />
     </View>
   )
 }

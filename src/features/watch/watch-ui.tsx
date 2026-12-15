@@ -24,8 +24,10 @@ import {
   Check,
   Clock,
   EyeSlash,
+  FolderSimple,
   List,
   MagnifyingGlass,
+  PencilSimple,
   Plus,
   Trash,
   Users,
@@ -33,9 +35,7 @@ import {
 } from 'phosphor-react-native'
 import type {
   FollowedChannel,
-  SavedPlaylist,
   WatchHistoryItem,
-  YoutubePlaylistSummary,
   YoutubeVideoSummary,
 } from '@wortschatz/shared'
 import { useApp } from '@/state/app-provider'
@@ -615,131 +615,255 @@ export function ChannelCard({
   )
 }
 
+/**
+ * One playlist as a compact eastern row: stacked-sheet cover (the on-device
+ * file when the playlist has one, else YouTube's remote cover), the user's
+ * own name when set, channel/count meta, and quiet icon actions. Sibling
+ * pressables only — nested pressables break responder capture on Android.
+ */
 export function PlaylistCard({
   playlist,
   onOpen,
   onSave,
   saved,
   onDelete,
+  onEdit,
+  groupName,
 }: {
-  playlist: Pick<
-    SavedPlaylist | YoutubePlaylistSummary,
-    'playlistId' | 'title' | 'thumbnailUrl' | 'channelTitle' | 'videoCountText'
-  >
+  playlist: {
+    playlistId: string
+    title: string
+    thumbnailUrl?: string | null
+    channelTitle?: string | null
+    videoCountText?: string | null
+    customTitle?: string | null
+    localCoverUri?: string | null
+  }
   onOpen: () => void
   onSave?: () => void
   saved?: boolean
   onDelete?: () => void
+  onEdit?: () => void
+  groupName?: string | null
 }) {
   const { theme } = useApp()
+  const { width: viewportWidth } = useWindowDimensions()
+  const thumbWidth = viewportWidth >= 640 ? 156 : 124
+  const coverUri = playlist.localCoverUri ?? playlist.thumbnailUrl ?? null
+  const displayTitle = playlist.customTitle?.trim() || playlist.title
+  const renamed = displayTitle !== playlist.title
+  const meta = [playlist.channelTitle, playlist.videoCountText].filter(Boolean) as string[]
   return (
-    <View>
-      <Pressable onPress={onOpen} accessibilityLabel={`Open playlist ${playlist.title}`}>
-        <View style={[styles.thumbWrap, { borderRadius: 16, borderWidth: 1, borderColor: theme.colors.border }]}>
-          {playlist.thumbnailUrl ? (
-            <Image source={{ uri: playlist.thumbnailUrl }} style={styles.thumb} contentFit="cover" transition={120} />
-          ) : (
-            <LinearGradient
-              colors={[theme.colors.accentSoft, theme.colors.surface2, theme.colors.warningSoft]}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 1 }}
-              style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}
-            >
-              <List size={36} weight="duotone" color={theme.colors.accentStrong} />
-            </LinearGradient>
-          )}
-          <LinearGradient
-            colors={['rgba(0,0,0,0)', 'rgba(0,0,0,0.75)']}
+    <View
+      style={{
+        flexDirection: 'row',
+        gap: 12,
+        borderWidth: 1,
+        borderColor: theme.colors.border,
+        borderRadius: 16,
+        backgroundColor: theme.colors.surface,
+        padding: 10,
+        shadowColor: '#14161e',
+        shadowOpacity: theme.mode === 'dark' ? 0.25 : 0.06,
+        shadowRadius: 8,
+        shadowOffset: { width: 0, height: 2 },
+        elevation: 1,
+      }}
+    >
+      <Pressable
+        onPress={onOpen}
+        accessibilityRole="button"
+        accessibilityLabel={`Open playlist ${displayTitle}`}
+        style={({ pressed }) => ({ opacity: pressed ? 0.85 : 1, flexShrink: 0, marginRight: 2 })}
+      >
+        <View style={{ width: thumbWidth, aspectRatio: 16 / 9 }}>
+          {/* Two offset sheets behind the cover: the playlist-stack cue. */}
+          <View
             style={{
               position: 'absolute',
-              left: 0,
-              right: 0,
-              bottom: 0,
-              paddingHorizontal: 12,
-              paddingBottom: 8,
-              paddingTop: 32,
-              flexDirection: 'row',
-              alignItems: 'center',
-              justifyContent: 'space-between',
+              top: -4,
+              right: -4,
+              width: '100%',
+              height: '100%',
+              borderRadius: 12,
+              borderWidth: 1,
+              borderColor: theme.colors.border,
+              backgroundColor: theme.colors.surface2,
+            }}
+          />
+          <View
+            style={{
+              position: 'absolute',
+              top: -2,
+              right: -2,
+              width: '100%',
+              height: '100%',
+              borderRadius: 12,
+              borderWidth: 1,
+              borderColor: theme.colors.border,
+              backgroundColor: theme.colors.surface2,
+            }}
+          />
+          <View
+            style={{
+              flex: 1,
+              borderRadius: 12,
+              overflow: 'hidden',
+              borderWidth: 1,
+              borderColor: theme.colors.border,
+              backgroundColor: theme.colors.surface2,
             }}
           >
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-              <List size={14} color="#fff" weight="bold" />
-              <Tiny size={12} weight="700" color="#fff">
+            {coverUri ? (
+              <Image source={{ uri: coverUri }} style={styles.thumb} contentFit="cover" transition={120} />
+            ) : (
+              <LinearGradient
+                colors={[theme.colors.accentSoft, theme.colors.surface2, theme.colors.warningSoft]}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+                style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}
+              >
+                <List size={30} weight="duotone" color={theme.colors.accentStrong} />
+              </LinearGradient>
+            )}
+            <View
+              style={{
+                position: 'absolute',
+                left: 6,
+                bottom: 6,
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 3,
+                borderRadius: 999,
+                backgroundColor: 'rgba(0,0,0,0.62)',
+                paddingHorizontal: 7,
+                paddingVertical: 3,
+              }}
+            >
+              <List size={11} color="#fff" weight="bold" />
+              <Tiny size={11} weight="700" color="#fff">
                 Playlist
               </Tiny>
             </View>
             {playlist.videoCountText ? (
-              <Tiny size={12} weight="700" color="#fff">
-                {playlist.videoCountText}
-              </Tiny>
+              <View
+                style={{
+                  position: 'absolute',
+                  right: 6,
+                  bottom: 6,
+                  borderRadius: 999,
+                  backgroundColor: 'rgba(0,0,0,0.62)',
+                  paddingHorizontal: 7,
+                  paddingVertical: 3,
+                }}
+              >
+                <Tiny size={11} weight="700" color="#fff">
+                  {playlist.videoCountText}
+                </Tiny>
+              </View>
             ) : null}
-          </LinearGradient>
+          </View>
         </View>
       </Pressable>
-      {onSave ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityState={{ disabled: !!saved }}
-          disabled={saved}
-          onPress={onSave}
-          style={({ pressed }) => ({
-            position: 'absolute',
-            top: 8,
-            right: 8,
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: 4,
-            minHeight: 32,
-            paddingHorizontal: 10,
-            borderRadius: 999,
-            backgroundColor: saved ? 'rgba(255,255,255,0.92)' : 'rgba(0,0,0,0.65)',
-            opacity: pressed ? 0.8 : 1,
-          })}
-        >
-          {saved ? (
-            <>
-              <Check size={13} weight="bold" color="#047857" />
-              <Tiny size={12} weight="700" color="#047857">
-                Saved
-              </Tiny>
-            </>
-          ) : (
-            <>
-              <BookmarkSimple size={13} weight="bold" color="#fff" />
-              <Tiny size={12} weight="700" color="#fff">
-                Save
-              </Tiny>
-            </>
-          )}
+
+      <View style={{ flex: 1, minWidth: 0, justifyContent: 'center' }}>
+        <Pressable onPress={onOpen} accessibilityLabel={`Open playlist ${displayTitle}`}>
+          <AppText size="base" weight="600" leading={1.3} numberOfLines={2}>
+            {displayTitle}
+          </AppText>
         </Pressable>
-      ) : onDelete ? (
-        <Pressable
-          accessibilityLabel={`Remove ${playlist.title}`}
-          onPress={onDelete}
-          style={{
-            position: 'absolute',
-            top: 8,
-            right: 8,
-            width: 32,
-            height: 32,
-            borderRadius: 999,
-            backgroundColor: 'rgba(0,0,0,0.65)',
-            alignItems: 'center',
-            justifyContent: 'center',
-          }}
-        >
-          <Trash size={15} color="#fff" weight="bold" />
-        </Pressable>
-      ) : null}
-      <Pressable onPress={onOpen} style={{ marginTop: 8 }}>
-        <AppText size="base" weight="600" leading={1.375} numberOfLines={2}>
-          {playlist.title}
-        </AppText>
-      </Pressable>
-      <AppText size="sm" muted numberOfLines={1} style={{ marginTop: 2, fontSize: 13, lineHeight: 18 }}>
-        {playlist.channelTitle || 'Saved playlist'}
-      </AppText>
+        {renamed ? (
+          <AppText size="xs" muted numberOfLines={1} style={{ marginTop: 2 }}>
+            {`YouTube title: ${playlist.title}`}
+          </AppText>
+        ) : null}
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6, marginTop: 4 }}>
+          {meta.map((part, index) => (
+            <View key={`${part}-${index}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              {index > 0 ? (
+                <AppText size="xs" muted>
+                  ·
+                </AppText>
+              ) : null}
+              <AppText size="sm" muted numberOfLines={1} style={{ fontSize: 13, lineHeight: 18 }}>
+                {part}
+              </AppText>
+            </View>
+          ))}
+          {groupName ? (
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 4,
+                borderRadius: 999,
+                backgroundColor: theme.colors.accentSoft,
+                paddingHorizontal: 8,
+                paddingVertical: 3,
+              }}
+            >
+              <FolderSimple size={11} weight="bold" color={theme.colors.accentStrong} />
+              <AppText size="xs" weight="600" color={theme.colors.accentStrong} numberOfLines={1}>
+                {groupName}
+              </AppText>
+            </View>
+          ) : null}
+        </View>
+      </View>
+
+      <View style={{ gap: 6, alignItems: 'flex-end', justifyContent: 'center' }}>
+        {onEdit ? (
+          <IconButton
+            size={34}
+            accessibilityLabel={`Rename and cover for ${displayTitle}`}
+            icon={<PencilSimple size={15} weight="bold" color={theme.colors.textMuted} />}
+            onPress={onEdit}
+          />
+        ) : null}
+        {onDelete ? (
+          <IconButton
+            size={34}
+            accessibilityLabel={`Remove ${displayTitle}`}
+            icon={<Trash size={15} color={theme.colors.textMuted} weight="bold" />}
+            onPress={onDelete}
+          />
+        ) : null}
+        {onSave ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ disabled: !!saved }}
+            accessibilityLabel={saved ? `${displayTitle} is saved` : `Save ${displayTitle}`}
+            disabled={saved}
+            onPress={onSave}
+            style={({ pressed }) => ({
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 4,
+              minHeight: 32,
+              paddingHorizontal: 10,
+              borderRadius: 999,
+              backgroundColor: saved ? theme.colors.successSoft : theme.colors.text,
+              opacity: pressed ? 0.85 : 1,
+            })}
+          >
+            {saved ? (
+              <>
+                <Check size={13} weight="bold" color={theme.colors.successStrong} />
+                <Tiny size={12} weight="700" color={theme.colors.successStrong}>
+                  Saved
+                </Tiny>
+              </>
+            ) : (
+              <>
+                <BookmarkSimple size={13} weight="bold" color={theme.colors.bg} />
+                <Tiny size={12} weight="700" color={theme.colors.bg}>
+                  Save
+                </Tiny>
+              </>
+            )}
+          </Pressable>
+        ) : null}
+      </View>
     </View>
   )
 }

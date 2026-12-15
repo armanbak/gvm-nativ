@@ -10,6 +10,7 @@ import type {
   YoutubeCategoryId,
   YoutubeChannelSummary,
 } from '@wortschatz/shared'
+import { Directory, File, Paths } from 'expo-file-system'
 import { createCategory, deleteCategory, getCategory, updateCategory } from './words'
 import { getDb, kvGet, kvSet, newId, nowIso } from './db'
 
@@ -48,6 +49,8 @@ type PlaylistRow = {
   id: string
   playlist_id: string
   title: string
+  custom_title: string | null
+  local_cover_uri: string | null
   group_id: string | null
   thumbnail_url: string | null
   channel_id: string | null
@@ -55,6 +58,69 @@ type PlaylistRow = {
   video_count_text: string | null
   created_at: string
   updated_at: string
+}
+
+/**
+ * A saved playlist plus its device-local dressing: the user's own name
+ * (`customTitle`, hiding YouTube's) and the cover file pulled onto this
+ * phone (`localCoverUri`). Neither syncs — the server row keeps YouTube's
+ * title and remote thumbnail so other clients still render sensibly.
+ */
+export interface SavedPlaylistLocal extends SavedPlaylist {
+  customTitle: string | null
+  localCoverUri: string | null
+}
+
+/** The name to show: the user's own when set, else YouTube's. */
+export function playlistDisplayTitle(
+  playlist: Pick<SavedPlaylistLocal, 'title' | 'customTitle'>,
+): string {
+  return playlist.customTitle?.trim() || playlist.title
+}
+
+/** The cover to show: the on-device file when present, else the remote URL. */
+export function playlistCoverUri(
+  playlist: Pick<SavedPlaylistLocal, 'thumbnailUrl' | 'localCoverUri'>,
+): string | null {
+  return playlist.localCoverUri ?? playlist.thumbnailUrl ?? null
+}
+
+/** Where downloaded/picked playlist covers live: documents, safe from cache sweeps. */
+export function playlistCoversDirectory(): Directory {
+  const directory = new Directory(Paths.document, 'playlist-covers')
+  if (!directory.exists) directory.create({ intermediates: true, idempotent: true })
+  return directory
+}
+
+function playlistCoverFile(playlistId: string, suffix = '', extension = 'jpg'): File {
+  const safe = playlistId.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 64) || 'playlist'
+  return new File(playlistCoversDirectory(), `${safe}${suffix}.${extension}`)
+}
+
+function deletePlaylistCoverFile(uri: string | null | undefined): void {
+  if (!uri) return
+  try {
+    const file = new File(uri)
+    if (file.exists) file.delete()
+  } catch {
+    /* a missing cover must not strand the playlist row */
+  }
+}
+
+/** iOS can move the documents container; fall back to the same file name today. */
+function resolveLocalCoverUri(stored: string | null): string | null {
+  if (!stored) return null
+  try {
+    if (new File(stored).exists) return stored
+    const name = stored.split('/').pop()
+    if (name) {
+      const candidate = new File(playlistCoversDirectory(), name)
+      if (candidate.exists) return candidate.uri
+    }
+  } catch {
+    /* fall through to the remote cover */
+  }
+  return null
 }
 
 type ChannelRow = {
@@ -127,11 +193,13 @@ function groupFromRow(row: GroupRow): VideoGroup {
   }
 }
 
-function playlistFromRow(row: PlaylistRow): SavedPlaylist {
+function playlistFromRow(row: PlaylistRow): SavedPlaylistLocal {
   return {
     id: row.id,
     playlistId: row.playlist_id,
     title: row.title,
+    customTitle: row.custom_title ?? null,
+    localCoverUri: resolveLocalCoverUri(row.local_cover_uri ?? null),
     groupId: row.group_id,
     thumbnailUrl: row.thumbnail_url,
     channelId: row.channel_id,
@@ -424,7 +492,7 @@ export async function deleteLibraryVideo(userId: string, id: string): Promise<bo
 
 /* ------------------------------ playlists -------------------------------- */
 
-export async function listSavedPlaylists(userId: string): Promise<SavedPlaylist[]> {
+export async function listSavedPlaylists(userId: string): Promise<SavedPlaylistLocal[]> {
   const db = await getDb()
   const rows = await db.getAllAsync<PlaylistRow>(
     'SELECT * FROM saved_playlists WHERE user_id = ? AND deleted_at IS NULL ORDER BY created_at ASC',
@@ -436,7 +504,7 @@ export async function listSavedPlaylists(userId: string): Promise<SavedPlaylist[
 export async function getSavedPlaylist(
   userId: string,
   id: string,
-): Promise<SavedPlaylist | null> {
+): Promise<SavedPlaylistLocal | null> {
   const db = await getDb()
   const row = await db.getFirstAsync<PlaylistRow>(
     'SELECT * FROM saved_playlists WHERE id = ? AND user_id = ? AND deleted_at IS NULL',
@@ -449,6 +517,8 @@ export async function getSavedPlaylist(
 export interface SavePlaylistInput {
   playlistId: string
   title?: string
+  /** The user's own name; `undefined` keeps any existing one, empty clears it. */
+  customTitle?: string | null
   groupId?: string
   groupName?: string
   thumbnailUrl?: string | null
@@ -457,11 +527,15 @@ export interface SavePlaylistInput {
   videoCountText?: string | null
 }
 
-/** Saves or updates one playlist; creates its group when none is chosen. */
+/**
+ * Saves or updates one playlist; creates its group when none is chosen.
+ * The cover is downloaded onto this phone as part of the save (best-effort:
+ * a failed transfer simply leaves the remote URL in place).
+ */
 export async function savePlaylist(
   userId: string,
   input: SavePlaylistInput,
-): Promise<SavedPlaylist> {
+): Promise<SavedPlaylistLocal> {
   const db = await getDb()
   const now = nowIso()
   let title = input.title?.trim()
@@ -488,7 +562,11 @@ export async function savePlaylist(
     const group = await getVideoGroup(userId, groupId)
     if (!group) throw new Error('That video group no longer exists.')
   } else {
-    const groupName = input.groupName?.trim() || title.slice(0, 60) || 'Playlist'
+    const groupName =
+      input.groupName?.trim() ||
+      input.customTitle?.trim().slice(0, 60) ||
+      title.slice(0, 60) ||
+      'Playlist'
     const group = await createVideoGroup(userId, groupName)
     groupId = group.id
   }
@@ -498,13 +576,20 @@ export async function savePlaylist(
     userId,
     input.playlistId,
   )
+  // `undefined` preserves the name the user already chose; a value replaces it.
+  const customTitle =
+    input.customTitle !== undefined
+      ? input.customTitle?.trim().slice(0, 300) || null
+      : (existing?.custom_title ?? null)
+  let savedId: string
   if (existing) {
     await db.runAsync(
-      `UPDATE saved_playlists SET title = ?, group_id = ?, thumbnail_url = COALESCE(?, thumbnail_url),
+      `UPDATE saved_playlists SET title = ?, custom_title = ?, group_id = ?, thumbnail_url = COALESCE(?, thumbnail_url),
          channel_id = COALESCE(?, channel_id), channel_title = COALESCE(?, channel_title),
          video_count_text = COALESCE(?, video_count_text), updated_at = ?
        WHERE id = ? AND user_id = ?`,
       title.slice(0, 300),
+      customTitle,
       groupId,
       thumbnailUrl,
       channelId,
@@ -515,34 +600,191 @@ export async function savePlaylist(
       userId,
     )
     await markDirty('saved_playlists', existing.id, userId)
-    return (await getSavedPlaylist(userId, existing.id))!
+    savedId = existing.id
+  } else {
+    savedId = newId()
+    await db.runAsync(
+      `INSERT INTO saved_playlists
+         (id, user_id, playlist_id, title, custom_title, group_id, thumbnail_url, channel_id, channel_title, video_count_text, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      savedId,
+      userId,
+      input.playlistId,
+      title.slice(0, 300),
+      customTitle,
+      groupId,
+      thumbnailUrl,
+      channelId,
+      channelTitle,
+      videoCountText,
+      now,
+      now,
+    )
+    await markDirty('saved_playlists', savedId, userId)
   }
 
-  const id = newId()
-  await db.runAsync(
-    `INSERT INTO saved_playlists
-       (id, user_id, playlist_id, title, group_id, thumbnail_url, channel_id, channel_title, video_count_text, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  // Pull the cover onto the phone whenever it is missing or the remote
+  // picture changed; an existing (possibly user-picked) local cover for the
+  // same remote picture is kept as-is.
+  const saved = await getSavedPlaylist(userId, savedId)
+  const remoteUrl = thumbnailUrl ?? existing?.thumbnail_url ?? null
+  if (
+    saved &&
+    remoteUrl &&
+    /^https?:\/\//i.test(remoteUrl) &&
+    (!saved.localCoverUri || existing?.thumbnail_url !== remoteUrl)
+  ) {
+    await downloadPlaylistCover(userId, input.playlistId, remoteUrl)
+  }
+  return (await getSavedPlaylist(userId, savedId))!
+}
+
+/**
+ * Sets (or clears, with an empty name) the user's own name for a saved
+ * playlist. YouTube's title is untouched, so re-saving never clobbers it.
+ */
+export async function setPlaylistCustomTitle(
+  userId: string,
+  id: string,
+  customTitle: string | null,
+): Promise<SavedPlaylistLocal | null> {
+  const db = await getDb()
+  const row = await db.getFirstAsync<PlaylistRow>(
+    'SELECT * FROM saved_playlists WHERE id = ? AND user_id = ? AND deleted_at IS NULL',
     id,
     userId,
-    input.playlistId,
-    title.slice(0, 300),
-    groupId,
-    thumbnailUrl,
-    channelId,
-    channelTitle,
-    videoCountText,
-    now,
-    now,
+  )
+  if (!row) return null
+  const clean = customTitle?.trim().slice(0, 300) || null
+  await db.runAsync(
+    'UPDATE saved_playlists SET custom_title = ?, updated_at = ? WHERE id = ? AND user_id = ?',
+    clean,
+    nowIso(),
+    id,
+    userId,
   )
   await markDirty('saved_playlists', id, userId)
-  return (await getSavedPlaylist(userId, id))!
+  return getSavedPlaylist(userId, id)
+}
+
+/** Cover downloads already running, so save-time and list-time work share one pass. */
+const playlistCoverInFlight = new Map<string, Promise<string | null>>()
+
+/**
+ * Downloads a playlist's remote cover into documents and points the row at
+ * the local file. `updated_at` is deliberately left alone: the column is
+ * device-local and excluded from sync, so the push payload is unchanged.
+ * Best-effort — any failure keeps the remote URL. Concurrent calls share
+ * one transfer.
+ */
+export function downloadPlaylistCover(
+  userId: string,
+  playlistId: string,
+  remoteUrl: string,
+): Promise<string | null> {
+  if (!/^https?:\/\//i.test(remoteUrl)) return Promise.resolve(null)
+  const key = `${userId}:${playlistId}`
+  const existing = playlistCoverInFlight.get(key)
+  if (existing) return existing
+  const pending = (async (): Promise<string | null> => {
+    try {
+      const db = await getDb()
+      const row = await db.getFirstAsync<PlaylistRow>(
+        'SELECT * FROM saved_playlists WHERE user_id = ? AND playlist_id = ? AND deleted_at IS NULL',
+        userId,
+        playlistId,
+      )
+      if (!row) return null
+      const destination = playlistCoverFile(playlistId)
+      deletePlaylistCoverFile(destination.uri)
+      const saved = await File.downloadFileAsync(remoteUrl, destination)
+      if (!saved.exists || saved.size === 0) return null
+      await db.runAsync(
+        'UPDATE saved_playlists SET local_cover_uri = ? WHERE user_id = ? AND playlist_id = ?',
+        saved.uri,
+        userId,
+        playlistId,
+      )
+      // A replaced user-picked cover leaves its timestamped file behind.
+      if (row.local_cover_uri && resolveLocalCoverUri(row.local_cover_uri) !== saved.uri) {
+        deletePlaylistCoverFile(row.local_cover_uri)
+      }
+      return saved.uri
+    } catch {
+      return null
+    }
+  })()
+  playlistCoverInFlight.set(key, pending)
+  void pending.finally(() => playlistCoverInFlight.delete(key))
+  return pending
+}
+
+/** Makes sure a saved playlist has its cover on this phone (list-time backfill). */
+export function ensurePlaylistCoverLocal(
+  userId: string,
+  playlist: SavedPlaylistLocal,
+): Promise<string | null> {
+  if (playlist.localCoverUri) return Promise.resolve(playlist.localCoverUri)
+  if (playlist.thumbnailUrl && /^https?:\/\//i.test(playlist.thumbnailUrl)) {
+    return downloadPlaylistCover(userId, playlist.playlistId, playlist.thumbnailUrl)
+  }
+  return Promise.resolve(null)
+}
+
+/**
+ * Copies a user-picked photo into documents as the playlist's cover.
+ * The timestamped file name keeps image caches from showing the old cover.
+ */
+export async function setPlaylistCoverFromFile(
+  userId: string,
+  id: string,
+  sourceUri: string,
+): Promise<SavedPlaylistLocal | null> {
+  const row = await getSavedPlaylist(userId, id)
+  if (!row) return null
+  const extension =
+    /\.(png|webp|heic)$/i.exec(sourceUri)?.[1]?.toLowerCase() ?? 'jpg'
+  const destination = playlistCoverFile(row.playlistId, `-${Date.now()}`, extension)
+  await new File(sourceUri).copy(destination)
+  const db = await getDb()
+  await db.runAsync(
+    'UPDATE saved_playlists SET local_cover_uri = ?, updated_at = ? WHERE id = ? AND user_id = ?',
+    destination.uri,
+    nowIso(),
+    id,
+    userId,
+  )
+  await markDirty('saved_playlists', id, userId)
+  if (row.localCoverUri && row.localCoverUri !== destination.uri) {
+    deletePlaylistCoverFile(row.localCoverUri)
+  }
+  return getSavedPlaylist(userId, id)
+}
+
+/** Drops any picked cover and downloads YouTube's cover again instead. */
+export async function resetPlaylistCoverToYouTube(
+  userId: string,
+  id: string,
+): Promise<SavedPlaylistLocal | null> {
+  const row = await getSavedPlaylist(userId, id)
+  if (!row) return null
+  deletePlaylistCoverFile(row.localCoverUri)
+  const db = await getDb()
+  await db.runAsync(
+    'UPDATE saved_playlists SET local_cover_uri = NULL WHERE id = ? AND user_id = ?',
+    id,
+    userId,
+  )
+  if (row.thumbnailUrl) {
+    await downloadPlaylistCover(userId, row.playlistId, row.thumbnailUrl)
+  }
+  return getSavedPlaylist(userId, id)
 }
 
 export async function deleteSavedPlaylist(userId: string, id: string): Promise<boolean> {
   const db = await getDb()
-  const row = await db.getFirstAsync<{ id: string }>(
-    'SELECT id FROM saved_playlists WHERE id = ? AND user_id = ? AND deleted_at IS NULL',
+  const row = await db.getFirstAsync<PlaylistRow>(
+    'SELECT * FROM saved_playlists WHERE id = ? AND user_id = ? AND deleted_at IS NULL',
     id,
     userId,
   )
@@ -556,6 +798,7 @@ export async function deleteSavedPlaylist(userId: string, id: string): Promise<b
     userId,
   )
   await markDirty('saved_playlists', id, userId)
+  deletePlaylistCoverFile(row.local_cover_uri)
   return true
 }
 

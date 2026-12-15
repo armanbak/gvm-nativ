@@ -201,6 +201,8 @@ CREATE TABLE IF NOT EXISTS saved_playlists (
   user_id          TEXT NOT NULL,
   playlist_id      TEXT NOT NULL,
   title            TEXT NOT NULL,
+  custom_title     TEXT,
+  local_cover_uri  TEXT,
   group_id         TEXT,
   thumbnail_url    TEXT,
   channel_id       TEXT,
@@ -412,6 +414,10 @@ CREATE TABLE IF NOT EXISTS kv (
 const COLUMN_MIGRATIONS: { table: string; column: string; definition: string }[] = [
   { table: 'video_downloads', column: 'group_id', definition: 'TEXT' },
   { table: 'video_downloads', column: 'category_id', definition: 'TEXT' },
+  // Device-local playlist dressing; deliberately absent from the sync column
+  // list, so the server's title/thumbnail columns stay the YouTube originals.
+  { table: 'saved_playlists', column: 'custom_title', definition: 'TEXT' },
+  { table: 'saved_playlists', column: 'local_cover_uri', definition: 'TEXT' },
 ]
 
 async function applyColumnMigrations(db: SQLite.SQLiteDatabase): Promise<void> {
